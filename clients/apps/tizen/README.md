@@ -24,10 +24,10 @@ Set `VITE_REEL_URL=http://<server>:8420` to bake in a default server; otherwise 
 1. TV: Apps panel → press `12345` on the remote → enable **Developer mode**, enter your PC's IP, reboot the TV.
 2. `sdb connect <TV_IP>` then `sdb devices` (note the device name).
 3. `tizen install -n Reel.wgt -t <device-name> -- out/`
-4. `tizen run -p ReelDev00.Reel -t <device-name>`
+4. `tizen run -p ReelPlayer.Reel -t <device-name>`
 
 ## Debugging
-`tizen run -p ReelDev00.Reel -t <device-name>` then Tizen Studio → Device Manager → *Web Inspector*, or
+`tizen run -p ReelPlayer.Reel -t <device-name>` then Tizen Studio → Device Manager → *Web Inspector*, or
 `sdb -s <device> forward tcp:9222 tcp:<debug-port>` and open `chrome://inspect`.
 
 ## Notes

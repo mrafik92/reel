@@ -1,3 +1,4 @@
+import "./lib/legacy";
 import "./lib/startupTiming";
 import { rememberPoster } from "./lib/posterMotion";
 import { render } from "solid-js/web";

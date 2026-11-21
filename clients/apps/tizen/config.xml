@@ -2,7 +2,7 @@
 <widget xmlns="http://www.w3.org/ns/widgets"
         xmlns:tizen="http://tizen.org/ns/widgets"
         id="https://reel.dev/app" version="0.0.1" viewmodes="maximized">
-  <tizen:application id="ReelDev00.Reel" package="ReelDev00" required_version="5.5"/>
+  <tizen:application id="ReelPlayer.Reel" package="ReelPlayer" required_version="5.0"/>
   <content src="index.html"/>
   <feature name="http://tizen.org/feature/screen.size.all"/>
   <icon src="icon.png"/>
@@ -15,5 +15,6 @@
   <tizen:privilege name="http://developer.samsung.com/privilege/network.public"/>
   <tizen:setting screen-orientation="landscape" context-menu="disable" background-support="disable" encryption="disable" install-location="auto"/>
   <access origin="*" subdomains="true"/>
-  <tizen:content-security-policy/>
+  <!-- An empty element makes Tizen enforce style-src 'self', which blocks the UI's inline styles (#18). -->
+  <tizen:content-security-policy>default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; font-src 'self' data:; connect-src * ws: wss: data: blob:</tizen:content-security-policy>
 </widget>

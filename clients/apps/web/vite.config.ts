@@ -125,15 +125,45 @@ function ensureAbr(dir: string): boolean {
   return readFileSync(resolve(dir, "master.m3u8"), "utf8").length > 0;
 }
 
+const TV_PACKAGE = process.env.VITE_TARGET === "tv";
+
+/**
+ * Packaged TV apps (webOS/Tizen) load from file://. Old engines refuse module scripts there
+ * (Tizen 5.0: "non-JavaScript MIME type"), so TV builds are one classic IIFE bundle: drop
+ * `type="module"`/`crossorigin` and run it after the document is parsed (#18).
+ */
+function classicScript(): Plugin {
+  return {
+    name: "reel-classic-script",
+    apply: "build",
+    transformIndexHtml: {
+      order: "post",
+      handler: (html) =>
+        html
+          .replace(/<script type="module" crossorigin src=/g, "<script defer src=")
+          .replace(/<link rel="stylesheet" crossorigin href=/g, '<link rel="stylesheet" href=')
+          .replace(/<link rel="modulepreload"[^>]*>\n?/g, ""),
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [solid(), mockMedia()],
+  plugins: [solid(), mockMedia(), ...(TV_PACKAGE ? [classicScript()] : [])],
   // Web (served by reel-server, deep links like /item/42) needs absolute asset paths; the
   // webOS/Tizen packages load from file:// and need relative ones (package.sh sets VITE_TARGET=tv).
-  base: process.env.VITE_TARGET === "tv" ? "./" : "/",
+  base: TV_PACKAGE ? "./" : "/",
   server: {
     // REEL_PROXY_TARGET=https://reel.example.com bun run dev → develop against a remote server.
     proxy: { "/api": { target: process.env.REEL_PROXY_TARGET || "http://localhost:8420", changeOrigin: true, ws: true, secure: true } },
   },
   // hls.js is lazy-loaded only for HLS sources, so its size doesn't hit first paint.
-  build: { target: "es2019", cssTarget: "chrome68", chunkSizeWarningLimit: 700 },
+  // Tizen 5.0 (2019 Samsung TVs) runs Chromium 63, which can't parse some es2019 syntax
+  // (e.g. `catch {}` without a binding); runtime gaps are shimmed in src/lib/legacy.ts (#18).
+  build: {
+    target: process.env.VITE_CLIENT === "tizen" ? "chrome63" : "es2019",
+    cssTarget: process.env.VITE_CLIENT === "tizen" ? "chrome63" : "chrome68",
+    chunkSizeWarningLimit: TV_PACKAGE ? 1500 : 700,
+    // TV packages: a single classic bundle (lazy routes and hls.js inlined), see classicScript().
+    ...(TV_PACKAGE ? { modulePreload: false, rollupOptions: { output: { format: "iife", inlineDynamicImports: true } } } : {}),
+  },
 });
