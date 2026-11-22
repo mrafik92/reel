@@ -1,6 +1,6 @@
 /**
  * Small shims for old TV browser engines. Samsung Tizen 5.0 (2019 TVs) runs Chromium 63, which lacks
- * `globalThis` (71), `Array.prototype.flat/flatMap` (69) and `Object.fromEntries` (73). Syntax is
+ * `globalThis` and `queueMicrotask` (71), `Array.prototype.flat/flatMap` (69) and `Object.fromEntries` (73). Syntax is
  * lowered at build time (`vite.config.ts` targets chrome63 for Tizen); these cover the runtime APIs
  * the app and its dependencies touch. Imported first in `index.tsx`; a no-op on current browsers.
  */
@@ -8,6 +8,15 @@
 const g: any =
   typeof globalThis !== "undefined" ? globalThis : typeof self !== "undefined" ? self : typeof window !== "undefined" ? window : {};
 if (typeof globalThis === "undefined") g.globalThis = g;
+// Solid's createResource calls queueMicrotask (Chrome 71); without it every resource throws and the
+// app never leaves the loading screen.
+if (typeof g.queueMicrotask !== "function") {
+  g.queueMicrotask = (cb: () => void) => {
+    Promise.resolve()
+      .then(cb)
+      .catch((e) => setTimeout(() => { throw e; }));
+  };
+}
 
 const ap: any = Array.prototype;
 function define(target: object, name: string, value: unknown): void {
