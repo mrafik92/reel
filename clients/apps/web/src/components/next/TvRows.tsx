@@ -125,8 +125,13 @@ export function TvRows(props: TvRowsProps): JSX.Element {
     if (dir === "up" || dir === "down") {
       const n = step(f(), dir === "up" ? -1 : 1, stops.length);
       if (n != null) snapTo(n);
-      // Up from the first stop: the shared navigation takes focus to the top bar.
-      else if (dir === "up") moveFocus("up");
+      // Up from the first stop: the top bar, on the current page's tab (else wherever the shared
+      // navigation goes up to).
+      else if (dir === "up") {
+        const tab = document.querySelector<HTMLElement>('[data-nav-top] [aria-current="page"]');
+        if (tab) focusElement(tab, { smooth: false });
+        else moveFocus("up");
+      }
       return;
     }
     const row = focusedRow();

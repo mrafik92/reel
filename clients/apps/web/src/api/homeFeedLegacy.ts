@@ -4,8 +4,9 @@
  * lanes), mapped into the feed's view-model (`lib/feed.ts`). Wave 2 deletes this file and loads
  * `GET /home/feed` in `api/homeFeed.ts` instead.
  *
- * What it can't give: today's summaries carry no synopsis, age rating, season count, logo art,
- * tagline or badges, and the focus card never fetches per title. Those parts stay empty here.
+ * What it can't give: today's summaries carry no synopsis, age rating, season count or badges, and the
+ * focus card never fetches per title. Those parts stay empty here. Logo art and taglines (#350) pass
+ * straight through.
  */
 import type { ItemSummary, Library } from "@reel/ui";
 import type { FeedRow, FeedTitle, HomeFeed } from "../lib/feed";
@@ -29,8 +30,10 @@ function fromSummary(it: ItemSummary): FeedTitle {
     genres: (it.genres ?? []).slice(0, 2),
     runtime_s: show ? null : it.runtime_s,
     rating: it.rating,
+    tagline: it.tagline,
     poster_url: it.poster_url,
     backdrop_url: it.backdrop_url,
+    logo_url: it.logo_url,
     progress: it.progress,
     badges: [],
     href: itemHref(it),
@@ -51,6 +54,9 @@ function fromContinue(it: ItemSummary): FeedTitle {
     runtime_s: it.series ? null : it.runtime_s,
     remaining_s: it.runtime_s && p ? Math.round(it.runtime_s * (1 - p)) : null,
     episode: it.kind === "episode" ? episodeTag(it) || null : null,
+    // The card stands for the series; an episode's own logo or tagline (if any) would be the wrong one.
+    logo_url: it.series ? null : it.logo_url,
+    tagline: it.series ? null : it.tagline,
     href: resume,
     play_href: resume,
   };
@@ -68,7 +74,9 @@ function fromVodCard(c: VodCard): FeedTitle {
     year: c.year,
     genres: (c.genres ?? []).slice(0, 2),
     rating: c.tmdb_rating ?? c.rating,
+    tagline: c.tagline,
     poster_url: c.poster_url,
+    logo_url: c.logo_url,
     progress: c.progress,
     badges: [],
     href: vodHref(c),

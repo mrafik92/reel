@@ -1,5 +1,6 @@
-//! Metadata: TMDB client, matching, enrichment (TMDB + `.nfo`/local art), image cache, trailers.
+//! Metadata: TMDB client, matching, enrichment (TMDB + `.nfo`/local art), image cache, trailers, title artwork.
 
+pub mod artwork;
 pub mod enricher;
 pub mod fetch;
 pub mod images;

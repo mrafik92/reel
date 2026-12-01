@@ -24,6 +24,8 @@ const Search = lazy(() => import("./pages/Search"));
 const Discover = lazy(() => import("./pages/Discover"));
 const Requests = lazy(() => import("./pages/Requests"));
 const Downloads = lazy(() => import("./pages/Downloads"));
+const MyReel = lazy(() => import("./pages/MyReel"));
+const MyListGrid = lazy(() => import("./pages/MyReel").then((m) => ({ default: m.MyListGrid })));
 const Person = lazy(() => import("./pages/Person"));
 const Admin = lazy(() => import("./pages/admin/Admin"));
 const OidcReturn = lazy(() => import("./pages/OidcReturn"));
@@ -61,6 +63,8 @@ function Routes() {
       <Route path="/discover" component={Discover} />
       <Route path="/requests" component={Requests} />
       <Route path="/downloads" component={Downloads} />
+      <Route path="/my" component={MyReel} />
+      <Route path="/my/list" component={MyListGrid} />
       <Route path="/person/:id" component={Person} />
       <Route path="/live" component={LiveTV} />
       <Route path="/live/guide" component={LiveGuide} />

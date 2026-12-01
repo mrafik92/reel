@@ -887,7 +887,7 @@ pub async fn search_all(
         .take(if u.user.can_request() { 40 } else { 0 })
         .map(|c| card_dto(c, &sg))
         .collect();
-    crate::requests::scope_cards(&st, &u.user, &mut dtos).await?;
+    crate::requests::scope_cards(&st, &u.user, &sg, &mut dtos).await?;
     for dto in dtos {
         // in a library this user can open: already listed above
         if dto.library_item_id.is_some() {
