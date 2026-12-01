@@ -129,7 +129,21 @@ export interface VodHolder {
 export type DiscoverCardVod = DiscoverCard & { vod_movie_id?: VodId | null; vod_series_id?: VodId | null };
 export type SearchAllVod = SearchAll & { vod?: VodCard[] | null };
 
+export interface VodContinueEntry {
+  card: VodCard;
+  play_id: VodId;
+  season_no?: number | null;
+  episode_no?: number | null;
+  position_s: number;
+}
+
+export interface VodContinuation {
+  continue_watching: VodContinueEntry[];
+  recently_watched: VodContinueEntry[];
+}
+
 export interface VodApi {
+  continuation(type?: VodKind): Promise<VodContinuation>;
   categories(type: VodKind): Promise<VodCategory[]>;
   genres(type: VodKind): Promise<string[]>;
   list(type: VodKind, q: VodQuery): Promise<Page<VodCard>>;
@@ -144,6 +158,7 @@ export interface VodApi {
 const plural = (t: VodKind) => (t === "movie" ? "movies" : "series");
 
 const httpVod: VodApi = {
+  continuation: (type) => http.get("/vod/continue-watching", { type }),
   categories: (type) => http.get("/vod/categories", { type }),
   genres: (type) => http.get("/vod/genres", { type }),
   list: (type, q) =>

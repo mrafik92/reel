@@ -1,0 +1,67 @@
+import { For, Show, type JSX } from "solid-js";
+import { Row, PosterCard, type ItemSummary } from "@reel/ui";
+import type { VodContinuation } from "../api/vod";
+import { continueSubtitle, continueTile, episodeTag } from "../lib/continue";
+import { playHref } from "../lib/links";
+import { cardPreview } from "../lib/preview";
+import { VodCard } from "./vod/VodCard";
+import { vodPlayHref } from "./vod/links";
+
+export function LibraryContinue(props: { items?: ItemSummary[] }): JSX.Element {
+  return (
+    <Show when={props.items?.length}>
+      <Row title="Continue watching" variant="landscape">
+        <For each={props.items}>
+          {(item) => {
+            const target = playHref(item, { at: item.resume_s });
+            return (
+              <PosterCard
+                item={continueTile(item)}
+                href={target}
+                variant="landscape"
+                subtitle={continueSubtitle(item)}
+                preview={cardPreview(target)}
+              />
+            );
+          }}
+        </For>
+      </Row>
+    </Show>
+  );
+}
+
+export function VodContinue(props: { data?: VodContinuation; home?: boolean }): JSX.Element {
+  return (
+    <For each={[
+      { title: props.home ? "Continue watching on IPTV" : "Continue watching", items: props.data?.continue_watching },
+      { title: "Recently watched", items: props.home ? undefined : props.data?.recently_watched },
+    ]}>
+      {(row) => (
+        <Show when={row.items?.length}>
+          <Row title={row.title}>
+            <For each={row.items}>
+              {(entry) => {
+                const episode = entry.card.kind === "series";
+                const label = episode ? episodeTag(entry) : undefined;
+                const sub = episode && !entry.card.played && !entry.position_s ? `Next up · ${label}` : label;
+                return (
+                  <VodCard
+                    card={entry.card}
+                    badge={props.home ?? false}
+                    subtitle={sub}
+                    focusId={`vod-watch:${row.title}:${entry.card.kind}:${entry.play_id}`}
+                    href={vodPlayHref(episode ? "episode" : "movie", entry.play_id, {
+                      t: entry.position_s,
+                      fromStart: !entry.position_s,
+                      series: episode ? entry.card.id : undefined,
+                    })}
+                  />
+                );
+              }}
+            </For>
+          </Row>
+        </Show>
+      )}
+    </For>
+  );
+}

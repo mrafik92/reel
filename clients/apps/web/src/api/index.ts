@@ -94,6 +94,7 @@ export interface Api {
   /** Plain array (not paged). */
   children(id: Id): Promise<ItemSummary[]>;
   home(): Promise<Home>;
+  libraryContinue(id: Id): Promise<ItemSummary[]>;
   /** Library search — movies + shows only, plain array. */
   search(q: string, limit?: number): Promise<ItemSummary[]>;
   setPlayed(id: Id, played: boolean): Promise<void>;
@@ -221,6 +222,7 @@ const httpApi: Api = {
   item: (id) => http.get(`/items/${id}`),
   children: (id) => http.get(`/items/${id}/children`),
   home: () => http.get("/home"),
+  libraryContinue: (id) => http.get(`/libraries/${id}/continue-watching`),
   search: (q, limit = 60) => http.get("/search", { q, limit }),
   setPlayed: (id, played) => (played ? http.post(`/items/${id}/played`) : http.del(`/items/${id}/played`)),
 

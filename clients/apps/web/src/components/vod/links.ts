@@ -14,7 +14,7 @@ export function vodHref(c: { kind: VodKind; id: VodId }): string {
 export function vodPlayHref(kind: "movie" | "episode", id: VodId, o: { t?: number; fromStart?: boolean; series?: VodId } = {}): string {
   const q: string[] = [];
   if (o.fromStart) q.push("start=0");
-  else if (o.t && o.t > 5) q.push(`t=${Math.floor(o.t)}`);
+  else if (o.t && o.t > 0) q.push(`t=${Math.floor(o.t)}`);
   if (o.series != null) q.push(`series=${encodeURIComponent(String(o.series))}`);
   return href(`/vod/play/${kind}/${encodeURIComponent(String(id))}${q.length ? "?" + q.join("&") : ""}`);
 }

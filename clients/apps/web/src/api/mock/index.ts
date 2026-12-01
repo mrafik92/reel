@@ -380,6 +380,10 @@ export function createMockApi(): MockApi {
         return { ...child.summary, runtime_s: child.runtime_s ?? null };
       });
     },
+    async libraryContinue(id) {
+      await latency();
+      return home(db).continue_watching.filter((item) => db.byId.get(item.id)?.library_id === id);
+    },
     async home() {
       await latency();
       return home(db);

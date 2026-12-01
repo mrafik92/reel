@@ -347,6 +347,36 @@ export function mockVod(): VodApi {
   const pool = (t: VodKind): (VodCard & { added_at?: number | null })[] => (t === "movie" ? db.movies : db.series);
 
   return {
+    async continuation(type) {
+      await latency();
+      const movies = type === "series" ? [] : db.movies.filter((m) => m.progress || m.played).map((m) => ({
+        card: card(m),
+        play_id: m.id,
+        position_s: m.played ? 0 : (m.progress ?? 0) * (m.runtime_s ?? 0),
+      }));
+      const episodes = type === "movie" ? [] : db.series.flatMap((s) => {
+        const rows = s.seasons.flatMap((season) => season.episodes.map((ep) => ({
+          card: { ...card(s), played: ep.played, progress: ep.progress },
+          play_id: ep.id,
+          season_no: season.season_no,
+          episode_no: ep.episode_no,
+          position_s: ep.played ? 0 : (ep.progress ?? 0) * (ep.runtime_s ?? 0),
+        })));
+        // One entry per series, as on the server: the episode in progress, else the one after
+        // the last finished episode, else (all done) the last finished one.
+        const active = rows.find((e) => !e.card.played && e.position_s > 0);
+        const finished = rows.filter((e) => e.card.played);
+        const last = finished[finished.length - 1];
+        const next = active ?? (last ? rows[rows.indexOf(last) + 1] : undefined);
+        const entry = next ?? last;
+        return entry ? [entry] : [];
+      });
+      const entries = [...movies, ...episodes];
+      return {
+        continue_watching: entries.filter((e) => !e.card.played).slice(0, 20),
+        recently_watched: entries.filter((e) => e.card.played).slice(0, 20),
+      };
+    },
     async categories(type) {
       await latency();
       return (type === "movie" ? db.movieCats : db.seriesCats).map((c) => ({ ...c }));
@@ -385,10 +415,6 @@ export function mockVod(): VodApi {
       const all = pool(type);
       const noun = type === "movie" ? "films" : "series";
       const out: VodLane[] = [];
-      const cont = type === "movie"
-        ? all.filter((x) => x.progress && !x.played)
-        : db.series.filter((s) => s.seasons.some((ss) => ss.episodes.some((e) => e.progress)));
-      if (cont.length) out.push({ key: "continue", kind: "continue", title: "Continue watching", items: cont.map(card), see_all: null });
       out.push({ key: "new", kind: "new", title: "Recently added", subtitle: "Fresh from your provider", items: sortCards(all, "added").slice(0, 24).map(card), see_all: { query: "sort=added" } });
       out.push({ key: "top", kind: "top_rated", title: "Top rated", items: sortCards(all.filter((x) => x.rating), "rating").slice(0, 24).map(card), see_all: { query: "sort=rating" } });
       const cats = type === "movie" ? db.movieCats : db.seriesCats;

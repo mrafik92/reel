@@ -4,6 +4,7 @@ import { Icon, Row, Sheet, VirtualGrid, isTvMode } from "@reel/ui";
 import { vod, type VodCard as Card, type VodKind, type VodLane, type VodSort } from "../../api/vod";
 import { href } from "../../lib/mode";
 import { EmptyState, ErrorState, SkeletonRow } from "../States";
+import { VodContinue } from "../ContinueWatching";
 import { VodCard } from "./VodCard";
 import { CategoryBar, CategoryLabel, CategorySheet } from "./Categories";
 import { isPhoneWidth } from "../../lib/viewport";
@@ -44,6 +45,7 @@ export function VodBrowser(props: { kind: VodKind; switcher: JSX.Element; onRead
   const movies = props.kind === "movie";
   const noun = movies ? "films" : "series";
 
+  const [continuation] = createResource(() => props.kind, (kind) => vod.continuation(kind).catch(() => undefined));
   const [cats, { refetch: refetchCats }] = createResource(() => props.kind, (k) => vod.categories(k));
   const [lanes] = createResource(() => props.kind, (k) => vod.lanes(k).catch(() => null as VodLane[] | null));
   const total = () => (cats() ?? []).reduce((a, c) => a + c.count, 0);
@@ -122,7 +124,7 @@ export function VodBrowser(props: { kind: VodKind; switcher: JSX.Element; onRead
   };
 
   createEffect(() => {
-    if (grid() ? ready() || !!error() : !lanes.loading) props.onReady();
+    if (!continuation.loading && (grid() ? ready() || !!error() : !lanes.loading)) props.onReady();
   });
 
   // ---- Search (instant, debounced into the URL)
@@ -268,6 +270,10 @@ export function VodBrowser(props: { kind: VodKind; switcher: JSX.Element; onRead
           </Show>
         </Show>
       </header>
+
+      <Show when={!params.view && !nActive() && !params.sort && (continuation()?.continue_watching.length || continuation()?.recently_watched.length)}>
+        <div class="library__lanes"><VodContinue data={continuation()} /></div>
+      </Show>
 
       <Show when={cats.error}>
         <div class="library__body">
