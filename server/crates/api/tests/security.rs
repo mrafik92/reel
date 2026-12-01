@@ -1427,3 +1427,81 @@ async fn an_existing_short_password_still_signs_in_and_is_flagged() {
     assert_eq!(s, StatusCode::OK, "{b}");
     assert_eq!(b["password_weak"], true);
 }
+
+#[tokio::test]
+async fn cast_urls_and_provider_artwork_follow_the_permissions() {
+    // #128 item 7: casting hands out session-less URLs, so it needs `can_cast`; signed
+    // logo/VOD-artwork URLs stop working when IPTV/VOD access is withdrawn
+    let e = env_with(
+        |c| c.cast_base_url = Some("http://192.168.1.10:8420".into()),
+        opts(100, 100),
+        true,
+    )
+    .await;
+    let uid = e
+        .state
+        .auth
+        .create_user(reel_auth::NewUser {
+            username: "nocast".into(),
+            password: PW.into(),
+            role: reel_auth::Role::User,
+            limits: Default::default(),
+            library_ids: vec![],
+        })
+        .await
+        .unwrap()
+        .id;
+    let token = e
+        .state
+        .auth
+        .login("nocast", PW, dev("192.168.1.3"))
+        .await
+        .unwrap()
+        .token;
+    let admin_tok = e
+        .state
+        .auth
+        .login("admin", PW, dev("192.168.1.2"))
+        .await
+        .unwrap()
+        .token;
+    let (user, admin) = (authed_as(&e, &token), authed_as(&e, &admin_tok));
+    let set = |perms: Value| {
+        let admin = admin.clone();
+        async move {
+            let (s, v) = api(
+                &admin,
+                "PATCH",
+                &format!("/api/v1/admin/users/{uid}"),
+                Some(json!({ "permissions": perms })),
+            )
+            .await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+        }
+    };
+    set(json!({"iptv_access": true, "vod_access": true, "can_request": false, "can_cast": false})).await;
+    let (s, v) = api(
+        &user,
+        "POST",
+        "/api/v1/playback/1/decide",
+        Some(json!({"for_cast": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, v) = api(&user, "POST", "/api/v1/playback/abc/cast-url", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+
+    // artwork URLs signed while the user had access …
+    let sg = e.state.auth.signer(uid, None);
+    let logo = format!("/api/v1/iptv/logo/1?{}", sg.query("logo:1", 3600, 1));
+    let still = format!(
+        "/api/v1/vod/images/episode_still/1?{}",
+        sg.query("vodimg:episode_still:1", 3600, 1)
+    );
+    // … no longer open once it is taken away
+    set(json!({"iptv_access": false, "vod_access": false, "can_request": false, "can_cast": false})).await;
+    for uri in [&logo, &still] {
+        let (s, v) = api(&e.raw, "GET", uri, None).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{uri}: {v}");
+    }
+}

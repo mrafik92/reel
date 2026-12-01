@@ -251,10 +251,17 @@ impl axum::extract::FromRequestParts<AppState> for CastSender {
 
 /// `Some` when `for_cast` is requested: URLs on `cast_base_url` for a sender on the LAN, on
 /// `public_url` for one elsewhere, each falling back to the other (400 if neither is set).
-pub(crate) fn cast_ctx(st: &AppState, for_cast: bool, from: CastFrom) -> ApiResult<Option<Cast>> {
+pub(crate) fn cast_ctx(
+    st: &AppState,
+    user: &reel_auth::User,
+    for_cast: bool,
+    from: CastFrom,
+) -> ApiResult<Option<Cast>> {
     if !for_cast {
         return Ok(None);
     }
+    // cast URLs work without a session header: only for users allowed to cast (#128)
+    crate::auth::check_feature(user, Some(crate::auth::Feature::Cast))?;
     let (lan, public) = (
         st.config.cast_base_url.as_deref(),
         st.config.public_url.as_deref(),
@@ -304,7 +311,7 @@ pub struct CastUrl {
     post,
     path = "/playback/{session_id}/cast-url",
     params(("session_id" = String, Path, description = "Session id from decide / vod play")),
-    responses((status = 200, body = CastUrl), (status = 400, body = ErrorBody), (status = 404, body = ErrorBody))
+    responses((status = 200, body = CastUrl), (status = 400, body = ErrorBody), (status = 403, description = "Casting isn't enabled for this account", body = ErrorBody), (status = 404, body = ErrorBody))
 )]
 pub async fn cast_url(
     State(st): State<AppState>,
@@ -312,11 +319,11 @@ pub async fn cast_url(
     sender: CastSender,
     Path(sid): Path<String>,
 ) -> ApiResult<Json<CastUrl>> {
+    let cast = cast_ctx(&st, &u.user, true, sender.0)?.expect("for_cast");
     let info = st.playback.session(&sid).await?;
     if info.user_id != u.id() && !u.is_admin() {
         return Err(ApiError::NotFound);
     }
-    let cast = cast_ctx(&st, true, sender.0)?.expect("for_cast");
     // an admin casting someone else's session signs for its owner, who holds no session here
     let sg = if info.user_id == u.id() {
         st.signer(&u)

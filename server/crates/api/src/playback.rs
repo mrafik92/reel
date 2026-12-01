@@ -282,6 +282,7 @@ pub(crate) async fn replace_previous(
     responses(
         (status = 200, body = DecideResponse),
         (status = 400, body = ErrorBody),
+        (status = 403, description = "`for_cast` without the casting permission", body = ErrorBody),
         (status = 404, body = ErrorBody),
         (status = 429, description = "Transcode limit reached", body = ErrorBody)
     )
@@ -293,7 +294,7 @@ pub async fn decide_playback(
     Path(file_id): Path<i64>,
     Json(req): Json<DecideRequest>,
 ) -> ApiResult<Json<DecideResponse>> {
-    let cast = crate::prefs::cast_ctx(&st, req.for_cast.unwrap_or(false), sender.0)?;
+    let cast = crate::prefs::cast_ctx(&st, &u.user, req.for_cast.unwrap_or(false), sender.0)?;
     let profile = match (req.profile, req.preset.as_deref()) {
         (Some(p), _) => crate::prefs::sanitize_profile(&u.user, p),
         (None, name) => {

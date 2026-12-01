@@ -304,9 +304,13 @@ impl AppState {
         q: &SignedQuery,
         scope: &str,
     ) -> ApiResult<User> {
-        let feature = if scope.starts_with("live:") {
+        // every IPTV/VOD-backed scope, artwork included (#128)
+        let feature = if scope.starts_with("live:") || scope.starts_with("logo:") {
             Some(Feature::Iptv)
-        } else if scope.starts_with("vod:") || scope.starts_with("vodsub:") {
+        } else if ["vod:", "vodsub:", "vodimg:"]
+            .iter()
+            .any(|p| scope.starts_with(p))
+        {
             Some(Feature::Vod)
         } else {
             None
