@@ -1980,6 +1980,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/my-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Your list: library, IPTV and requestable titles, newest first. */
+        get: operations["my_list"];
+        put?: never;
+        /** Add a title to your list (no-op when it is already there). Returns the entry. */
+        post: operations["add_to_my_list"];
+        /** Remove a title from your list, wherever it was added from. */
+        delete: operations["remove_from_my_list"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my-list/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether a title is on your list. */
+        get: operations["my_list_status"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/people/{tmdb_id}": {
         parameters: {
             query?: never;
@@ -3784,6 +3820,45 @@ export interface components {
         };
         MfaPasskeyBody: {
             mfa_token: string;
+        };
+        MyListEntry: {
+            /** Format: int64 */
+            added_at: number;
+            /** Format: int64 */
+            id: number;
+            library?: null | components["schemas"]["ItemSummary"];
+            /** @description IPTV series: the provider lists episodes you haven't seen on its page yet. */
+            new_episodes: boolean;
+            /** @description TMDB poster, for an entry with no library or IPTV source. */
+            poster_url?: string | null;
+            title: string;
+            /** Format: int64 */
+            tmdb_id?: number | null;
+            /** @description `movie` | `series` */
+            type: string;
+            vod?: null | components["schemas"]["VodCard"];
+            /** Format: int64 */
+            year?: number | null;
+        };
+        /**
+         * @description A title to add, remove or look up: a library movie/show (`item_id`), an IPTV movie/series
+         *     (`type` + `vod_id`), or a TMDB title (`type` + `tmdb_id`, with `title`/`year` when known).
+         */
+        MyListRef: {
+            /** Format: int64 */
+            item_id?: number | null;
+            title?: string | null;
+            /** Format: int64 */
+            tmdb_id?: number | null;
+            /** @description `movie` | `series`. Required with `vod_id` or `tmdb_id`. */
+            type?: string | null;
+            /** Format: int64 */
+            vod_id?: number | null;
+            /** Format: int64 */
+            year?: number | null;
+        };
+        MyListStatus: {
+            in_list: boolean;
         };
         NotificationDto: {
             /** @description Target configuration with secrets masked. */
@@ -9256,6 +9331,160 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    my_list: {
+        parameters: {
+            query?: {
+                /** @description `movie` | `series`; omit for both. */
+                type?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyListEntry"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_to_my_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyListRef"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyListEntry"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_from_my_list: {
+        parameters: {
+            query?: {
+                /** @description `movie` | `series`. Required with `vod_id` or `tmdb_id`. */
+                type?: string;
+                item_id?: number;
+                vod_id?: number;
+                tmdb_id?: number;
+                title?: string;
+                year?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed (or wasn't listed) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    my_list_status: {
+        parameters: {
+            query?: {
+                /** @description `movie` | `series`. Required with `vod_id` or `tmdb_id`. */
+                type?: string;
+                item_id?: number;
+                vod_id?: number;
+                tmdb_id?: number;
+                title?: string;
+                year?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyListStatus"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
