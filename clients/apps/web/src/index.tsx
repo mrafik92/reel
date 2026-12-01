@@ -4,7 +4,7 @@ import { installStaleBuildReload } from "./lib/staleBuild";
 import { rememberPoster } from "./lib/posterMotion";
 import { render } from "solid-js/web";
 import { lazy } from "solid-js";
-import { HashRouter, Route, Router } from "@solidjs/router";
+import { HashRouter, Navigate, Route, Router } from "@solidjs/router";
 import "./styles/fonts.css";
 import "@reel/ui/src/styles/ui.css";
 import "./styles/app.css";
@@ -59,6 +59,8 @@ function Routes() {
       <Route path="/discover" component={Discover} />
       <Route path="/requests" component={Requests} />
       <Route path="/downloads" component={Downloads} />
+      {/* My Reel's tab (#353). Until its page lands (#358) it opens Requests. */}
+      <Route path="/my" component={() => <Navigate href="/requests" />} />
       <Route path="/person/:id" component={Person} />
       <Route path="/live" component={LiveTV} />
       <Route path="/live/guide" component={LiveGuide} />
