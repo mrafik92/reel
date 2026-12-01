@@ -3,7 +3,14 @@ import { uiHooks, uiMock } from "./uiMock";
 
 mock.module("@reel/ui", uiMock);
 mock.module("../src/lib/liveDelivery", () => ({ wantsDirect: () => true }));
-mock.module("../src/lib/device", () => ({ clientInfo: () => ({ preset: "chrome" }) }));
+// Bun shares module mocks across test files: mock every export, or later files that import
+// `deviceId` / `deviceFields` (e.g. playbackProfile.test.ts) fail depending on file order.
+mock.module("../src/lib/device", () => ({
+  clientInfo: () => ({ preset: "chrome" }),
+  setClientInfo: () => undefined,
+  deviceId: () => "test-device",
+  deviceFields: () => ({ device_id: "test-device", device_name: "Test", client: "web" }),
+}));
 
 type Handler = (data: unknown) => void;
 

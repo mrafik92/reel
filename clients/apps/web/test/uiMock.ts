@@ -24,7 +24,6 @@ export const uiMock = () => ({
   serverUrl: (p: string) => `http://reel.test${p}`,
   mediaUrl: (p?: string) => p,
   platform: "web",
-  detectDeviceProfile: () => ({}),
   AvPlayAdapter: class AvPlayAdapter {},
   createPlayerAdapter: (video: unknown) => uiHooks.createPlayerAdapter(video),
 });
