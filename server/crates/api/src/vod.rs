@@ -742,11 +742,7 @@ pub(crate) async fn vod_cards_by_id(
         return Ok(HashMap::new());
     }
     let kind = parse_kind(Some(kind))?;
-    let from = if kind == "movie" {
-        movie_from(u.id())
-    } else {
-        "vod_series m".to_string()
-    };
+    let from = card_from(kind, u.id());
     let rows = sqlx::query(&format!(
         "SELECT {} FROM {from} WHERE m.id IN (SELECT value FROM json_each(?)) AND m.missing = 0",
         card_cols(kind)
@@ -754,7 +750,7 @@ pub(crate) async fn vod_cards_by_id(
     .bind(serde_json::to_string(ids).unwrap_or_default())
     .fetch_all(&st.db)
     .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(u);
     let mut cards: Vec<VodCard> = rows.iter().map(|r| card_from_row(kind, r, &sg)).collect();
     attach_library(st, u, &mut cards).await?;
     Ok(cards.into_iter().map(|c| (c.id, c)).collect())
