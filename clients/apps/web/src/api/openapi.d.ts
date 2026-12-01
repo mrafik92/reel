@@ -1756,6 +1756,8 @@ export interface components {
         };
         CreateUserBody: {
             library_ids?: number[];
+            /** @description Omitted: the same conservative preset as an invite (2 streams, 1 transcode, 8 Mbps,
+             *     3 + 3 requests a week); admins get no limits. */
             limits?: null | components["schemas"]["LimitsDto"];
             password: string;
             role?: null | components["schemas"]["RoleDto"];
@@ -2154,6 +2156,7 @@ export interface components {
             item_count: number;
             kind: components["schemas"]["LibraryKind"];
             name: string;
+            /** @description Folders on the server. Admins only: empty for everyone else (#128). */
             paths: string[];
         };
         /** @enum {string} */
@@ -2236,8 +2239,8 @@ export interface components {
              */
             expires_at: number;
             /**
-             * @description Opaque bearer token: send as `Authorization: Bearer <token>`
-             *     (or `?token=` on the `/events` WebSocket).
+             * @description Opaque bearer token: send as `Authorization: Bearer <token>`. The `/events` WebSocket
+             *     takes a one-time ticket from `POST /auth/ws-ticket` instead.
              */
             token: string;
             user: components["schemas"]["Me"];
@@ -4448,6 +4451,11 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /**
+                 * Format: int64
+                 * @description Session the URL was signed for: the URL stops working when that session ends.
+                 */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -4503,6 +4511,11 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /**
+                 * Format: int64
+                 * @description Session the URL was signed for: the URL stops working when that session ends.
+                 */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -4741,6 +4754,11 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /**
+                 * Format: int64
+                 * @description Session the URL was signed for: the URL stops working when that session ends.
+                 */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -4796,6 +4814,11 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /**
+                 * Format: int64
+                 * @description Session the URL was signed for: the URL stops working when that session ends.
+                 */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -5359,6 +5382,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `for_cast` without the casting permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -5886,6 +5918,11 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /**
+                 * Format: int64
+                 * @description Session the URL was signed for: the URL stops working when that session ends.
+                 */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
