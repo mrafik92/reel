@@ -218,6 +218,46 @@ impl Videos {
     }
 }
 
+/// `append_to_response=images`: only the logos are read (#350).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Images {
+    #[serde(default)]
+    pub logos: Vec<ImageEntry>,
+}
+
+/// One TMDB image entry.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ImageEntry {
+    #[serde(default)]
+    pub file_path: String,
+    /// ISO 639-1 language of the lettering; `None` for images without text.
+    pub iso_639_1: Option<String>,
+    pub aspect_ratio: Option<f64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub vote_average: Option<f64>,
+    pub vote_count: Option<i64>,
+}
+
+/// What the artwork worker asks TMDB for one title: details with `append_to_response=images`
+/// (movies and TV share these fields).
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ArtworkDetails {
+    pub tagline: Option<String>,
+    pub backdrop_path: Option<String>,
+    pub images: Option<Images>,
+}
+
+/// The `include_image_language` value for a metadata language: that language, English, and
+/// images without text (`null`).
+pub fn image_languages(lang: &str) -> String {
+    if lang.is_empty() || lang == "en" {
+        "en,null".into()
+    } else {
+        format!("{lang},en,null")
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct MovieDetails {
     pub id: i64,
@@ -240,6 +280,9 @@ pub struct MovieDetails {
     pub external_ids: Option<ExternalIds>,
     /// Only on [`TmdbClient::movie`] (the enrichment fetch).
     pub videos: Option<Videos>,
+    pub tagline: Option<String>,
+    /// Only on [`TmdbClient::movie`]: logos in the metadata language, English or without text.
+    pub images: Option<Images>,
 }
 
 impl MovieDetails {
@@ -285,6 +328,9 @@ pub struct TvDetails {
     pub content_ratings: Option<ContentRatings>,
     /// Only on [`TmdbClient::tv`] (the enrichment fetch).
     pub videos: Option<Videos>,
+    pub tagline: Option<String>,
+    /// Only on [`TmdbClient::tv`]: logos in the metadata language, English or without text.
+    pub images: Option<Images>,
 }
 
 impl TvDetails {
@@ -646,26 +692,56 @@ impl TmdbClient {
         self.get("/search/tv", &p).await
     }
 
-    /// Full details for enrichment, with credits, certifications, external ids and videos.
+    /// Full details for enrichment, with credits, certifications, external ids, videos and
+    /// images (the logos, #350).
     pub async fn movie(&self, id: i64) -> Result<MovieDetails> {
         self.get(
             &format!("/movie/{id}"),
-            &[(
-                "append_to_response",
-                "credits,release_dates,external_ids,videos".into(),
-            )],
+            &[
+                (
+                    "append_to_response",
+                    "credits,release_dates,external_ids,videos,images".into(),
+                ),
+                (
+                    "include_image_language",
+                    image_languages(crate::artwork::METADATA_LANGUAGE),
+                ),
+            ],
         )
         .await
     }
 
-    /// Full details for enrichment, with external ids, credits, ratings and videos.
+    /// Full details for enrichment, with external ids, credits, ratings, videos and images.
     pub async fn tv(&self, id: i64) -> Result<TvDetails> {
         self.get(
             &format!("/tv/{id}"),
-            &[(
-                "append_to_response",
-                "external_ids,credits,content_ratings,videos".into(),
-            )],
+            &[
+                (
+                    "append_to_response",
+                    "external_ids,credits,content_ratings,videos,images".into(),
+                ),
+                (
+                    "include_image_language",
+                    image_languages(crate::artwork::METADATA_LANGUAGE),
+                ),
+            ],
+        )
+        .await
+    }
+
+    /// Tagline, backdrop and logos of one title (uncached; the artwork worker asks once per
+    /// title, #350).
+    pub async fn artwork(&self, tv: bool, id: i64) -> Result<ArtworkDetails> {
+        let kind = if tv { "tv" } else { "movie" };
+        self.get(
+            &format!("/{kind}/{id}"),
+            &[
+                ("append_to_response", "images".into()),
+                (
+                    "include_image_language",
+                    image_languages(crate::artwork::METADATA_LANGUAGE),
+                ),
+            ],
         )
         .await
     }
@@ -789,7 +865,11 @@ mod tests {
         let s = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/movie/1"))
-            .and(query_param("append_to_response", "credits,release_dates,external_ids,videos"))
+            .and(query_param(
+                "append_to_response",
+                "credits,release_dates,external_ids,videos,images",
+            ))
+            .and(query_param("include_image_language", "en,null"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "id":1,"title":"T","genres":[{"id":1,"name":"Drama"}],
                 "release_dates":{"results":[

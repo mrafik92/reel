@@ -43,6 +43,13 @@ export interface ItemSummary {
   genres?: string[] | null;
   /** The series of an episode in Continue watching: its title and art, while `id` stays the episode to resume. */
   series?: SeriesRef | null;
+  /**
+   * The title's logo art (movies and shows, from TMDB): a transparent PNG sized for a 500 px wide
+   * slot. Absent when TMDB has none or it hasn't been looked up yet: show the title in text.
+   */
+  logo_url?: string | null;
+  /** The title's TMDB tagline (movies and shows). */
+  tagline?: string | null;
 }
 
 export interface SeriesRef {

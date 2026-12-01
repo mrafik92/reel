@@ -816,3 +816,100 @@ async fn notifications_and_download_clients_admin() {
         204
     );
 }
+
+/// #350: one artwork row per TMDB title reaches library items, IPTV cards and Discover cards.
+#[tokio::test]
+async fn title_artwork_reaches_library_iptv_and_discover() {
+    let tmdb = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/search/movie"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        "page":1,"total_pages":1,"total_results":2,
+        "results":[
+          {"id":603,"title":"The Matrix","release_date":"1999-03-30","popularity":90.0},
+          {"id":604,"title":"The Matrix Reloaded","release_date":"2003-05-15","popularity":50.0}
+        ]})))
+        .mount(&tmdb)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/search/tv"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(empty_page()))
+        .mount(&tmdb)
+        .await;
+    let e = env(&tmdb, false).await;
+    sqlx::raw_sql(
+        "INSERT INTO libraries (id, name, kind) VALUES (1, 'M', 'movies');
+         INSERT INTO media_items (id, library_id, kind, title, tmdb_id) VALUES
+            (1, 1, 'movie', 'The Matrix', 603), (2, 1, 'movie', 'Unmatched', NULL);
+         INSERT INTO media_files (item_id, path, size, mtime) VALUES (1, '/x.mkv', 1, 1), (2, '/y.mkv', 1, 1);
+         INSERT INTO iptv_sources (id, name, kind, url, enabled) VALUES (1, 'P', 'xtream', 'https://provider.invalid', 1);
+         INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, tmdb_id, group_rank)
+            VALUES (1, 1, 100, 'The Matrix', 'the matrix', 603, 0);
+         INSERT INTO vod_series (id, source_id, series_id, title, title_norm, tmdb_id, group_rank)
+            VALUES (1, 1, 200, 'Dark', 'dark', 603, 0);
+         INSERT INTO title_artwork (kind, tmdb_id, logo_path, tagline, backdrop_path, fetched_at) VALUES
+            ('movie', 603, '/matrix.png', 'Free your mind.', '/mb.jpg', unixepoch()),
+            ('series', 603, NULL, 'Not the movie.', '/sb.jpg', unixepoch());",
+    )
+    .execute(&e.state.db)
+    .await
+    .unwrap();
+    let logo = "/api/v1/images/tmdb/logo?path=%2Fmatrix.png&w=500&exp=";
+
+    let (s, item) = get(&e.app, "/api/v1/items/1").await;
+    assert_eq!(s, 200, "{item}");
+    assert!(
+        item["logo_url"].as_str().unwrap().starts_with(logo),
+        "{item}"
+    );
+    assert_eq!(item["tagline"], "Free your mind.");
+    let (_, page) = get(&e.app, "/api/v1/libraries/1/items").await;
+    let unmatched = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == 2)
+        .unwrap();
+    assert!(unmatched.get("logo_url").is_none() && unmatched.get("tagline").is_none());
+
+    let (s, movies) = get(&e.app, "/api/v1/vod/movies").await;
+    assert_eq!(s, 200, "{movies}");
+    assert!(
+        movies["items"][0]["logo_url"]
+            .as_str()
+            .unwrap()
+            .starts_with(logo)
+    );
+    assert_eq!(movies["items"][0]["tagline"], "Free your mind.");
+    // movie and TV ids overlap: the series reads its own row
+    let (_, series) = get(&e.app, "/api/v1/vod/series").await;
+    assert!(series["items"][0].get("logo_url").is_none());
+    assert_eq!(series["items"][0]["tagline"], "Not the movie.");
+
+    let (_, found) = get(&e.app, "/api/v1/discover/search?q=matrix").await;
+    let by_id = |id: i64| {
+        found
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["tmdb_id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert!(by_id(603)["logo_url"].as_str().unwrap().starts_with(logo));
+    assert_eq!(by_id(603)["tagline"], "Free your mind.");
+    assert!(by_id(604).get("logo_url").is_none());
+    // listing never asks for artwork; only titles something shows are wanted
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM title_artwork")
+        .fetch_one(&e.state.db)
+        .await
+        .unwrap();
+    assert_eq!(rows, 2);
+    // only TMDB paths are accepted by the logo route
+    assert_eq!(
+        get(&e.app, "/api/v1/images/tmdb/logo?path=..%2Fetc")
+            .await
+            .0,
+        400
+    );
+}
