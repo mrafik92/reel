@@ -6,6 +6,7 @@ import { usePageFocus } from "../lib/focus";
 import { itemHref, playHref } from "../lib/links";
 import { ErrorState } from "../components/States";
 import { RatingsStrip, ReviewsSection, useReviews } from "../components/Reviews";
+import { vodRatings } from "../lib/vodRatings";
 import { CastTile } from "../components/Cast";
 import { vodPlayHref } from "../components/vod/links";
 import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail";
@@ -89,13 +90,10 @@ function MovieBody(props: { m: Movie }): JSX.Element {
           <Show when={m().year}><span>{m().year}</span></Show>
           <Show when={m().runtime_s}><span>{formatRuntime(m().runtime_s)}</span></Show>
           <Show when={(m().genres ?? []).length}><span>{m().genres!.slice(0, 3).join(" / ")}</span></Show>
-          <Show when={m().rating}>
-            <span class="meta__rating"><Icon name="star" filled /> {m().rating!.toFixed(1)}</span>
-          </Show>
           <Show when={m().container}><span class="badge">{m().container!.toUpperCase()}</span></Show>
           <Show when={m().played}><span class="meta__watched"><Icon name="check" /> Watched</span></Show>
         </p>
-        <RatingsStrip data={reviews()} />
+        <RatingsStrip data={{ ratings: vodRatings(m(), reviews()) }} />
         <Show when={local()}>
           <p class="vlib"><Icon name="check" /> <span><strong>Also in your library.</strong> Plays from your own server in full quality.</span></p>
         </Show>

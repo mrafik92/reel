@@ -6,6 +6,7 @@ import { usePageFocus } from "../lib/focus";
 import { itemHref } from "../lib/links";
 import { ErrorState } from "../components/States";
 import { RatingsStrip, ReviewsSection, useReviews } from "../components/Reviews";
+import { vodRatings } from "../lib/vodRatings";
 import { CastTile } from "../components/Cast";
 import { vodPlayHref } from "../components/vod/links";
 import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail";
@@ -100,11 +101,8 @@ function SeriesBody(props: { s: Series }): JSX.Element {
             <span>{seasons().length} {seasons().length === 1 ? "season" : "seasons"} · {nEpisodes()} episodes</span>
           </Show>
           <Show when={(s().genres ?? []).length}><span>{s().genres!.slice(0, 3).join(" / ")}</span></Show>
-          <Show when={s().rating}>
-            <span class="meta__rating"><Icon name="star" filled /> {s().rating!.toFixed(1)}</span>
-          </Show>
         </p>
-        <RatingsStrip data={reviews()} />
+        <RatingsStrip data={{ ratings: vodRatings(s(), reviews()) }} />
         <Show when={local()}>
           <p class="vlib"><Icon name="check" /> <span><strong>Also in your library.</strong> Open it there to play from your own server.</span></p>
         </Show>

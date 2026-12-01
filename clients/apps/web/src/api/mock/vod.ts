@@ -117,6 +117,10 @@ export interface VodDb {
   episodeById: Map<string, { series: VodSeries; season: VodSeason; ep: VodEpisode }>;
 }
 
+/** Cached TMDB score for most titles with metadata; from the title hash so the seeded RNG is untouched. */
+const mockTmdbRating = (hasMeta: boolean, s: number): number | null =>
+  hasMeta && s % 5 !== 0 ? Math.round((5.2 + (s % 41) / 10) * 10) / 10 : null;
+
 function build(): VodDb {
   const r = rng(2026);
   const lib = buildDb();
@@ -159,6 +163,7 @@ function build(): VodDb {
       id: mid++, kind: "movie", title, year: 1958 + Math.floor(Math.pow(r(), 0.45) * 69),
       poster_url: r() > 0.07 ? posterArt(title, s) : null,
       rating: hasMeta && r() > 0.15 ? Math.round((4.6 + r() * 4.2) * 10) / 10 : null,
+      tmdb_rating: mockTmdbRating(hasMeta, s),
       genres: g1 === g2 ? [g1] : [g1, g2],
       tmdb_id: hasMeta ? 900000 + mid : null,
       category_id: cat.id,
@@ -196,7 +201,7 @@ function build(): VodDb {
   });
   DISCOVER_MOVIES.forEach(([t, tmdb, year], i) => {
     addMovie([17, 35, 18, 36, 19, 20][i]!, {
-      title: t, tmdb_id: tmdb, year, poster_url: posterArt(t, hash(t) % 100000), added_at: NOW_S - (i + 3) * 3600 * 7,
+      title: t, tmdb_id: tmdb, year, rating: 7.1, tmdb_rating: 8.3, poster_url: posterArt(t, hash(t) % 100000), added_at: NOW_S - (i + 3) * 3600 * 7,
     });
   });
   // Someone else is on the provider whenever this one is opened (mock 429, other user).
@@ -246,6 +251,7 @@ function build(): VodDb {
       id: sid++, kind: "series", title, year: 1995 + Math.floor(Math.pow(r(), 0.4) * 32),
       poster_url: r() > 0.06 ? posterArt(title, s) : null,
       rating: hasMeta && r() > 0.2 ? Math.round((5 + r() * 4) * 10) / 10 : null,
+      tmdb_rating: mockTmdbRating(hasMeta, s),
       genres: [seed[3] ?? pick(GENRES)],
       tmdb_id: hasMeta ? 950000 + sid : null,
       category_id: cat.id,
@@ -271,7 +277,7 @@ function build(): VodDb {
     addSeries([15, 16][i]!, { title: rec.summary.title, year: rec.summary.year, tmdb_id: rec.tmdb_id, library_item_id: rec.summary.id, poster_url: rec.summary.poster_url, backdrop_url: rec.summary.backdrop_url, overview: rec.overview, cast: rec.cast });
   });
   DISCOVER_SHOWS.forEach(([t, tmdb, year], i) => {
-    addSeries([15, 16, 20][i]!, { title: t, tmdb_id: tmdb, year, poster_url: posterArt(t, hash(t) % 100000) });
+    addSeries([15, 16, 20][i]!, { title: t, tmdb_id: tmdb, year, rating: 6.8, tmdb_rating: 8.1, poster_url: posterArt(t, hash(t) % 100000) });
   });
   // In progress: second season, a few episodes in.
   [0, 7, 42].forEach((i, k) => {
@@ -297,8 +303,9 @@ function build(): VodDb {
 
 // ---------------------------------------------------------------------------
 
+const shownScore = (x: VodCard) => x.tmdb_rating ?? x.rating ?? 0;
 const card = (x: VodCard): VodCard => ({
-  id: x.id, kind: x.kind, title: x.title, year: x.year, poster_url: x.poster_url, rating: x.rating, genres: x.genres,
+  id: x.id, kind: x.kind, title: x.title, year: x.year, poster_url: x.poster_url, rating: x.rating, tmdb_rating: x.tmdb_rating, genres: x.genres,
   tmdb_id: x.tmdb_id, category_id: x.category_id, library_item_id: x.library_item_id, progress: x.progress, played: x.played,
 });
 const titleKey = (s: string) => s.replace(/^(the|a|an)\s+/i, "").toLowerCase();
@@ -307,7 +314,8 @@ function sortCards<T extends VodCard & { added_at?: number | null }>(list: T[], 
   const out = list.slice();
   const byTitle = (a: T, b: T) => (titleKey(a.title) < titleKey(b.title) ? -1 : 1);
   switch (sort) {
-    case "rating": return out.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byTitle(a, b));
+    // Like the server: the score the card shows (TMDB when cached, else the provider's).
+    case "rating": return out.sort((a, b) => shownScore(b) - shownScore(a) || byTitle(a, b));
     case "year": return out.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || byTitle(a, b));
     case "title": return out.sort(byTitle);
     default: return out.sort((a, b) => (b.added_at ?? 0) - (a.added_at ?? 0) || Number(b.id) - Number(a.id));
@@ -390,7 +398,7 @@ export function mockVod(): VodApi {
         : db.series.filter((s) => s.seasons.some((ss) => ss.episodes.some((e) => e.progress)));
       if (cont.length) out.push({ key: "continue", kind: "continue", title: "Continue watching", items: cont.map(card), see_all: null });
       out.push({ key: "new", kind: "new", title: "Recently added", subtitle: "Fresh from your provider", items: sortCards(all, "added").slice(0, 24).map(card), see_all: { query: "sort=added" } });
-      out.push({ key: "top", kind: "top_rated", title: "Top rated", items: sortCards(all.filter((x) => x.rating), "rating").slice(0, 24).map(card), see_all: { query: "sort=rating" } });
+      out.push({ key: "top", kind: "top_rated", title: "Top rated", items: sortCards(all.filter((x) => shownScore(x) > 0), "rating").slice(0, 24).map(card), see_all: { query: "sort=rating" } });
       const cats = type === "movie" ? db.movieCats : db.seriesCats;
       const featured = type === "movie" ? [0, 17, 35, 1, 55, 40, 70, 9] : [0, 2, 11, 15, 14, 3];
       featured.forEach((i) => {

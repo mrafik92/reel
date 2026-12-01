@@ -26,7 +26,10 @@ export interface VodCard {
   title: string;
   year?: number | null;
   poster_url?: string | null;
+  /** The provider’s own score, 0–10. */
   rating?: number | null;
+  /** TMDB user score, 0–10, from the server’s cache (absent until looked up). */
+  tmdb_rating?: number | null;
   genres?: string[] | null;
   tmdb_id?: number | null;
   category_id: VodId;
