@@ -39,7 +39,10 @@ async fn mock_movie(s: &MockServer) {
             "external_ids":{"imdb_id":"tt1160419","tvdb_id":null},
             "videos":{"results":[
                 {"key":"n9xhJrPXop4","site":"YouTube","type":"Trailer","official":true,"published_at":"2020-09-09"},
-                {"key":"8g18jFHCLXk","site":"YouTube","type":"Trailer","official":true,"published_at":"2021-07-22"}]}
+                {"key":"8g18jFHCLXk","site":"YouTube","type":"Trailer","official":true,"published_at":"2021-07-22"}]},
+            "tagline":"Beyond fear, destiny awaits.",
+            "images":{"logos":[
+                {"file_path":"/dune-logo.png","iso_639_1":"en","aspect_ratio":4.5,"vote_average":5.3}]}
         })))
         .mount(s)
         .await;
@@ -92,6 +95,21 @@ async fn enriches_movie_with_lock_and_local_art() {
     .await
     .unwrap();
     assert_eq!((trailer.as_deref(), checked), (Some("n9xhJrPXop4"), true));
+    // logo art, tagline and backdrop come from the same request (#350)
+    let art: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT logo_path, tagline, backdrop_path FROM title_artwork WHERE kind='movie' AND tmdb_id=438631",
+    )
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(
+        art,
+        (
+            Some("/dune-logo.png".into()),
+            Some("Beyond fear, destiny awaits.".into()),
+            Some("/b.jpg".into())
+        )
+    );
 
     let (g,): (i64,) = sqlx::query_as("SELECT count(*) FROM item_genres WHERE item_id=1")
         .fetch_one(&p)
@@ -164,7 +182,8 @@ async fn enriches_show_seasons_and_episodes() {
             "external_ids":{"imdb_id":"tt9","tvdb_id":77},
             "content_ratings":{"results":[{"iso_3166_1":"US","rating":"TV-MA"}]},
             "credits":{"cast":[{"id":1,"name":"A","character":"X","order":0}],"crew":[]},
-            "videos":{"results":[{"key":"tvTrailer01","site":"YouTube","type":"Teaser","official":true}]}
+            "videos":{"results":[{"key":"tvTrailer01","site":"YouTube","type":"Teaser","official":true}]},
+            "tagline":"","images":{"logos":[{"file_path":"/show.svg","iso_639_1":null,"aspect_ratio":2.0}]}
         }))).mount(&s).await;
     Mock::given(method("GET")).and(path("/tv/42/season/1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -202,6 +221,13 @@ async fn enriches_show_seasons_and_episodes() {
             .await
             .unwrap();
     assert_eq!(trailer.as_deref(), Some("tvTrailer01"));
+    let art: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT logo_path, tagline FROM title_artwork WHERE kind='series' AND tmdb_id=42",
+    )
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert_eq!(art, (Some("/show.png".into()), None));
     let (t, ov, still): (String, Option<String>, Option<String>) =
         sqlx::query_as("SELECT title, overview, poster FROM media_items WHERE id=3")
             .fetch_one(&p)

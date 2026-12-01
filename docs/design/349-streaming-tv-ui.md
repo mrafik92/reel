@@ -1,8 +1,8 @@
 # Design: streaming-style TV interface (#349)
 
-> **Status (2026-12-02).** The owner approved the mockups on 2026-12-01 ("looks good"). Built so far, behind
-> `?next=1`: the TV row engine (#354, §3.4 and §4) and the focus card (#355, §3.5 and the hover card in §5).
-> The rest is not built yet. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
+> **Status (2026-12-02).** The owner approved the mockups on 2026-12-01 ("looks good"). The top navigation
+> (§3.1, #353) and the My Reel tab (§3.8, #358) are built, and behind `?next=1` the TV row engine (#354, §3.4 and
+> §4) and the focus card (#355, §3.5 and the hover card in §5); the rest isn't yet. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
 > still open.
 
 Epic #349 · sub-issues #350–#360, plus #171, #173 and #175 from the older browse epic (#176).
@@ -39,7 +39,7 @@ keep their layouts and only get the new top navigation.
 | Preview card (#172, #281, #301) | Opens over the focused or hovered tile after 450 ms; neighbours slide aside (A87) | TV: the fixed landscape focus card (§3.5, #355). Desktop: same behaviour, new content |
 | Home data | `GET /home` (continue watching, recently added, per-library rows) plus `browseLanes` for one film library; IPTV rows fetched apart | One server-built feed (§7.2, #175) |
 | Continue watching / Next up (#135), My List (#139) | In review (PRs #334, #340) | Rows of the feed |
-| Artwork | Posters, backdrops, trailers (#302). No logo art, no taglines | §7.1, #350 |
+| Artwork | Posters, backdrops, trailers (#302). Logo art and taglines are in the API (#350) but no page shows them | §7.1, #350 |
 | Genres | Library genres in `browse.rs` lanes; IPTV genres from the provider and TMDB (#239) | Merged categories (§7.3, #351) |
 | Title details | A page change (`Item`, `VodMovie`, `VodSeries`) | Pop-over, unchanged plan (#173) |
 
@@ -348,10 +348,8 @@ the mockups show, so they stand.
    Top rated and New on Reel.
 6. **Continue watching as posters:** posters in every row, the series poster for an episode.
 
-Still open:
-
-7. **Older tickets.** Close #176 (epic) and #172 (preview card) as superseded by #349 and #355? They stay open
-   until the owner says so.
+7. **Older tickets.** #176 (the browse epic) and #172 (preview card) were closed on 2026-12-01 as superseded
+   by #349 and #355.
 
 ## 11. Mockups
 

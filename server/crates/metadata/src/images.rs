@@ -6,7 +6,11 @@ use std::{
     time::Duration,
 };
 
-use image::{ImageEncoder, codecs::jpeg::JpegEncoder, imageops::FilterType};
+use image::{
+    ImageEncoder,
+    codecs::{jpeg::JpegEncoder, png::PngEncoder},
+    imageops::FilterType,
+};
 
 use crate::{
     Error, Result,
@@ -38,6 +42,8 @@ pub enum ImageKind {
     Backdrop,
     Profile,
     Still,
+    /// A title's logo art (#350): transparent, so resized copies stay PNG with their alpha.
+    Logo,
 }
 
 impl ImageKind {
@@ -47,7 +53,13 @@ impl ImageKind {
             Self::Backdrop => "backdrop",
             Self::Profile => "profile",
             Self::Still => "still",
+            Self::Logo => "logo",
         }
+    }
+
+    /// Resized copies are PNG (alpha kept) for logos, JPEG for everything else.
+    fn keeps_alpha(self) -> bool {
+        self == Self::Logo
     }
 }
 
@@ -160,11 +172,12 @@ impl ImageCache {
             return Ok(orig);
         };
         let name = file_key(source);
+        let ext = if kind.keeps_alpha() { "png" } else { "jpg" };
         let out = self
             .root
             .join(format!("w{w}"))
             .join(kind.as_str())
-            .join(format!("{name}.jpg"));
+            .join(format!("{name}.{ext}"));
         if out.exists() {
             touch(&out).await;
             return Ok(out);
@@ -174,8 +187,8 @@ impl ImageCache {
             return Ok(out);
         }
         let _slot = self.resizes.acquire().await.expect("semaphore open");
-        let (src, dst) = (orig.clone(), out.clone());
-        let res = tokio::task::spawn_blocking(move || resize_to(&src, &dst, w))
+        let (src, dst, alpha) = (orig.clone(), out.clone(), kind.keeps_alpha());
+        let res = tokio::task::spawn_blocking(move || resize_to(&src, &dst, w, alpha))
             .await
             .map_err(|e| Error::Other(e.to_string()))?;
         match res? {
@@ -340,10 +353,11 @@ fn sanitize(s: &str) -> String {
         .to_string()
 }
 
-/// Resize `src` to width `w` (Lanczos3, JPEG q85). Returns the written size, or `None`
-/// (nothing written) when the source is not wider than `w`. Decoding is bounded by
-/// [`MAX_DECODE_SIDE`] and [`MAX_DECODE_ALLOC`] (a small file can claim huge dimensions).
-fn resize_to(src: &Path, dst: &Path, w: u32) -> Result<Option<u64>> {
+/// Resize `src` to width `w` (Lanczos3; JPEG q85, or PNG with its alpha channel when `alpha`).
+/// Returns the written size, or `None` (nothing written) when the source is not wider than `w`.
+/// Decoding is bounded by [`MAX_DECODE_SIDE`] and [`MAX_DECODE_ALLOC`] (a small file can claim
+/// huge dimensions).
+fn resize_to(src: &Path, dst: &Path, w: u32, alpha: bool) -> Result<Option<u64>> {
     let mut reader = image::ImageReader::open(src)?.with_guessed_format()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_DECODE_SIDE);
@@ -357,7 +371,7 @@ fn resize_to(src: &Path, dst: &Path, w: u32) -> Result<Option<u64>> {
     let h = ((img.height() as f64) * (w as f64) / (img.width() as f64))
         .round()
         .max(1.0) as u32;
-    let rgb = img.resize_exact(w, h, FilterType::Lanczos3).to_rgb8();
+    let resized = img.resize_exact(w, h, FilterType::Lanczos3);
     if let Some(d) = dst.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -365,13 +379,24 @@ fn resize_to(src: &Path, dst: &Path, w: u32) -> Result<Option<u64>> {
     name.push(format!(".{}.tmp", std::process::id()));
     let tmp = dst.with_file_name(name);
     {
-        let f = std::fs::File::create(&tmp)?;
-        JpegEncoder::new_with_quality(std::io::BufWriter::new(f), JPEG_QUALITY).write_image(
-            rgb.as_raw(),
-            rgb.width(),
-            rgb.height(),
-            image::ExtendedColorType::Rgb8,
-        )?;
+        let f = std::io::BufWriter::new(std::fs::File::create(&tmp)?);
+        if alpha {
+            let rgba = resized.to_rgba8();
+            PngEncoder::new(f).write_image(
+                rgba.as_raw(),
+                rgba.width(),
+                rgba.height(),
+                image::ExtendedColorType::Rgba8,
+            )?;
+        } else {
+            let rgb = resized.to_rgb8();
+            JpegEncoder::new_with_quality(f, JPEG_QUALITY).write_image(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                image::ExtendedColorType::Rgb8,
+            )?;
+        }
     }
     let size = std::fs::metadata(&tmp)?.len();
     std::fs::rename(&tmp, dst)?;
@@ -443,6 +468,36 @@ mod tests {
         // wider than source → original
         let big = c.get(ImageKind::Poster, "/abc.jpg", 1280).await.unwrap();
         assert_eq!(big, orig);
+    }
+
+    #[tokio::test]
+    async fn logos_stay_png_with_their_transparency() {
+        // 1000×250, left half transparent
+        let img = image::RgbaImage::from_fn(1000, 250, |x, _| {
+            image::Rgba([200, 30, 30, if x < 500 { 0 } else { 255 }])
+        });
+        let mut png = vec![];
+        PngEncoder::new(&mut png)
+            .write_image(img.as_raw(), 1000, 250, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let s = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/logo.png"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(png))
+            .expect(1)
+            .mount(&s)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let c = ImageCache::with_base_url(dir.path(), s.uri());
+        let out = c.get(ImageKind::Logo, "/logo.png", 500).await.unwrap();
+        assert_eq!(out.extension().and_then(|e| e.to_str()), Some("png"));
+        assert!(out.to_string_lossy().contains("w500"));
+        let got = image::open(&out).unwrap();
+        assert!(got.color().has_alpha());
+        let got = got.to_rgba8();
+        assert_eq!(got.dimensions(), (500, 125));
+        assert_eq!(got.get_pixel(10, 60)[3], 0);
+        assert_eq!(got.get_pixel(490, 60)[3], 255);
     }
 
     #[tokio::test]
@@ -632,7 +687,7 @@ mod tests {
         let crc = crc32(&png[12..29]);
         png[29..33].copy_from_slice(&crc.to_be_bytes());
         std::fs::write(&src, &png).unwrap();
-        let r = resize_to(&src, &dir.path().join("out.jpg"), 185);
+        let r = resize_to(&src, &dir.path().join("out.jpg"), 185, false);
         assert!(
             matches!(r, Err(Error::Image(image::ImageError::Limits(_)))),
             "{r:?}"

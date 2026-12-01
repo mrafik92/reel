@@ -134,6 +134,7 @@ export function AccountMenu(props: {
       label={`Account${props.username ? `, ${props.username}` : ""}`}
       buttonClass="topbar__account"
       hover
+      align="left"
       button={
         <>
           <span class="topbar__avatar" aria-hidden="true">{initial()}</span>

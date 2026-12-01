@@ -122,6 +122,13 @@ pub struct ItemSummary {
     /// The series an episode belongs to (in Continue watching).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub series: Option<SeriesRef>,
+    /// The title's logo art from TMDB (movies and shows): a transparent PNG for a 500 px wide
+    /// slot. Absent when TMDB has none or it hasn't been looked up yet; show the title instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_url: Option<String>,
+    /// The title's TMDB tagline (movies and shows).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tagline: Option<String>,
 }
 
 /// The series identity of an episode in Continue watching, so a client can show the title and art

@@ -1,6 +1,7 @@
 import { For, Show, type JSX } from "solid-js";
 import { Row, PosterCard, type ItemSummary } from "@reel/ui";
-import type { VodCard as Card, VodContinuation, VodUnavailableEntry } from "../api/vod";
+import type { VodCard as Card, VodContinuation, VodContinueEntry, VodUnavailableEntry } from "../api/vod";
+
 import { href } from "../lib/mode";
 import { continueSubtitle, continueTile, episodeTag } from "../lib/continue";
 import { playHref } from "../lib/links";
@@ -47,6 +48,27 @@ function Unavailable(props: { entry: VodUnavailableEntry; index: number }): JSX.
   );
 }
 
+/** An IPTV title in progress (or its next episode): opens the player where it left off. */
+export function VodContinueCard(props: { entry: VodContinueEntry; badge: boolean; focusPrefix: string }): JSX.Element {
+  const entry = props.entry;
+  const episode = entry.card.kind === "series";
+  const label = episode ? episodeTag(entry) : undefined;
+  const sub = episode && !entry.card.played && !entry.position_s ? `Next up · ${label}` : label;
+  return (
+    <VodCard
+      card={entry.card}
+      badge={props.badge}
+      subtitle={sub}
+      focusId={`vod-watch:${props.focusPrefix}:${entry.card.kind}:${entry.play_id}`}
+      href={vodPlayHref(episode ? "episode" : "movie", entry.play_id, {
+        t: entry.position_s,
+        fromStart: !entry.position_s,
+        series: episode ? entry.card.id : undefined,
+      })}
+    />
+  );
+}
+
 export function VodContinue(props: { data?: VodContinuation; home?: boolean }): JSX.Element {
   const gone = () => (props.home ? [] : props.data?.unavailable ?? []);
   return (
@@ -58,24 +80,7 @@ export function VodContinue(props: { data?: VodContinuation; home?: boolean }): 
         <Show when={row.items?.length || (row.gone && gone().length)}>
           <Row title={row.title}>
             <For each={row.items}>
-              {(entry) => {
-                const episode = entry.card.kind === "series";
-                const label = episode ? episodeTag(entry) : undefined;
-                const sub = episode && !entry.card.played && !entry.position_s ? `Next up · ${label}` : label;
-                return (
-                  <VodCard
-                    card={entry.card}
-                    badge={props.home ?? false}
-                    subtitle={sub}
-                    focusId={`vod-watch:${row.title}:${entry.card.kind}:${entry.play_id}`}
-                    href={vodPlayHref(episode ? "episode" : "movie", entry.play_id, {
-                      t: entry.position_s,
-                      fromStart: !entry.position_s,
-                      series: episode ? entry.card.id : undefined,
-                    })}
-                  />
-                );
-              }}
+              {(entry) => <VodContinueCard entry={entry} badge={props.home ?? false} focusPrefix={row.title} />}
             </For>
             <Show when={row.gone}>
               <For each={gone()}>{(entry, i) => <Unavailable entry={entry} index={i()} />}</For>

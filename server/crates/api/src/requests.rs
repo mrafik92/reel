@@ -146,6 +146,13 @@ pub struct DiscoverCardDto {
     pub vod_movie_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vod_series_id: Option<i64>,
+    /// The title's logo art (transparent PNG, 500 px wide slot), when Reel's TMDB artwork cache
+    /// has it: titles in the library, in someone's My List or IPTV history, or shown by the feed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_url: Option<String>,
+    /// The title's TMDB tagline, from the same cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tagline: Option<String>,
 }
 
 pub(crate) fn card_dto(c: &DiscoverCard, sg: &reel_auth::UrlSigner) -> DiscoverCardDto {
@@ -163,7 +170,48 @@ pub(crate) fn card_dto(c: &DiscoverCard, sg: &reel_auth::UrlSigner) -> DiscoverC
         library_item_id: c.library_item_id,
         vod_movie_id: c.vod_movie_id,
         vod_series_id: c.vod_series_id,
+        logo_url: None,
+        tagline: None,
     }
+}
+
+/// Logo art and taglines from the shared artwork cache (#350), read in one query.
+async fn attach_artwork(
+    st: &AppState,
+    sg: &reel_auth::UrlSigner,
+    cards: &mut [&mut DiscoverCardDto],
+) -> ApiResult<()> {
+    let kind = |m: MediaTypeDto| match m {
+        MediaTypeDto::Movie => "movie",
+        MediaTypeDto::Tv => "series",
+    };
+    let keys: Vec<(&str, i64)> = cards
+        .iter()
+        .map(|c| (kind(c.media_type), c.tmdb_id))
+        .collect();
+    if keys.is_empty() {
+        return Ok(());
+    }
+    let rows: Vec<(String, i64, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT ta.kind, ta.tmdb_id, ta.logo_path, ta.tagline FROM title_artwork ta \
+         JOIN json_each(?) j ON ta.kind = json_extract(j.value, '$[0]') \
+           AND ta.tmdb_id = json_extract(j.value, '$[1]') \
+         WHERE ta.logo_path IS NOT NULL OR ta.tagline IS NOT NULL",
+    )
+    .bind(serde_json::to_string(&keys).unwrap_or_else(|_| "[]".into()))
+    .fetch_all(&st.db)
+    .await?;
+    let by: std::collections::HashMap<(String, i64), (Option<String>, Option<String>)> = rows
+        .into_iter()
+        .map(|(k, id, logo, tagline)| ((k, id), (logo, tagline)))
+        .collect();
+    for c in cards.iter_mut() {
+        if let Some((logo, tagline)) = by.get(&(kind(c.media_type).to_string(), c.tmdb_id)) {
+            c.logo_url = crate::routes::logo_url(sg, logo);
+            c.tagline = tagline.clone();
+        }
+    }
+    Ok(())
 }
 
 /// Library items `user` may open, by TMDB id: movies with a file, or shows, in a visible library
@@ -206,12 +254,16 @@ pub(crate) async fn visible_library_items(
 /// - The `available` / `partially` badge follows the same rule: a title only in someone else's
 ///   library is `requested` (when a request is in flight) or `none` for this user.
 /// - Live download `progress` is shown on titles the user requested themselves (admins see all).
+///
+/// It also attaches the logo art and tagline the shared artwork cache holds (#350).
 pub(crate) async fn scope_cards<'a>(
     st: &AppState,
     user: &reel_auth::User,
+    sg: &reel_auth::UrlSigner,
     cards: impl IntoIterator<Item = &'a mut DiscoverCardDto>,
 ) -> ApiResult<()> {
     let mut cards: Vec<&mut DiscoverCardDto> = cards.into_iter().collect();
+    attach_artwork(st, sg, &mut cards).await?;
     let in_library =
         |a: Availability| matches!(a, Availability::Available | Availability::Partially);
     for media in [MediaTypeDto::Movie, MediaTypeDto::Tv] {
@@ -410,8 +462,9 @@ pub async fn discover_list(
         "upcoming" => d.upcoming(page).await?,
         _ => return Err(ApiError::NotFound),
     };
-    let mut dto = page_dto(out, &st.signer(&u));
-    scope_cards(&st, &u.user, &mut dto.results).await?;
+    let sg = st.signer(&u);
+    let mut dto = page_dto(out, &sg);
+    scope_cards(&st, &u.user, &sg, &mut dto.results).await?;
     Ok(Json(dto))
 }
 
@@ -447,7 +500,7 @@ pub async fn discover_search(
     let cards = st.requests.discovery().search(text, media).await?;
     let sg = st.signer(&u);
     let mut out: Vec<DiscoverCardDto> = cards.iter().map(|c| card_dto(c, &sg)).collect();
-    scope_cards(&st, &u.user, &mut out).await?;
+    scope_cards(&st, &u.user, &sg, &mut out).await?;
     Ok(Json(out))
 }
 
@@ -472,8 +525,17 @@ pub async fn discover_detail(
 ) -> ApiResult<Json<DiscoverDetailDto>> {
     let media = MediaType::parse(&media).ok_or(ApiError::NotFound)?;
     let d = st.requests.discovery().detail(media, tmdb_id).await?;
-    let mut card = card_dto(&d.card, &st.signer(&u));
-    scope_cards(&st, &u.user, [&mut card]).await?;
+    // A title page counts as shown: ask for its artwork for the next visit (#350).
+    let title_kind = match media {
+        MediaType::Movie => reel_core::identity::TitleKind::Movie,
+        MediaType::Tv => reel_core::identity::TitleKind::Series,
+    };
+    if let Err(e) = reel_metadata::artwork::want(&st.db, &[(title_kind, tmdb_id)]).await {
+        tracing::debug!(error = %e, "title artwork: could not ask for {tmdb_id}");
+    }
+    let sg = st.signer(&u);
+    let mut card = card_dto(&d.card, &sg);
+    scope_cards(&st, &u.user, &sg, [&mut card]).await?;
     Ok(Json(DiscoverDetailDto {
         card,
         genres: d.genres,

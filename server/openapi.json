@@ -3592,7 +3592,7 @@
           {
             "name": "kind",
             "in": "path",
-            "description": "poster | backdrop | profile",
+            "description": "poster | backdrop | profile | logo (PNG, transparency kept)",
             "required": true,
             "schema": {
               "type": "string"
@@ -10313,6 +10313,13 @@
             "format": "int64",
             "description": "Library item (movie or show) holding this title, when it is in the library."
           },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title's logo art (transparent PNG, 500 px wide slot), when Reel's TMDB artwork cache\nhas it: titles in the library, in someone's My List or IPTV history, or shown by the feed."
+          },
           "media_type": {
             "$ref": "#/components/schemas/MediaTypeDto"
           },
@@ -10342,6 +10349,13 @@
           "status": {
             "$ref": "#/components/schemas/Availability",
             "description": "Library availability badge."
+          },
+          "tagline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title's TMDB tagline, from the same cache."
           },
           "title": {
             "type": "string"
@@ -11538,6 +11552,13 @@
           "kind": {
             "$ref": "#/components/schemas/ItemKind"
           },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title's logo art from TMDB (movies and shows): a transparent PNG for a 500 px wide\nslot. Absent when TMDB has none or it hasn't been looked up yet; show the title instead."
+          },
           "parent_id": {
             "type": [
               "integer",
@@ -11603,6 +11624,13 @@
                 "description": "The series an episode belongs to (in Continue watching)."
               }
             ]
+          },
+          "tagline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title's TMDB tagline (movies and shows)."
           },
           "title": {
             "type": "string"
@@ -15254,6 +15282,13 @@
             "format": "int64",
             "description": "The same title in your local library (movie, or show)."
           },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title's logo art from TMDB (titles with a TMDB id): a transparent PNG for a 500 px\nwide slot. Absent until the artwork worker has looked the title up, or when TMDB has none."
+          },
           "played": {
             "type": [
               "boolean",
@@ -15281,6 +15316,13 @@
             ],
             "format": "double",
             "description": "The provider's own score, 0–10."
+          },
+          "tagline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The title's TMDB tagline."
           },
           "title": {
             "type": "string"

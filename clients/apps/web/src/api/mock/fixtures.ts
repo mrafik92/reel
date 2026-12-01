@@ -1,7 +1,7 @@
 import type {
   AudioStreamInfo, CastMember, Home, ItemDetail, ItemSummary, Library, MediaFile, SubtitleStreamInfo,
 } from "@reel/ui";
-import { backdropArt, hash, headshotArt, posterArt, rng } from "./art";
+import { backdropArt, hash, headshotArt, logoArt, posterArt, rng } from "./art";
 
 /** Served by the Vite dev server (see vite.config.ts → mockMedia). */
 export const SAMPLE_VIDEO = "/mock-media/sample.webm";
@@ -75,6 +75,47 @@ const SHOWS: { title: string; year: number; genres: string[]; overview: string; 
   { title: "Overtime", year: 2025, genres: ["Drama", "Sport"], seasons: [10], cr: "TV-14", rating: 7.4,
     overview: "A semi-pro ice hockey team in Finland's far north fights relegation and the closure of its only rink." },
 ];
+
+/** TMDB-style taglines for the sample titles (#350). The poster keeps `MovieSeed.tagline`. */
+const TAGLINES: Record<string, string> = {
+  "Salt & Static": "Some signals should stay lost.",
+  "Paper Kingdoms": "Ink runs thicker than blood.",
+  "Small Hours": "The city never sleeps. Neither do they.",
+  "The Cartographer's Daughter": "Some places aren't on any map.",
+  "Velvet Engine": "Sing it. Drive it. Don't get caught.",
+  "Glasswing": "Small wings. Big storm.",
+  "Undertow": "The deep remembers.",
+  "Brass Hearts": "Play it loud.",
+  "The Quiet Assignment": "Every word is evidence.",
+  "Kite Season": "Hold on tight.",
+  "Low Orbit": "Nobody leaves the station alone.",
+  "Wolves of Avalon Street": "Last call is not an option.",
+  "Honeyfield": "Love stings.",
+  "Pip and the Moon Bakery": "The moon gets hungry too.",
+  "Harbour Lights": "Everything comes through the port.",
+  "The Long Quiet": "Listen closely.",
+  "Kitchen Brigade": "Yes, chef.",
+  "Ferryman": "One passenger. No questions.",
+  "Overtime": "The rink is the town.",
+};
+/** For the generated back catalogue. */
+const STOCK_TAGLINES = [
+  "Nothing stays buried forever.", "One last chance.", "Some secrets are worth keeping.",
+  "The truth is closer than you think.", "Home is where the trouble is.", "Every story has two endings.",
+  "Run out of road.", "No one goes back the same.",
+];
+
+/**
+ * Logo art and tagline for a sample movie or show (#350), decided by its seed so the rest of the
+ * sample data stays the same. Like on a real server, some titles have no logo (the UI shows the
+ * title in text) and some have no tagline.
+ */
+function artwork(title: string, seed: number, tagline?: string): { logo_url: string | null; tagline: string | null } {
+  return {
+    logo_url: seed % 7 === 3 ? null : logoArt(title, seed),
+    tagline: tagline ?? TAGLINES[title] ?? (seed % 5 === 1 ? null : STOCK_TAGLINES[seed % STOCK_TAGLINES.length]!),
+  };
+}
 
 const ADJ = ["Silent", "Crimson", "Hollow", "Last", "Burning", "Golden", "Distant", "Broken", "Midnight", "Paper", "Iron", "Velvet", "Wild", "Electric", "Winter", "Lucky", "Bitter", "Secret", "Painted", "Restless"];
 const NOUN = ["Harbour", "Orchard", "Signal", "Garden", "Frontier", "Archive", "Mirror", "Season", "Canyon", "Parade", "Republic", "Lighthouse", "Carnival", "Garrison", "Atlas", "Rivers", "Summer", "Witness", "Machine", "Hotel"];
@@ -168,6 +209,7 @@ export function buildDb(): Db {
         played: false,
         progress: null,
         added_at: Math.floor((NOW - addedDaysAgo * DAY - Math.floor(r() * DAY)) / 1000),
+        ...artwork(m.title, seed, m.tagline),
       },
       library_id: lib, overview: m.overview, genres: m.genres, runtime_s: m.runtime * 60, rating: m.rating,
       content_rating: m.cr, tmdb_id: 500000 + id, cast: castFor(seed, 8 + Math.floor(r() * 6)), childIds: [], seed,
@@ -218,7 +260,7 @@ export function buildDb(): Db {
       summary: {
         id: showId, kind: "show", title: s.title, year: s.year,
         poster_url: posterArt(s.title, seed), backdrop_url: backdropArt(seed), played: false, progress: null,
-        added_at: Math.floor((NOW - (si * 4 + 1) * DAY) / 1000),
+        added_at: Math.floor((NOW - (si * 4 + 1) * DAY) / 1000), ...artwork(s.title, seed),
       },
       library_id: 2, overview: s.overview, genres: s.genres, rating: s.rating, content_rating: s.cr,
       tmdb_id: 900000 + showId, cast: castFor(seed, 10), childIds: [], seed,
@@ -451,6 +493,7 @@ export function importTitle(
     summary: {
       id, kind: t.media_type === "tv" ? "show" : "movie", title: t.title, year: t.year ?? null,
       poster_url: posterArt(t.title, seed), backdrop_url: backdropArt(seed), played: false, progress: null, added_at: nowS,
+      ...artwork(t.title, seed),
     },
     library_id: lib, overview: t.overview ?? "", genres: t.genres ?? [], runtime_s: 6600, rating: 7.4,
     content_rating: "PG-13", tmdb_id: t.tmdb_id, cast: castFor(seed, 8), childIds: [], seed,

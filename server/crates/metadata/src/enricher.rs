@@ -10,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use reel_core::identity::TitleKind;
 use sqlx::SqlitePool;
 
 use crate::{
@@ -422,6 +423,13 @@ async fn apply_movie(
     if let Some(d) = &d {
         let trailer = d.videos.as_ref().and_then(|v| v.youtube_trailer());
         crate::trailers::store(pool, item.id, trailer.as_deref()).await?;
+        crate::artwork::store(
+            pool,
+            TitleKind::Movie,
+            d.id,
+            &crate::artwork::Artwork::from_movie(d),
+        )
+        .await?;
     }
     apply_genres_and_cast(
         pool,
@@ -536,6 +544,13 @@ async fn apply_show(
     if let Some(d) = &d {
         let trailer = d.videos.as_ref().and_then(|v| v.youtube_trailer());
         crate::trailers::store(pool, item.id, trailer.as_deref()).await?;
+        crate::artwork::store(
+            pool,
+            TitleKind::Series,
+            d.id,
+            &crate::artwork::Artwork::from_tv(d),
+        )
+        .await?;
     }
     apply_genres_and_cast(
         pool,

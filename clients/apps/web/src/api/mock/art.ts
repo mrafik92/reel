@@ -178,3 +178,57 @@ export function headshotArt(name: string): string {
     );
   });
 }
+
+/**
+ * Logo art: the title as lettering on a transparent background, standing in for TMDB's logo
+ * PNGs (#350). Wide like the real ones (between about 2:1 and 5:1), in one of five lettering
+ * styles picked by the seed, in the title's palette so it sits on its own backdrop.
+ */
+export function logoArt(title: string, seed: number): string {
+  return cached(`l:${seed}:${title}`, () => {
+    const [, , light, acc] = palette(seed);
+    const style = seed % 5;
+    const words = title.trim().split(/\s+/);
+    // Long titles stack on two lines; short ones stay on one.
+    const lines = title.length > 16 && words.length > 1
+      ? [words.slice(0, Math.ceil(words.length / 2)).join(" "), words.slice(Math.ceil(words.length / 2)).join(" ")]
+      : [title];
+    const longest = Math.max(...lines.map((l) => l.length));
+    const caps = style !== 1 && style !== 4;
+    // Width per character in em, roughly, for each style's font, and its letter spacing in em.
+    const em = [0.62, 0.5, 0.5, 0.58, 0.52][style]!;
+    const track = [-0.02, 0, 0.01, 0.18, 0.005][style]!;
+    const fs = Math.min(96, Math.floor(470 / Math.max(4, longest * (em + track))));
+    const lh = fs * (style === 2 ? 0.92 : 1.02);
+    const h = Math.round(lines.length * lh + fs * 0.42 + (style === 3 ? 26 : 0));
+    const fonts = [
+      "'Helvetica Neue',Arial,sans-serif",
+      "Georgia,'Times New Roman',serif",
+      "Impact,'Arial Narrow',sans-serif",
+      "'Helvetica Neue',Arial,sans-serif",
+      "'Palatino Linotype',Palatino,Georgia,serif",
+    ];
+    const weight = [900, 700, 400, 300, 700][style]!;
+    const spacing = fs * track;
+    const fill = style === 3 ? "none" : light;
+    const stroke = style === 3 ? `stroke="${light}" stroke-width="2.2"` : `stroke="${acc}" stroke-opacity=".55" stroke-width="${style === 2 ? 2.5 : 0}"`;
+    const text = lines
+      .map((l, i) => {
+        const y = (fs * 0.86 + i * lh).toFixed(1);
+        const t = esc(caps ? l.toUpperCase() : l);
+        // The estimate is rough: squeeze a line that could still overflow into the slot.
+        const fit = l.length * fs * (em + track) > 440 ? 'textLength="480" lengthAdjust="spacingAndGlyphs"' : "";
+        return `<text x="250" y="${y}" text-anchor="middle" font-family="${fonts[style]}" font-weight="${weight}" font-size="${fs}" letter-spacing="${spacing.toFixed(1)}" ${fit} ${style === 4 ? 'font-style="italic"' : ""} fill="${fill}" ${stroke}>${t}</text>`;
+      })
+      .join("");
+    // A small accent mark: an underline rule, or a dot over the first line.
+    const mark = style === 0
+      ? `<rect x="${250 - 60}" y="${h - 10}" width="120" height="5" rx="2.5" fill="${acc}"/>`
+      : style === 3
+        ? `<rect x="${250 - 90}" y="${h - 14}" width="180" height="2" fill="${acc}"/>`
+        : "";
+    return uri(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 ${h}" width="500" height="${h}">${text}${mark}</svg>`,
+    );
+  });
+}
