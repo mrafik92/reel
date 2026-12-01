@@ -120,6 +120,10 @@ pub struct SessionConfig {
     /// A HW-backed ffmpeg failing within this window before producing output triggers the
     /// software fallback.
     pub hw_startup_grace: Duration,
+    /// A hardware step (low-power encoder, hardware decode, the backend) that fails is skipped for
+    /// that file only; once it has failed on this many different files it is skipped for every
+    /// file until the server restarts (#316). At least 1.
+    pub hw_degrade_files: usize,
     /// Global budget of concurrent ffmpeg/ffprobe processes: every transcode *and remux* session,
     /// subtitle extraction and remote probe counts. 0 = default (6).
     pub max_ffmpeg_processes: usize,
@@ -161,6 +165,7 @@ impl SessionConfig {
             max_ahead_segments: 20,
             throttle_interval: Duration::from_millis(500),
             hw_startup_grace: Duration::from_secs(15),
+            hw_degrade_files: 3,
             max_ffmpeg_processes: crate::media::DEFAULT_MAX_FFMPEG_PROCESSES,
             max_session_disk_bytes: 4 << 30,
             max_total_disk_bytes: 20 << 30,
@@ -247,6 +252,8 @@ struct Proc {
     start_segment: u32,
     paused: bool,
     started: Instant,
+    /// The current run decodes the video in hardware.
+    hw_decoded: bool,
 }
 
 /// One rendition of a session, with its own ffmpeg (#111). All variants of a session share its
@@ -256,7 +263,10 @@ struct Variant {
     decision: PlaybackDecision,
     /// Output directory: the session directory for the primary variant, a subdirectory otherwise.
     dir: PathBuf,
+    /// Backend of the current (or next) run, refreshed from the manager on every start.
     hw: Mutex<HwAccel>,
+    /// The current (or next) run decodes in software and uploads the frames (#316).
+    sw_decode: AtomicBool,
     last_req: AtomicU32,
     /// Incremented on every ffmpeg (re)start; in-flight post-processing of files from an older
     /// run is discarded.
@@ -278,7 +288,8 @@ struct Variant {
 }
 
 impl Variant {
-    fn new(id: &str, decision: PlaybackDecision, dir: PathBuf, hw: HwAccel) -> Self {
+    fn new(id: &str, decision: PlaybackDecision, dir: PathBuf, hw: (HwAccel, bool)) -> Self {
+        let (hw, sw_decode) = hw;
         Variant {
             meta: None,
             admitted: AtomicBool::new(false),
@@ -288,6 +299,7 @@ impl Variant {
             decision,
             dir,
             hw: Mutex::new(hw),
+            sw_decode: AtomicBool::new(sw_decode),
             last_req: AtomicU32::new(0),
             epoch: std::sync::atomic::AtomicU64::new(0),
             run_delta: Mutex::new(None),
@@ -297,6 +309,7 @@ impl Variant {
                 start_segment: 0,
                 paused: false,
                 started: Instant::now(),
+                hw_decoded: false,
             }),
         }
     }
@@ -408,6 +421,89 @@ fn effective(hw: &HwAccel, degraded: &[String]) -> HwAccel {
     hw.clone()
 }
 
+/// The backend decodes in software after its hardware decode was marked failed (#316).
+fn sw_decode(hw: &HwAccel, degraded: &[String]) -> bool {
+    hw.decode_step()
+        .is_some_and(|step| degraded.iter().any(|d| d == step))
+}
+
+/// Encoder label for status display, noting a software decode.
+fn encoder_label(hw: &HwAccel, sw_decode: bool, codec: &str) -> String {
+    let label = hw.encoder_label(codec);
+    if sw_decode && hw.decode_step().is_some() {
+        format!("{label}, software decode")
+    } else {
+        label
+    }
+}
+
+/// The step to give up after a hardware ffmpeg failed before producing output, one per failure:
+/// the low-power encoder, then the hardware decode (when this run used it), then the backend
+/// (#113, #316).
+fn failed_step(cur: &HwAccel, codec: &str, hw_decoded: bool) -> &'static str {
+    if cur.without_low_power().is_some() && cur.low_power().for_codec(codec) {
+        return crate::hwaccel::VAAPI_LOW_POWER;
+    }
+    match cur.decode_step() {
+        Some(step) if hw_decoded => step,
+        _ => cur.name(),
+    }
+}
+
+/// Most files remembered with failed hardware steps; the oldest are forgotten first.
+const MAX_DEGRADED_FILES: usize = 1024;
+
+/// Hardware steps that failed at runtime: per file, and for every file once a step has failed on
+/// [`SessionConfig::hw_degrade_files`] different files. One file the GPU can't handle must not
+/// put every other title on the CPU (#316).
+#[derive(Default)]
+struct Degradation {
+    global: Vec<String>,
+    /// (file id, steps that failed on it), oldest first.
+    files: Vec<(i64, Vec<String>)>,
+}
+
+impl Degradation {
+    /// Steps skipped for `file`: its own and the global ones.
+    fn steps(&self, file: i64) -> Vec<String> {
+        let mut out = self.global.clone();
+        if let Some((_, own)) = self.files.iter().find(|(f, _)| *f == file) {
+            out.extend(own.iter().filter(|x| !self.global.contains(x)).cloned());
+        }
+        out
+    }
+
+    /// Record that `step` failed on `file`. Returns true when the step became global.
+    fn record(&mut self, file: i64, step: &str, threshold: usize) -> bool {
+        match self.files.iter_mut().find(|(f, _)| *f == file) {
+            Some((_, own)) => {
+                if !own.iter().any(|x| x == step) {
+                    own.push(step.to_string());
+                }
+            }
+            None => {
+                if self.files.len() >= MAX_DEGRADED_FILES {
+                    self.files.remove(0);
+                }
+                self.files.push((file, vec![step.to_string()]));
+            }
+        }
+        if self.global.iter().any(|x| x == step) {
+            return false;
+        }
+        let failed_on = self
+            .files
+            .iter()
+            .filter(|(_, own)| own.iter().any(|x| x == step))
+            .count();
+        if failed_on >= threshold.max(1) {
+            self.global.push(step.to_string());
+            return true;
+        }
+        false
+    }
+}
+
 fn now_unix() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -432,7 +528,7 @@ pub struct SessionManager {
     /// other lock of either side.
     admission: Mutex<()>,
     external: Mutex<Option<std::sync::Weak<dyn ExternalTranscodes>>>,
-    degraded: Mutex<Vec<String>>,
+    degraded: Mutex<Degradation>,
     indexer: Arc<Indexer>,
     media: MediaCtx,
 }
@@ -449,7 +545,7 @@ impl SessionManager {
             sessions: Mutex::new(HashMap::new()),
             admission: Mutex::new(()),
             external: Mutex::new(None),
-            degraded: Mutex::new(Vec::new()),
+            degraded: Mutex::new(Degradation::default()),
             indexer: Arc::new(Indexer::default()),
         })
     }
@@ -574,15 +670,25 @@ impl SessionManager {
         &self.hw
     }
 
-    /// Backend new sessions will use: software once the configured one has been marked degraded,
-    /// the regular VAAPI encoders once the low-power ones have.
+    /// Backend new sessions use unless their file had its own failures: software once the
+    /// configured one has been marked degraded everywhere, the regular VAAPI encoders once the
+    /// low-power ones have.
     pub fn effective_hwaccel(&self) -> HwAccel {
-        effective(&self.hw, &self.degraded.lock().unwrap())
+        effective(&self.hw, &self.degraded.lock().unwrap().global)
     }
 
-    /// Names of backends that failed at runtime and are no longer used.
+    /// Backend for a session of `file_id` and whether it decodes in software: the global
+    /// degradations plus the steps that already failed on that file (#316).
+    pub fn hwaccel_for_file(&self, file_id: i64) -> (HwAccel, bool) {
+        let steps = self.degraded.lock().unwrap().steps(file_id);
+        let hw = effective(&self.hw, &steps);
+        let sw = sw_decode(&hw, &steps);
+        (hw, sw)
+    }
+
+    /// Hardware steps that failed at runtime on enough different files that no session uses them.
     pub fn degraded_backends(&self) -> Vec<String> {
-        self.degraded.lock().unwrap().clone()
+        self.degraded.lock().unwrap().global.clone()
     }
 
     /// Detection result overlaid with runtime degradation (for the admin hw-accel endpoint).
@@ -831,7 +937,7 @@ impl SessionManager {
             .then(|| self.cfg.transcode_root().join(&id));
         let mut variants = Vec::new();
         if let Some(dir) = &dir {
-            let hw = self.effective_hwaccel();
+            let hw = self.hwaccel_for_file(req.file.id);
             let mut primary =
                 Variant::new(primary_id, req.decision.clone(), dir.clone(), hw.clone());
             primary.meta = primary_meta;
@@ -1162,15 +1268,21 @@ impl SessionManager {
         let shown_v = s.variants.get(shown);
         let decision = shown_v.map_or(&s.decision, |v| &v.decision);
         // clone: a guard taken inside the struct literal would live until its end (and deadlock)
-        let hw = shown_v
-            .map(|v| v.hw.lock().unwrap().clone())
-            .unwrap_or_else(|| self.effective_hwaccel());
+        let (hw, hw_sw_decode) = shown_v
+            .map(|v| {
+                (
+                    v.hw.lock().unwrap().clone(),
+                    v.sw_decode.load(Ordering::Relaxed),
+                )
+            })
+            .unwrap_or_else(|| self.hwaccel_for_file(s.file.id));
         let variants = if s.adaptive {
             s.variants
                 .iter()
                 .zip(&states)
                 .map(|(v, (alive, paused))| {
                     let vhw = v.hw.lock().unwrap().clone();
+                    let vsw = v.sw_decode.load(Ordering::Relaxed);
                     let meta = v.meta.clone();
                     VariantStatus {
                         id: v.id.clone(),
@@ -1181,7 +1293,9 @@ impl SessionManager {
                         height: meta.as_ref().map_or(0, |m| m.height),
                         bandwidth_kbps: meta.as_ref().map_or(0, |m| m.average_kbps),
                         encoder: match &v.decision.video {
-                            VideoAction::Encode { codec, .. } => Some(vhw.encoder_label(codec)),
+                            VideoAction::Encode { codec, .. } => {
+                                Some(encoder_label(&vhw, vsw, codec))
+                            }
                             _ => None,
                         },
                         state: match (alive, paused) {
@@ -1221,7 +1335,7 @@ impl SessionManager {
             },
             hwaccel: hw.name().into(),
             encoder: match &decision.video {
-                VideoAction::Encode { codec, .. } => Some(hw.encoder_label(codec)),
+                VideoAction::Encode { codec, .. } => Some(encoder_label(&hw, hw_sw_decode, codec)),
                 _ => None,
             },
             active,
@@ -1655,30 +1769,30 @@ impl SessionManager {
                             && p.started.elapsed() < self.cfg.hw_startup_grace
                             && !v.have_started(&s.plan, p.start_segment)
                     }) {
-                        // first step down from the low-power encoder to the regular one, then to
-                        // software (#113)
-                        let (degrade, next) = match cur.without_low_power() {
-                            Some(regular) if cur.low_power().for_codec(codec) => {
-                                (crate::hwaccel::VAAPI_LOW_POWER, regular)
-                            }
-                            _ => (cur.name(), HwAccel::Software),
-                        };
+                        let step = failed_step(&cur, codec, p.hw_decoded);
+                        let global = self.degraded.lock().unwrap().record(
+                            s.file.id,
+                            step,
+                            self.cfg.hw_degrade_files,
+                        );
+                        let (next, next_sw) = self.hwaccel_for_file(s.file.id);
                         tracing::warn!(
                             session = %id,
                             variant = %v.id,
+                            file_id = s.file.id,
                             backend = cur.name(),
-                            failed = degrade,
-                            next = %next.encoder_label(codec),
+                            failed = step,
+                            next = %encoder_label(&next, next_sw, codec),
                             "hardware ffmpeg failed before producing output; retrying: {}",
                             v.log.tail(5)
                         );
-                        {
-                            let mut d = self.degraded.lock().unwrap();
-                            if !d.iter().any(|x| x == degrade) {
-                                d.push(degrade.to_string());
-                            }
+                        if global {
+                            tracing::warn!(
+                                failed = step,
+                                files = self.cfg.hw_degrade_files,
+                                "hardware step failed on several files; skipped for every file until restart"
+                            );
                         }
-                        *v.hw.lock().unwrap() = next;
                         fallback = true;
                     }
                 }
@@ -1749,7 +1863,10 @@ impl SessionManager {
         v.epoch.fetch_add(1, Ordering::SeqCst);
         *v.run_delta.lock().unwrap() = None;
         remove_stale(dir, start_segment, v.gop_mode(&s.plan)).await;
-        let hw = v.hw.lock().unwrap().clone();
+        // the file's (or every file's) failed hardware steps may have grown since the last run
+        let (hw, sw) = self.hwaccel_for_file(s.file.id);
+        *v.hw.lock().unwrap() = hw.clone();
+        v.sw_decode.store(sw, Ordering::Relaxed);
         let params = BuildParams {
             input: &s.input,
             decision: &v.decision,
@@ -1761,10 +1878,12 @@ impl SessionManager {
             } else {
                 None
             },
+            sw_decode: sw,
             start_segment,
             segment_secs: self.cfg.segment_secs,
             out_dir: dir,
         };
+        p.hw_decoded = ffmpeg::decodes_in_hardware(&params);
         // encodes always follow the plan's keyframe times (fixed or source keyframes); copy needs
         // a keyframe plan (else it's the EVENT fallback)
         let args = if v.gop_mode(&s.plan) || (v.encodes_video() && !s.event_mode) {
@@ -2373,6 +2492,78 @@ fn counts_as_transcode(s: &Session) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_step_order_is_low_power_then_decode_then_backend() {
+        use crate::hwaccel::{LowPower, QSV_HW_DECODE, VAAPI_HW_DECODE, VAAPI_LOW_POWER};
+        let lp = HwAccel::Vaapi {
+            device: "/d".into(),
+            low_power: LowPower {
+                h264: true,
+                hevc: false,
+            },
+        };
+        assert_eq!(failed_step(&lp, "h264", true), VAAPI_LOW_POWER);
+        // no low-power HEVC encoder: the decode goes first
+        assert_eq!(failed_step(&lp, "hevc", true), VAAPI_HW_DECODE);
+        let regular = HwAccel::vaapi("/d");
+        assert_eq!(failed_step(&regular, "h264", true), VAAPI_HW_DECODE);
+        // already decoding in software (or burning in): the backend itself
+        assert_eq!(failed_step(&regular, "h264", false), "vaapi");
+        let qsv = HwAccel::Qsv {
+            device: "/d".into(),
+        };
+        assert_eq!(failed_step(&qsv, "h264", true), QSV_HW_DECODE);
+        assert_eq!(failed_step(&HwAccel::Nvenc, "h264", true), "nvenc");
+    }
+
+    #[test]
+    fn degradation_is_per_file_until_enough_files_fail() {
+        let mut d = Degradation::default();
+        assert!(!d.record(1, "vaapi-decode", 3));
+        assert!(!d.record(1, "vaapi-decode", 3)); // the same file again does not count twice
+        assert_eq!(d.steps(1), vec!["vaapi-decode".to_string()]);
+        assert!(d.steps(2).is_empty());
+        assert!(!d.record(2, "vaapi-decode", 3));
+        assert!(d.global.is_empty());
+        assert!(d.record(3, "vaapi-decode", 3));
+        assert_eq!(d.global, vec!["vaapi-decode".to_string()]);
+        assert_eq!(d.steps(99), vec!["vaapi-decode".to_string()]);
+        // no duplicates when a file's own step is also global
+        assert_eq!(d.steps(1), vec!["vaapi-decode".to_string()]);
+        assert!(!d.record(4, "vaapi-decode", 3));
+    }
+
+    #[test]
+    fn degradation_forgets_the_oldest_files_beyond_the_cap() {
+        let mut d = Degradation::default();
+        for f in 0..(MAX_DEGRADED_FILES as i64 + 5) {
+            d.record(f, "vaapi", usize::MAX);
+        }
+        assert_eq!(d.files.len(), MAX_DEGRADED_FILES);
+        assert!(d.steps(0).is_empty());
+        assert_eq!(
+            d.steps(MAX_DEGRADED_FILES as i64 + 4),
+            vec!["vaapi".to_string()]
+        );
+    }
+
+    #[test]
+    fn file_steps_apply_on_top_of_the_backend() {
+        let hw = HwAccel::vaapi("/d");
+        let steps = vec!["vaapi-decode".to_string()];
+        assert_eq!(effective(&hw, &steps), hw);
+        assert!(sw_decode(&hw, &steps));
+        assert_eq!(
+            encoder_label(&hw, true, "h264"),
+            "h264_vaapi, software decode"
+        );
+        let steps = vec!["vaapi-decode".to_string(), "vaapi".to_string()];
+        let next = effective(&hw, &steps);
+        assert_eq!(next, HwAccel::Software);
+        assert!(!sw_decode(&next, &steps));
+        assert_eq!(encoder_label(&next, true, "h264"), "libx264");
+    }
 
     #[test]
     fn init_completeness_check() {

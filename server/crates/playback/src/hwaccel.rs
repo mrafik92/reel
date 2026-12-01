@@ -12,6 +12,13 @@ pub const DEFAULT_VAAPI_DEVICE: &str = "/dev/dri/renderD128";
 /// Name under which a failed low-power encoder is recorded in [`HwAccelStatus::degraded`].
 pub const VAAPI_LOW_POWER: &str = "vaapi-lp";
 
+/// Name under which a failed VAAPI hardware *decode* is recorded: the source is then decoded in
+/// software and uploaded to the GPU for the VAAPI filters and encoder (#316).
+pub const VAAPI_HW_DECODE: &str = "vaapi-decode";
+
+/// [`VAAPI_HW_DECODE`] for QSV.
+pub const QSV_HW_DECODE: &str = "qsv-decode";
+
 /// VAAPI low-power (fixed-function, `VAEntrypointEncSliceLP`) encoders that passed a test encode at
 /// startup. Used with `-low_power 1`; Intel's VDEnc roughly doubles HEVC/ladder throughput on the
 /// N100 (#102, #113).
@@ -75,6 +82,16 @@ impl HwAccel {
             HwAccel::Vaapi { device, low_power } if low_power.any() => {
                 Some(HwAccel::vaapi(device.clone()))
             }
+            _ => None,
+        }
+    }
+
+    /// Name recorded when this backend's hardware decode fails (`None`: it never decodes in
+    /// hardware).
+    pub fn decode_step(&self) -> Option<&'static str> {
+        match self {
+            HwAccel::Vaapi { .. } => Some(VAAPI_HW_DECODE),
+            HwAccel::Qsv { .. } => Some(QSV_HW_DECODE),
             _ => None,
         }
     }

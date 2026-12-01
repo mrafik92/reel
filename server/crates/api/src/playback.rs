@@ -165,7 +165,8 @@ fn plan_adaptive(
     if !decision.mode.needs_ffmpeg() || reel_playback::ffmpeg::is_remote(&c.file.path) {
         return None;
     }
-    let hw = st.playback.effective_hwaccel();
+    // what this file's sessions will actually use (#316)
+    let (hw, _) = st.playback.hwaccel_for_file(c.file.id);
     let planned = variants::plan_variants(&variants::VariantInput {
         file: c.file,
         streams: c.streams,
