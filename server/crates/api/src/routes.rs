@@ -94,6 +94,7 @@ pub(crate) fn summary_from_row(r: &SqliteRow, sg: &reel_auth::UrlSigner) -> Item
         episode_no: r.get("episode_no"),
         parent_id: r.get("parent_id"),
         progress,
+        resume_s: None,
         played: r.get::<i64, _>("played") != 0,
         added_at: r.get("added_at"),
         rating: None,
@@ -651,37 +652,87 @@ async fn attach_series(
     Ok(())
 }
 
-/// Home screen: continue watching, recently added, and one row per visible library.
-#[utoipa::path(get, path = "/home", responses((status = 200, body = Home)))]
-pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Home>> {
-    let visible = st.visible(&u.user).await?;
-    let vis = vis_json(&visible);
-    let (sel, frm, sg) = (summary_select(u.id()), summary_from(u.id()), st.signer(&u));
-    // One entry per title: every film, and the most recently played in-progress episode of each
-    // series. The partition key is the show's id for episodes and a negated item id otherwise, so
-    // films and episodes without a parent never group with anything.
+async fn library_continuation(
+    st: &AppState,
+    u: &AuthUser,
+    vis: &Option<String>,
+    library: Option<i64>,
+) -> ApiResult<Vec<ItemSummary>> {
+    let uid = u.id();
+    let (sel, frm, sg) = (summary_select(uid), summary_from(uid), st.signer(u));
+    // Include finished episodes when ranking activity, so finishing an episode supersedes an
+    // older partial watch. Find the first later, playable episode that has not been finished.
     let rows = sqlx::query(&format!(
-        "WITH latest AS (SELECT m.id AS item_id, ROW_NUMBER() OVER (PARTITION BY \
-            CASE WHEN m.kind = 'episode' AND p.id IS NOT NULL \
-                THEN CASE WHEN p.kind = 'season' THEN COALESCE(p.parent_id, p.id) ELSE p.id END \
-                ELSE -m.id END \
-            ORDER BY COALESCE(ws.last_played_at, 0) DESC, m.id DESC) AS rn \
-         FROM watch_state ws JOIN media_items m ON m.id = ws.item_id \
-         LEFT JOIN media_items p ON p.id = m.parent_id \
-         WHERE ws.user_id = ? AND ws.position_s > 0 AND ws.played = 0 \
-         AND m.kind IN ('movie','episode') AND {}) \
-         {sel}{frm} JOIN latest l ON l.item_id = i.id AND l.rn = 1 \
-         ORDER BY COALESCE(w.last_played_at, 0) DESC, i.id DESC LIMIT ?",
-        vis_clause("m.library_id")
+        "WITH activity AS (
+            SELECT m.id, m.library_id, m.season_no, m.episode_no, ws.played, ws.last_played_at,
+                CASE WHEN p.kind = 'season' THEN p.parent_id WHEN p.kind = 'show' THEN p.id END AS series_id
+            FROM watch_state ws JOIN media_items m ON m.id = ws.item_id
+            LEFT JOIN media_items p ON p.id = m.parent_id AND m.kind = 'episode'
+            WHERE ws.user_id = ?1 AND m.kind IN ('movie', 'episode')
+                AND (ws.position_s > 0 OR (ws.played = 1 AND ws.last_played_at IS NOT NULL))
+                AND (?2 IS NULL OR m.library_id = ?2)
+                AND (?3 IS NULL OR m.library_id IN (SELECT value FROM json_each(?3)))
+        ), ranked AS (
+            SELECT *, ROW_NUMBER() OVER (PARTITION BY COALESCE(series_id, -id)
+                ORDER BY COALESCE(last_played_at, 0) DESC, season_no DESC, episode_no DESC, id DESC) AS rn
+            FROM activity
+        ), targets AS (
+            SELECT r.last_played_at, CASE WHEN r.played = 0 THEN r.id
+                WHEN r.series_id IS NOT NULL THEN (
+                    SELECT e.id FROM media_items e
+                    WHERE e.kind = 'episode' AND e.library_id = r.library_id
+                        AND (e.parent_id = r.series_id OR e.parent_id IN (
+                            SELECT s.id FROM media_items s WHERE s.kind = 'season' AND s.parent_id = r.series_id
+                        ))
+                        AND (COALESCE(e.season_no, 0), COALESCE(e.episode_no, 0)) >
+                            (COALESCE(r.season_no, 0), COALESCE(r.episode_no, 0))
+                        AND NOT EXISTS (SELECT 1 FROM watch_state ew
+                            WHERE ew.user_id = ?1 AND ew.item_id = e.id AND ew.played = 1)
+                        AND (EXISTS (SELECT 1 FROM media_files f WHERE f.item_id = e.id)
+                            OR EXISTS (SELECT 1 FROM media_file_links f WHERE f.item_id = e.id))
+                    ORDER BY e.season_no, e.episode_no, e.id LIMIT 1
+                ) END AS item_id
+            FROM ranked r WHERE r.rn = 1
+        )
+        {sel}{frm} JOIN targets t ON t.item_id = i.id
+        ORDER BY COALESCE(t.last_played_at, 0) DESC, i.id DESC LIMIT ?4"
     ))
-    .bind(u.id())
-    .bind(&vis)
-    .bind(&vis)
+    // Numbered placeholders only: sqlx binds a bare `?` by position, not by SQLite's numbering.
+    .bind(uid)
+    .bind(library)
+    .bind(vis)
     .bind(ROW_LIMIT)
     .fetch_all(&st.db)
     .await?;
-    let mut continue_watching = summaries(&st, &rows, &sg).await?;
-    attach_series(&st, &mut continue_watching, &sg).await?;
+    let mut items = summaries(st, &rows, &sg).await?;
+    for (item, row) in items.iter_mut().zip(&rows) {
+        item.resume_s = row.get::<Option<f64>, _>("position_s").filter(|p| *p > 0.0);
+    }
+    attach_series(st, &mut items, &sg).await?;
+    Ok(items)
+}
+
+/// Continue watching and next episodes for a single visible library.
+#[utoipa::path(
+    get, path = "/libraries/{id}/continue-watching",
+    params(("id" = i64, Path, description = "Library id")),
+    responses((status = 200, body = Vec<ItemSummary>), (status = 404, body = ErrorBody))
+)]
+pub async fn library_continue_watching(
+    State(st): State<AppState>,
+    u: AuthUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<Vec<ItemSummary>>> {
+    st.require_library(&u.user, id).await?;
+    let vis = vis_json(&st.visible(&u.user).await?);
+    Ok(Json(library_continuation(&st, &u, &vis, Some(id)).await?))
+}
+
+/// Home screen: continue watching, recently added, and one row per visible library.
+#[utoipa::path(get, path = "/home", responses((status = 200, body = Home)))]
+pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Home>> {
+    let vis = vis_json(&st.visible(&u.user).await?);
+    let continue_watching = library_continuation(&st, &u, &vis, None).await?;
     let libs: Vec<(i64, String)> = sqlx::query_as(&format!(
         "SELECT id, name FROM libraries WHERE {} ORDER BY id",
         vis_clause("id")

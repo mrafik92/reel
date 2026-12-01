@@ -33,6 +33,7 @@ export interface ItemSummary {
   parent_id?: Id | null;
   /** 0..1 */
   progress?: number | null;
+  resume_s?: number | null;
   played: boolean;
   /** Unix seconds */
   added_at: number;

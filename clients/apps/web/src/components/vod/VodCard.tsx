@@ -14,6 +14,8 @@ export function VodCard(props: {
   /** "IPTV" source badge — on where titles from different sources mix (search); off inside the IPTV browser. */
   badge?: boolean;
   subtitle?: string;
+  href?: string;
+  focusId?: string;
   autofocus?: boolean;
   onFocus?: (c: Card) => void;
 }): JSX.Element {
@@ -30,8 +32,8 @@ export function VodCard(props: {
     <a
       class="card card--poster vcard"
       classList={{ "vcard--lib": inLib() }}
-      href={vodHref(c())}
-      data-fid={`v:${c().kind}:${c().id}`}
+      href={props.href ?? vodHref(c())}
+      data-fid={props.focusId ?? `v:${c().kind}:${c().id}`}
       data-autofocus={props.autofocus ? "" : undefined}
       onFocus={() => props.onFocus?.(c())}
       aria-label={`${c().title}${sub() ? ", " + sub() : ""}${rating() ? ", " + rating() : ""}${inLib() ? ", also in your library" : ", on IPTV"}`}

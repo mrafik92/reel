@@ -104,6 +104,9 @@ pub struct ItemSummary {
     /// Watch progress 0..1 (movies/episodes with a saved position).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub progress: Option<f64>,
+    /// Absolute resume position, supplied in Continue watching.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_s: Option<f64>,
     pub played: bool,
     /// Unix epoch seconds.
     pub added_at: i64,
@@ -116,7 +119,7 @@ pub struct ItemSummary {
     /// Genre names (list endpoints only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub genres: Option<Vec<String>>,
-    /// The series an episode belongs to (only on Home's `continue_watching`).
+    /// The series an episode belongs to (in Continue watching).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub series: Option<SeriesRef>,
 }

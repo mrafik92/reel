@@ -1568,6 +1568,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/libraries/{id}/continue-watching": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Continue watching and next episodes for a single visible library. */
+        get: operations["library_continue_watching"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/libraries/{id}/items": {
         parameters: {
             query?: never;
@@ -2323,6 +2340,23 @@ export interface paths {
         };
         /** VOD categories with item counts. */
         get: operations["vod_categories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/continue-watching": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Resume points, next episodes and completed items from the imported IPTV catalog. */
+        get: operations["vod_continuation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3515,6 +3549,11 @@ export interface components {
              */
             rating?: number | null;
             /**
+             * Format: double
+             * @description Absolute resume position, supplied in Continue watching.
+             */
+            resume_s?: number | null;
+            /**
              * Format: int64
              * @description Runtime in seconds (list endpoints only).
              */
@@ -4702,6 +4741,27 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
+        };
+        VodContinuation: {
+            continue_watching: components["schemas"]["VodContinueEntry"][];
+            recently_watched: components["schemas"]["VodContinueEntry"][];
+        };
+        VodContinueEntry: {
+            card: components["schemas"]["VodCard"];
+            /** Format: int64 */
+            episode_no?: number | null;
+            /**
+             * Format: int64
+             * @description Movie or episode to open in the player.
+             */
+            play_id: number;
+            /**
+             * Format: double
+             * @description Absolute position in seconds (zero for a completed item or a new episode).
+             */
+            position_s: number;
+            /** Format: int64 */
+            season_no?: number | null;
         };
         VodEpisode: {
             /** Format: int64 */
@@ -8372,6 +8432,36 @@ export interface operations {
             };
         };
     };
+    library_continue_watching: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Library id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemSummary"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     library_items: {
         parameters: {
             query?: never;
@@ -10009,6 +10099,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VodCategory"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_continuation: {
+        parameters: {
+            query?: {
+                /** @description Omit for both movies and series. */
+                type?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VodContinuation"];
                 };
             };
             400: {

@@ -12,6 +12,7 @@ import { itemHref, libraryHref } from "../lib/links";
 import { activeCount, filterChips, filtersFrom, laneHref, paramsFrom, RUNTIMES, type BrowseParams } from "../lib/browse";
 import { EmptyState, ErrorState, FirstRun, SkeletonRow } from "../components/States";
 import { FilterPanel, GenreBar, Glyph, Spotlight } from "../components/Picker";
+import { LibraryContinue } from "../components/ContinueWatching";
 import { VodBrowser } from "../components/vod/VodBrowser";
 import { cardPreview } from "../lib/preview";
 import { isPhoneWidth } from "../lib/viewport";
@@ -78,6 +79,10 @@ export default function Library(props: { kind: LibraryKind }): JSX.Element {
     </Show>
   );
 
+  const [continuation] = createResource(
+    () => !iptv() && lib()?.id,
+    (id) => api.libraryContinue(id).catch(() => []),
+  );
   const [genres] = createResource(() => lib()?.id, (id) => api.genres(id).catch(() => []));
   // Older servers have no lanes: fall back to the plain grid.
   const [lanes] = createResource(() => lib()?.id, (id) => api.browseLanes(id).catch(() => null as BrowseLane[] | null));
@@ -160,7 +165,7 @@ export default function Library(props: { kind: LibraryKind }): JSX.Element {
   const [sortSheet, setSortSheet] = createSignal(false);
 
   let el!: HTMLDivElement;
-  usePageFocus(() => (pending() ? false : iptv() ? vodReady() : (grid() ? ready() : !lanes.loading) || (!!libs() && !lib())), () => el);
+  usePageFocus(() => (pending() ? false : iptv() ? vodReady() : ((grid() ? ready() : !lanes.loading) && !continuation.loading) || (!!libs() && !lib())), () => el);
 
   const tv = isTvMode();
   const sortLabel = () => SORTS.find((s) => s.value === sort())!.label;
@@ -274,6 +279,10 @@ export default function Library(props: { kind: LibraryKind }): JSX.Element {
 
         <Show when={libs() && !lib()}>
           <FirstRun />
+        </Show>
+
+        <Show when={lib() && !params.view && !nFilters() && !params.sort && continuation()?.length}>
+          <div class="library__lanes"><LibraryContinue items={continuation()} /></div>
         </Show>
 
         {/* ---- Browse: curated lanes ---- */}

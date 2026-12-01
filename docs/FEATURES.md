@@ -23,7 +23,7 @@ gaps are listed in [STATUS.md](STATUS.md).
 | Feature | Status | Notes |
 |---|---|---|
 | Home (continue watching, recently added, picker lanes) | ✅ | |
-| Continue watching lists titles | 🧪 | `GET /home` returns each film and, per series, only the most recently played in-progress episode with the series' id, title and art. The tile shows the series and `S1:E4 · 34 min left`, and Play resumes that episode (#281) |
+| Continue watching and Next up | 🧪 | Home and the Movies / Shows browsers show in-progress library and IPTV titles with resume links. A series advances to its next unwatched playable episode after completion and drops off at the end. IPTV browsers also show Recently watched: finished films and series with nothing left to watch. Each title is in one of the two rows, never both (#135) |
 | Movie picker | ✅ | Lanes ("Because you watched…", top unwatched, under 100 min, new, rediscover, per genre), genre chips, filters (genre, decade, rating, runtime, unwatched), sort by rating/random, **Surprise me** |
 | Global search | ✅ | `/` or ⌘K. Covers library titles and cast names, episodes, people, TMDB titles not in the library, and IPTV movies/series |
 | Actor / person pages | ✅ | Bio and full filmography with availability badges; **Add** with a live progress ring; **Play** for titles you own. Filmography sort (🧪 #141, pending deploy): **Newest** (default), **Oldest**, **Top rated** (TMDB rating; titles under 50 votes go after the rest, unrated last; cards show ★ rating) and **Popular** (most TMDB votes), combined with the type and library filters, remembered per browser |

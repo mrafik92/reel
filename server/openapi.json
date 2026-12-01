@@ -4747,6 +4747,49 @@
         }
       }
     },
+    "/api/v1/libraries/{id}/continue-watching": {
+      "get": {
+        "summary": "Continue watching and next episodes for a single visible library.",
+        "operationId": "library_continue_watching",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Library id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemSummary"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/libraries/{id}/items": {
       "get": {
         "summary": "Top-level items (movies or shows) of a library, keyset-paginated, with optional filters.",
@@ -7135,6 +7178,48 @@
                   "items": {
                     "$ref": "#/components/schemas/VodCategory"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vod/continue-watching": {
+      "get": {
+        "summary": "Resume points, next episodes and completed items from the imported IPTV catalog.",
+        "operationId": "vod_continuation",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "Omit for both movies and series.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VodContinuation"
                 }
               }
             }
@@ -11217,6 +11302,14 @@
             "format": "double",
             "description": "Community rating 0–10 (list endpoints only; see `ItemDetail.rating` for the detail view)."
           },
+          "resume_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Absolute resume position, supplied in Continue watching."
+          },
           "runtime_s": {
             "type": [
               "integer",
@@ -11239,7 +11332,7 @@
               },
               {
                 "$ref": "#/components/schemas/SeriesRef",
-                "description": "The series an episode belongs to (only on Home's `continue_watching`)."
+                "description": "The series an episode belongs to (in Continue watching)."
               }
             ]
           },
@@ -14834,6 +14927,64 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "VodContinuation": {
+        "type": "object",
+        "required": [
+          "continue_watching",
+          "recently_watched"
+        ],
+        "properties": {
+          "continue_watching": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VodContinueEntry"
+            }
+          },
+          "recently_watched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VodContinueEntry"
+            }
+          }
+        }
+      },
+      "VodContinueEntry": {
+        "type": "object",
+        "required": [
+          "card",
+          "play_id",
+          "position_s"
+        ],
+        "properties": {
+          "card": {
+            "$ref": "#/components/schemas/VodCard"
+          },
+          "episode_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "play_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Movie or episode to open in the player."
+          },
+          "position_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Absolute position in seconds (zero for a completed item or a new episode)."
+          },
+          "season_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },

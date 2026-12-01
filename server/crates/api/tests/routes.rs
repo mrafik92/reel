@@ -313,7 +313,15 @@ async fn continue_watching_groups_episodes_by_series() {
          (14, 2, 'episode', 12, 'Latest episode', 2, 1, 100, NULL, NULL), \
          (20, 2, 'show', NULL, 'Series B', NULL, NULL, NULL, NULL, NULL), \
          (21, 2, 'episode', 20, 'Flat episode', 1, 1, 100, NULL, NULL), \
-         (22, 2, 'episode', 20, 'Finished episode', 1, 2, 100, NULL, NULL)",
+         (22, 2, 'episode', 20, 'Finished episode', 1, 2, 100, NULL, NULL), \
+         (23, 2, 'episode', 20, 'Metadata only', 1, 3, 100, NULL, NULL), \
+         (24, 2, 'episode', 20, 'Next season', 2, 1, 100, NULL, NULL)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO media_files (item_id, path, size, mtime) VALUES (24, '/next.mkv', 0, 0)",
     )
     .execute(&db)
     .await
@@ -327,7 +335,7 @@ async fn continue_watching_groups_episodes_by_series() {
     sqlx::query(
         "INSERT INTO watch_state (user_id, item_id, position_s, played, last_played_at) VALUES \
          (1, 1, 10, 0, 300), (1, 13, 20, 0, 100), (1, 14, 30, 0, 400), \
-         (1, 21, 40, 0, 200), (1, 22, 50, 1, 500)",
+         (1, 21, 40, 0, 200), (1, 22, 50, 1, 350)",
     )
     .execute(&db)
     .await
@@ -336,10 +344,11 @@ async fn continue_watching_groups_episodes_by_series() {
     let (_, h) = get(&app, "/api/v1/home").await;
     let cw = h["continue_watching"].as_array().unwrap();
     let ids: Vec<i64> = cw.iter().map(|e| e["id"].as_i64().unwrap()).collect();
-    assert_eq!(ids, [14, 1, 21], "latest episode per series, newest first");
+    assert_eq!(ids, [14, 24, 1], "latest episode per series, newest first");
     assert_eq!(cw[0]["title"], "Latest episode");
     assert_eq!(cw[0]["season_no"], 2);
     assert_eq!(cw[0]["progress"], 0.3);
+    assert_eq!(cw[0]["resume_s"], 30.0);
     assert_eq!(cw[0]["series"]["id"], 10);
     assert_eq!(cw[0]["series"]["title"], "Series A");
     assert!(
@@ -354,12 +363,25 @@ async fn continue_watching_groups_episodes_by_series() {
             .unwrap()
             .contains("/backdrop/10")
     );
-    assert!(cw[1].get("series").is_none(), "films carry no series");
+    assert!(cw[2].get("series").is_none(), "films carry no series");
     assert_eq!(
-        cw[2]["series"]["id"], 20,
+        cw[1]["series"]["id"], 20,
         "an episode directly under its show"
     );
-    assert!(cw[2]["series"].get("poster_url").is_none());
+    assert!(cw[1]["series"].get("poster_url").is_none());
+
+    let (_, movies) = get(&app, "/api/v1/libraries/1/continue-watching").await;
+    assert_eq!(movies, json!([cw[2]]));
+    let (_, series) = get(&app, "/api/v1/libraries/2/continue-watching").await;
+    assert_eq!(series, json!([cw[0], cw[1]]));
+    sqlx::query("INSERT INTO watch_state (user_id, item_id, position_s, played, last_played_at) VALUES (1, 24, 100, 1, 500)")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(
+        get(&app, "/api/v1/libraries/2/continue-watching").await.1,
+        json!([cw[0]])
+    );
 }
 
 #[tokio::test]
