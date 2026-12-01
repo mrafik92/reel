@@ -208,6 +208,13 @@ async fn multi_episode_file_is_listed_per_episode_and_progress_goes_to_the_watch
     };
     assert_eq!(played(e3).await, true);
     assert_eq!(played(e2).await, false);
+    // Continue watching ranks by `last_played_at` (seconds) and breaks ties towards the later
+    // episode (#135). Episode 3 was finished a while before episode 2 is started below.
+    sqlx::query("UPDATE watch_state SET last_played_at = last_played_at - 60 WHERE item_id = ?")
+        .bind(e3)
+        .execute(&db)
+        .await
+        .unwrap();
 
     // episode 2 from the top (the default item), then on into episode 3
     let (_, v) = decide(json!({"preset":"web_chrome"})).await;
