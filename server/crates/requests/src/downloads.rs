@@ -133,10 +133,10 @@ impl RequestsService {
     /// Concurrent callers share one refresh. Unreachable servers are skipped.
     pub async fn downloads(&self) -> Result<Arc<Vec<DownloadItem>>> {
         let mut cache = self.s.downloads.lock().await;
-        if let Some(at) = cache.at {
-            if at.elapsed() < SNAPSHOT_TTL {
-                return Ok(cache.items.clone());
-            }
+        if let Some(at) = cache.at
+            && at.elapsed() < SNAPSHOT_TTL
+        {
+            return Ok(cache.items.clone());
         }
         let items = Arc::new(build_snapshot(&self.s, &mut cache).await?);
         cache.items = items.clone();

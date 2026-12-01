@@ -339,11 +339,11 @@ pub fn renumber(data: &mut [u8], base: u32) {
         if &mk != b"moof" {
             continue;
         }
-        if let Some(mfhd) = child(data, (ms, me), b"mfhd") {
-            if mfhd.0 + 8 <= mfhd.1 {
-                data[mfhd.0 + 4..mfhd.0 + 8].copy_from_slice(&seq.to_be_bytes());
-                seq += 1;
-            }
+        if let Some(mfhd) = child(data, (ms, me), b"mfhd")
+            && mfhd.0 + 8 <= mfhd.1
+        {
+            data[mfhd.0 + 4..mfhd.0 + 8].copy_from_slice(&seq.to_be_bytes());
+            seq += 1;
         }
     }
 }

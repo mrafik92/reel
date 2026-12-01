@@ -299,10 +299,8 @@ pub async fn touch(path: &Path) {
         let old = std::fs::metadata(&p)
             .and_then(|m| m.modified())
             .is_ok_and(|t| now.duration_since(t).unwrap_or_default() > Duration::from_secs(3600));
-        if old {
-            if let Ok(f) = std::fs::OpenOptions::new().write(true).open(&p) {
-                let _ = f.set_modified(now);
-            }
+        if old && let Ok(f) = std::fs::OpenOptions::new().write(true).open(&p) {
+            let _ = f.set_modified(now);
         }
     })
     .await;

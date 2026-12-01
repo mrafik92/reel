@@ -706,15 +706,15 @@ pub async fn vod_movie(
             person_tmdb_id: None,
         })
         .collect();
-    if let Some(tmdb) = card.tmdb_id {
-        if let Some((tc, to, tb, tr)) = tmdb_cast(&st, &sg, false, tmdb).await {
-            if !tc.is_empty() {
-                cast = tc;
-            }
-            overview = overview.filter(|o| !o.trim().is_empty()).or(to);
-            backdrop = backdrop.or(tb);
-            runtime = runtime.or(tr);
+    if let Some(tmdb) = card.tmdb_id
+        && let Some((tc, to, tb, tr)) = tmdb_cast(&st, &sg, false, tmdb).await
+    {
+        if !tc.is_empty() {
+            cast = tc;
         }
+        overview = overview.filter(|o| !o.trim().is_empty()).or(to);
+        backdrop = backdrop.or(tb);
+        runtime = runtime.or(tr);
     }
     Ok(Json(VodMovieDetail {
         card,
@@ -762,14 +762,14 @@ pub async fn vod_series_detail(
             person_tmdb_id: None,
         })
         .collect();
-    if let Some(tmdb) = card.tmdb_id {
-        if let Some((tc, to, tb, _)) = tmdb_cast(&st, &sg, true, tmdb).await {
-            if !tc.is_empty() {
-                cast = tc;
-            }
-            overview = overview.filter(|o| !o.trim().is_empty()).or(to);
-            backdrop = backdrop.or(tb);
+    if let Some(tmdb) = card.tmdb_id
+        && let Some((tc, to, tb, _)) = tmdb_cast(&st, &sg, true, tmdb).await
+    {
+        if !tc.is_empty() {
+            cast = tc;
         }
+        overview = overview.filter(|o| !o.trim().is_empty()).or(to);
+        backdrop = backdrop.or(tb);
     }
     let seasons_meta: Vec<(i64, i64, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT rowid, season_no, name, poster FROM vod_seasons WHERE series_pk = ?",
@@ -1101,12 +1101,12 @@ async fn probe_cached(
             .bind(id)
             .fetch_optional(&st.db)
             .await?;
-    if let Some(j) = row {
-        if let Ok((mut f, s)) = serde_json::from_str::<(FileInfo, Vec<model::StreamInfo>)>(&j) {
-            f.path = target.url.clone();
-            f.id = vod_file_id(kind, id);
-            return Ok((f, s));
-        }
+    if let Some(j) = row
+        && let Ok((mut f, s)) = serde_json::from_str::<(FileInfo, Vec<model::StreamInfo>)>(&j)
+    {
+        f.path = target.url.clone();
+        f.id = vod_file_id(kind, id);
+        return Ok((f, s));
     }
     let ua = target
         .user_agent
@@ -1260,12 +1260,12 @@ pub async fn vod_play(
         .into_iter()
         .filter(|s| s.user_id == u.id())
         .collect();
-    if let Some(max) = limits.max_streams {
-        if mine.len() as i64 >= max {
-            return Err(ApiError::TooManyRequests(format!(
-                "You reached your limit of {max} concurrent stream(s); stop another stream first"
-            )));
-        }
+    if let Some(max) = limits.max_streams
+        && mine.len() as i64 >= max
+    {
+        return Err(ApiError::TooManyRequests(format!(
+            "You reached your limit of {max} concurrent stream(s); stop another stream first"
+        )));
     }
     // provider connection budget (shared with live TV)
     let takeover = u.is_admin() && req.takeover.unwrap_or(false);

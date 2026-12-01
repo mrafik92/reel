@@ -321,12 +321,12 @@ pub async fn decide_playback(
         .into_iter()
         .filter(|s| s.user_id == u.id())
         .collect();
-    if let Some(max) = limits.max_streams {
-        if mine.len() as i64 >= max {
-            return Err(ApiError::TooManyRequests(format!(
-                "You reached your limit of {max} concurrent stream(s); stop another stream first"
-            )));
-        }
+    if let Some(max) = limits.max_streams
+        && mine.len() as i64 >= max
+    {
+        return Err(ApiError::TooManyRequests(format!(
+            "You reached your limit of {max} concurrent stream(s); stop another stream first"
+        )));
     }
     // automatic audio/subtitle choice (client indexes override)
     let prefs = crate::prefs::load(&st, u.id()).await;

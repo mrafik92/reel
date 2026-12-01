@@ -77,10 +77,10 @@ impl RateLimiter {
         let now = Instant::now();
         {
             let map = self.map.lock().unwrap();
-            if let Some(until) = map.get(key).and_then(|e| e.locked_until) {
-                if until > now {
-                    return Err(until - now);
-                }
+            if let Some(until) = map.get(key).and_then(|e| e.locked_until)
+                && until > now
+            {
+                return Err(until - now);
             }
         }
         self.fail(key, threshold);

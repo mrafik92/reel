@@ -330,21 +330,19 @@ pub fn decide(input: &DecisionInput<'_>) -> PlaybackDecision {
                 vreasons.push(format!("video codec {codec} not supported"));
             }
             Some(sup) => {
-                if let (Some(max), Some(p)) = (sup.max_profile.as_deref(), v.profile.as_deref()) {
-                    if let (Some(mr), Some(pr)) =
+                if let (Some(max), Some(p)) = (sup.max_profile.as_deref(), v.profile.as_deref())
+                    && let (Some(mr), Some(pr)) =
                         (profile_rank(&codec, max), profile_rank(&codec, p))
-                    {
-                        if pr > mr {
-                            video_copy_ok = false;
-                            vreasons.push(format!("{codec} profile '{p}' exceeds '{max}'"));
-                        }
-                    }
+                    && pr > mr
+                {
+                    video_copy_ok = false;
+                    vreasons.push(format!("{codec} profile '{p}' exceeds '{max}'"));
                 }
-                if let (Some(max), Some(l)) = (sup.max_level, v.level) {
-                    if l > max as i64 {
-                        video_copy_ok = false;
-                        vreasons.push(format!("{codec} level {l} exceeds {max}"));
-                    }
+                if let (Some(max), Some(l)) = (sup.max_level, v.level)
+                    && l > max as i64
+                {
+                    video_copy_ok = false;
+                    vreasons.push(format!("{codec} level {l} exceeds {max}"));
                 }
                 let depth = v.bit_depth.unwrap_or(8);
                 if depth > sup.max_bit_depth as i64 {

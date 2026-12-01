@@ -185,10 +185,10 @@ impl M3uParser {
             }
             self.pending = Some(e);
         } else if let Some(g) = line.strip_prefix("#EXTGRP:") {
-            if let Some(e) = self.pending.as_mut() {
-                if e.group.is_none() {
-                    e.group = non_empty(g);
-                }
+            if let Some(e) = self.pending.as_mut()
+                && e.group.is_none()
+            {
+                e.group = non_empty(g);
             }
         } else if let Some(opt) = line.strip_prefix("#EXTVLCOPT:") {
             if let (Some(e), Some((k, v))) = (self.pending.as_mut(), opt.split_once('=')) {

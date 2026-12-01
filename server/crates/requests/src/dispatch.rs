@@ -23,10 +23,10 @@ pub(crate) struct Dispatched {
 impl Shared {
     /// Choose the Arr server: explicit `arr_id`, else the first non-4K of the right kind, else any.
     pub async fn pick_server(&self, kind: ArrKind, preferred: Option<i64>) -> Result<ArrServer> {
-        if let Some(id) = preferred {
-            if let Some(s) = self.get_server(id).await? {
-                return Ok(s);
-            }
+        if let Some(id) = preferred
+            && let Some(s) = self.get_server(id).await?
+        {
+            return Ok(s);
         }
         let row: Option<ArrServerRow> = sqlx::query_as(&format!(
             "SELECT {ARR_COLS} FROM arr_servers WHERE kind = ? ORDER BY is_4k, id LIMIT 1"

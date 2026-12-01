@@ -287,16 +287,12 @@ impl Tracker {
                     p.progress = 1.0;
                 }
                 let changed = self.s.transition(req, p).await?;
-                if changed {
-                    if let Some(m) = self.mem.get_mut(&req.id) {
-                        m.state_since = Instant::now();
-                    }
+                if changed && let Some(m) = self.mem.get_mut(&req.id) {
+                    m.state_since = Instant::now();
                 }
             }
-            RequestState::Importing => {
-                if self.s.library_has(req.media_type, req.tmdb_id).await? {
-                    self.s.mark_available(req).await?;
-                }
+            RequestState::Importing if self.s.library_has(req.media_type, req.tmdb_id).await? => {
+                self.s.mark_available(req).await?;
             }
             _ => {}
         }

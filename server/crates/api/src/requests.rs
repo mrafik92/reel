@@ -688,16 +688,14 @@ fn presented_tokens(headers: &HeaderMap, query: Option<&str>) -> Vec<String> {
         if let Some(t) = a.strip_prefix("Bearer ") {
             out.push(t.trim().to_string());
         }
-        if let Some(b) = a.strip_prefix("Basic ") {
-            if let Some(s) = STANDARD
+        if let Some(b) = a.strip_prefix("Basic ")
+            && let Some(s) = STANDARD
                 .decode(b.trim())
                 .ok()
                 .and_then(|r| String::from_utf8(r).ok())
-            {
-                if let Some((_, p)) = s.split_once(':') {
-                    out.push(p.to_string());
-                }
-            }
+            && let Some((_, p)) = s.split_once(':')
+        {
+            out.push(p.to_string());
         }
     }
     out.extend(query.map(str::to_string));
@@ -883,12 +881,12 @@ async fn validate_arr(url: &str, key: &str, kind: &str) -> ApiResult<()> {
             e => ApiError::BadRequest(format!("cannot reach the server: {e}")),
         })?;
     // Radarr/Sonarr report their flavour in `appName`.
-    if let Some(app) = status.get("appName").and_then(Value::as_str) {
-        if !app.eq_ignore_ascii_case(kind) {
-            return Err(ApiError::BadRequest(format!(
-                "this is a {app} instance but kind is {kind}"
-            )));
-        }
+    if let Some(app) = status.get("appName").and_then(Value::as_str)
+        && !app.eq_ignore_ascii_case(kind)
+    {
+        return Err(ApiError::BadRequest(format!(
+            "this is a {app} instance but kind is {kind}"
+        )));
     }
     Ok(())
 }

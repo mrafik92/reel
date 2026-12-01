@@ -960,24 +960,23 @@ impl ChannelHub {
 
     fn note_user(&self, st: &mut HubState, user: Option<i64>, channel: i64) {
         let Some(u) = user else { return };
-        if let Some(prev) = st.user_last.insert(u, channel) {
-            if prev != channel {
-                if let Some(p) = st.pipes.get(&prev).cloned() {
-                    if p.single_connection() {
-                        // one provider slot: the old channel must give it up right now
-                        if p.viewers() == 0 && !p.pinned.load(Relaxed) {
-                            info!(
-                                channel = prev,
-                                "releasing the previous channel (single-connection provider)"
-                            );
-                            p.cancel.cancel();
-                            st.pipes.remove(&prev);
-                        }
-                    } else {
-                        // previous channel stays warm for instant "channel back"
-                        p.extend_keep(Instant::now() + self.inner.cfg.warm_ttl);
-                    }
+        if let Some(prev) = st.user_last.insert(u, channel)
+            && prev != channel
+            && let Some(p) = st.pipes.get(&prev).cloned()
+        {
+            if p.single_connection() {
+                // one provider slot: the old channel must give it up right now
+                if p.viewers() == 0 && !p.pinned.load(Relaxed) {
+                    info!(
+                        channel = prev,
+                        "releasing the previous channel (single-connection provider)"
+                    );
+                    p.cancel.cancel();
+                    st.pipes.remove(&prev);
                 }
+            } else {
+                // previous channel stays warm for instant "channel back"
+                p.extend_keep(Instant::now() + self.inner.cfg.warm_ttl);
             }
         }
     }
@@ -1327,10 +1326,10 @@ async fn run_connection(
             .store(a.pts_discontinuities, Relaxed);
         pipe.sync_losses.store(ingest.sync_losses, Relaxed);
         pipe.keyframes.store(a.keyframes, Relaxed);
-        if ingest.analyzer.take_psi_changed() {
-            if let Some((pat, pmt)) = ingest.analyzer.psi() {
-                pipe.set_psi(pat, pmt);
-            }
+        if ingest.analyzer.take_psi_changed()
+            && let Some((pat, pmt)) = ingest.analyzer.psi()
+        {
+            pipe.set_psi(pat, pmt);
         }
         if let Some(info) = ingest.analyzer.take_info_changed() {
             pipe.info_tx.send_replace(Some(info));

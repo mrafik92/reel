@@ -45,7 +45,8 @@ fn is_common(word: &str) -> bool {
 
 /// `abcdefabcdef`: the whole password is one shorter unit repeated.
 fn is_repeated_unit(chars: &[char]) -> bool {
-    (1..=chars.len() / 2).any(|n| chars.len() % n == 0 && chars.chunks(n).all(|c| c == &chars[..n]))
+    (1..=chars.len() / 2)
+        .any(|n| chars.len().is_multiple_of(n) && chars.chunks(n).all(|c| c == &chars[..n]))
 }
 
 /// The rule for a new or changed password. Login never applies it, so existing passwords still work.
@@ -70,10 +71,10 @@ pub fn check_policy(password: &str, username: Option<&str>) -> AuthResult<()> {
     if distinct.len() < 5 || is_repeated_unit(&chars) || chars.iter().all(char::is_ascii_digit) {
         return refuse("this password is too easy to guess; try a few unrelated words".into());
     }
-    if let Some(u) = username.map(str::to_lowercase).filter(|u| u.len() >= 4) {
-        if lower.contains(&u) {
-            return refuse("the password can't contain your username".into());
-        }
+    if let Some(u) = username.map(str::to_lowercase).filter(|u| u.len() >= 4)
+        && lower.contains(&u)
+    {
+        return refuse("the password can't contain your username".into());
     }
     Ok(())
 }

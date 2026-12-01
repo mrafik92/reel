@@ -413,10 +413,9 @@ fn effective(hw: &HwAccel, degraded: &[String]) -> HwAccel {
     if degraded
         .iter()
         .any(|d| d == crate::hwaccel::VAAPI_LOW_POWER)
+        && let Some(regular) = hw.without_low_power()
     {
-        if let Some(regular) = hw.without_low_power() {
-            return regular;
-        }
+        return regular;
     }
     hw.clone()
 }
@@ -912,11 +911,11 @@ impl SessionManager {
             }
         };
 
-        if mode.needs_ffmpeg() {
-            if let Err(e) = self.ensure_disk_budget().await {
-                revoke(self);
-                return Err(e);
-            }
+        if mode.needs_ffmpeg()
+            && let Err(e) = self.ensure_disk_budget().await
+        {
+            revoke(self);
+            return Err(e);
         }
         // one slot of the global ffmpeg budget per ffmpeg-backed session (remux included);
         // multi-variant sessions take one per running variant instead (`admit_variant`)
@@ -1194,7 +1193,9 @@ impl SessionManager {
                 let Some(s) = weak.upgrade() else { break };
                 let Some(dir) = s.dir.clone() else { break };
                 tick = tick.wrapping_add(1);
-                if tick % 10 == 0 && session_disk_cap > 0 && dir_size(&dir).await > session_disk_cap
+                if tick.is_multiple_of(10)
+                    && session_disk_cap > 0
+                    && dir_size(&dir).await > session_disk_cap
                 {
                     // bounded scratch: drop segments well behind each variant's last request (a
                     // seek back simply restarts ffmpeg there)
@@ -2114,10 +2115,10 @@ fn run_shift(
     plan_time: f64,
 ) -> Option<f64> {
     let mut g = cell.lock().unwrap();
-    if let Some((e, d)) = *g {
-        if e == epoch_seen {
-            return Some(d);
-        }
+    if let Some((e, d)) = *g
+        && e == epoch_seen
+    {
+        return Some(d);
     }
     if epoch.load(Ordering::SeqCst) != epoch_seen {
         return None;
@@ -2181,12 +2182,12 @@ async fn normalize_segment(
             ));
         }
     }
-    if let (Some(want), Some(got)) = (exp.len, fmp4::video_duration(&out, &tracks)) {
-        if (got - want).abs() > ALIGN_TOLERANCE_S {
-            return Err(format!(
-                "segment covers {got:.3}s, plan says {want:.3}s (unforced keyframe?)"
-            ));
-        }
+    if let (Some(want), Some(got)) = (exp.len, fmp4::video_duration(&out, &tracks))
+        && (got - want).abs() > ALIGN_TOLERANCE_S
+    {
+        return Err(format!(
+            "segment covers {got:.3}s, plan says {want:.3}s (unforced keyframe?)"
+        ));
     }
     if delta.abs() >= 0.0005 && !fmp4::shift(&mut out, &tracks, delta) {
         tracing::warn!("could not normalise fragment timestamps");

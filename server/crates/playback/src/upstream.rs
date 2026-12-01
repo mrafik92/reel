@@ -491,10 +491,11 @@ async fn serve(
     if let Some(r) = &opts.referer {
         rb = rb.header(header::REFERER, r);
     }
-    if let Some(r) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
-        if r.starts_with("bytes=") && r.len() < 128 {
-            rb = rb.header(header::RANGE, r);
-        }
+    if let Some(r) = headers.get(header::RANGE).and_then(|v| v.to_str().ok())
+        && r.starts_with("bytes=")
+        && r.len() < 128
+    {
+        rb = rb.header(header::RANGE, r);
     }
     let superseded = async {
         match slot.as_mut() {
@@ -546,10 +547,9 @@ async fn serve(
         if opts.idle.is_some()
             && final_url.as_str() != url
             && (inner.check)(final_url.as_str()).is_ok()
+            && let Some(e) = inner.entries.lock().unwrap().get_mut(&token)
         {
-            if let Some(e) = inner.entries.lock().unwrap().get_mut(&token) {
-                e.url = final_url.to_string();
-            }
+            e.url = final_url.to_string();
         }
         drop(slot); // the playlist is read: its connection is done
         let text = String::from_utf8_lossy(&body);

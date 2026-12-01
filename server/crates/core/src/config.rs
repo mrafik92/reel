@@ -242,9 +242,20 @@ impl Config {
 mod tests {
     use super::*;
 
+    #[expect(
+        clippy::result_large_err,
+        reason = "Figment fixes the Jail callback error type"
+    )]
+    fn in_jail(test: impl FnOnce(&mut figment::Jail)) {
+        figment::Jail::expect_with(|jail| {
+            test(jail);
+            Ok(())
+        });
+    }
+
     #[test]
     fn defaults_load() {
-        figment::Jail::expect_with(|_| {
+        in_jail(|_| {
             let c = Config::load(None).unwrap();
             assert_eq!(c.bind, "0.0.0.0:8420");
             assert_eq!(c.database_path(), PathBuf::from("./data/reel.db"));
@@ -253,28 +264,27 @@ mod tests {
             assert!(c.cast_discovery);
             assert!(c.abr);
             assert_eq!(c.abr_variant_idle_secs, 30);
-            Ok(())
         });
     }
 
     #[test]
     fn abr_switch_accepts_numbers_and_words() {
         for (v, want) in [("0", false), ("1", true), ("false", false), ("true", true)] {
-            figment::Jail::expect_with(|jail| {
+            in_jail(|jail| {
                 jail.set_env("REEL_ABR", v);
                 jail.set_env("REEL_ABR_VARIANT_IDLE_SECS", "45");
                 let c = Config::load(None).unwrap();
                 assert_eq!(c.abr, want, "REEL_ABR={v}");
                 assert_eq!(c.abr_variant_idle_secs, 45);
-                Ok(())
             });
         }
     }
 
     #[test]
     fn file_and_env_override() {
-        figment::Jail::expect_with(|jail| {
-            jail.create_file("c.toml", "bind = \"127.0.0.1:1\"\ndata_dir = \"/x\"")?;
+        in_jail(|jail| {
+            jail.create_file("c.toml", "bind = \"127.0.0.1:1\"\ndata_dir = \"/x\"")
+                .unwrap();
             jail.set_env("REEL_BIND", "127.0.0.1:2");
             jail.set_env("REEL_IMAGE_CACHE_MAX_MB", "512");
             jail.set_env("REEL_CAST_DISCOVERY", "false");
@@ -283,7 +293,6 @@ mod tests {
             assert_eq!(c.image_cache_max_mb, 512);
             assert!(!c.cast_discovery);
             assert_eq!(c.database_path(), PathBuf::from("/x/reel.db"));
-            Ok(())
         });
     }
 
@@ -291,10 +300,9 @@ mod tests {
     fn proxy_and_cors_lists_from_env() {
         let load = |k: &str, v: &str| {
             let mut out = None;
-            figment::Jail::expect_with(|jail| {
+            in_jail(|jail| {
                 jail.set_env(k, v);
                 out = Some(Config::load(None).unwrap());
-                Ok(())
             });
             out.unwrap()
         };
@@ -327,11 +335,11 @@ mod tests {
 
     #[test]
     fn proxy_list_from_toml() {
-        figment::Jail::expect_with(|jail| {
-            jail.create_file("c.toml", "trusted_proxies = [\"10.10.10.73\"]")?;
+        in_jail(|jail| {
+            jail.create_file("c.toml", "trusted_proxies = [\"10.10.10.73\"]")
+                .unwrap();
             let c = Config::load(Some(Path::new("c.toml"))).unwrap();
             assert_eq!(c.trusted_proxies, vec!["10.10.10.73"]);
-            Ok(())
         });
     }
 }

@@ -91,10 +91,10 @@ impl EpgFetcher {
                 if todo.len() >= MAX_PER_CALL {
                     break;
                 }
-                if let Some(r) = rows.iter().find(|r| r.0 == *id) {
-                    if inflight.insert(*id) {
-                        todo.push(r.clone());
-                    }
+                if let Some(r) = rows.iter().find(|r| r.0 == *id)
+                    && inflight.insert(*id)
+                {
+                    todo.push(r.clone());
                 }
             }
         }

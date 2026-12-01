@@ -528,11 +528,11 @@ impl Ingest {
             .bind(src.id)
             .fetch_optional(&self.pool)
             .await?;
-            if let Some((0, Some(at))) = row {
-                if now_unix() - at < 24 * 3600 {
-                    guides.retain(|(_, p)| !*p);
-                    skipped_provider = true;
-                }
+            if let Some((0, Some(at))) = row
+                && now_unix() - at < 24 * 3600
+            {
+                guides.retain(|(_, p)| !*p);
+                skipped_provider = true;
             }
         }
         // every guide re-claims its channels with its current rank (the list may have been reordered)

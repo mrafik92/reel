@@ -68,10 +68,10 @@ impl IntoResponse for ApiError {
             }
         };
         let mut res = (code, Json(ErrorBody { error: msg })).into_response();
-        if let Some((k, v)) = extra {
-            if let Ok(v) = header::HeaderValue::from_str(&v) {
-                res.headers_mut().insert(k, v);
-            }
+        if let Some((k, v)) = extra
+            && let Ok(v) = header::HeaderValue::from_str(&v)
+        {
+            res.headers_mut().insert(k, v);
         }
         res
     }

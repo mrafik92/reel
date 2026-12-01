@@ -465,12 +465,11 @@ impl TmdbClient {
         ttl: Duration,
     ) -> Result<T> {
         let key = format!("{path}?{params:?}");
-        if let Some(hit) = self.cache.get(&key) {
-            if hit.0.elapsed() < ttl {
-                if let Ok(v) = serde_json::from_value(hit.1.clone()) {
-                    return Ok(v);
-                }
-            }
+        if let Some(hit) = self.cache.get(&key)
+            && hit.0.elapsed() < ttl
+            && let Ok(v) = serde_json::from_value(hit.1.clone())
+        {
+            return Ok(v);
         }
         let v: serde_json::Value = self.get(path, params).await?;
         if self.cache.len() > 2000 {

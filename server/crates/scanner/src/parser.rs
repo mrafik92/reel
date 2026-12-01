@@ -249,21 +249,17 @@ pub fn parse_path(path: &str, hint: Option<LibraryKind>) -> Option<ParsedMedia> 
 pub fn parse_subtitle(stem: &str, ext: &str) -> SidecarSubtitle {
     let mut base = stem;
     // Numeric track indexes are only suffixes when preceded by a language token.
-    if let Some((head, number)) = base.rsplit_once('.') {
-        if !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
-            if let Some((_, lang)) = head.rsplit_once('.') {
-                if LANG_RE.is_match(lang) {
-                    base = head;
-                }
-            }
-        }
+    if let Some((head, number)) = base.rsplit_once('.')
+        && !number.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit())
+        && let Some((_, lang)) = head.rsplit_once('.')
+        && LANG_RE.is_match(lang)
+    {
+        base = head;
     }
     let mut language = None;
     let (mut forced, mut default, mut sdh) = (false, false, false);
-    loop {
-        let Some((head, tok)) = base.rsplit_once('.') else {
-            break;
-        };
+    while let Some((head, tok)) = base.rsplit_once('.') {
         if head.is_empty() {
             break;
         }
@@ -516,12 +512,11 @@ fn parse_episode(dirs: &[&str], stem: &str, hinted: bool) -> Option<ParsedMedia>
         (mstart, mend) = (m.start(), m.end());
         air_date = Some(format!("{}-{}-{}", &c[1], &c[2], &c[3]));
         season = Some(c[1].parse().ok()?);
-    } else if let Some(c) = BARE_EP_RE.captures(stem).filter(|_| dir_season.is_some()) {
+    } else {
+        let c = BARE_EP_RE.captures(stem).filter(|_| dir_season.is_some())?;
         let m = c.get(0).unwrap();
         (mstart, mend) = (m.start(), m.end());
         episodes.push(c[1].parse().ok()?);
-    } else {
-        return None;
     }
     if dir_season.is_some() && (air_date.is_some() || season.is_none()) {
         season = dir_season;

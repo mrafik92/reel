@@ -768,10 +768,11 @@ impl HlsManager {
             if !pipe.is_alive() {
                 return false;
             }
-            if let Ok(t) = tokio::fs::read_to_string(pipe.dir.join("index.m3u8")).await {
-                if t.contains("#EXTINF") && pipe.dir.join("init.mp4").exists() {
-                    return true;
-                }
+            if let Ok(t) = tokio::fs::read_to_string(pipe.dir.join("index.m3u8")).await
+                && t.contains("#EXTINF")
+                && pipe.dir.join("init.mp4").exists()
+            {
+                return true;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }

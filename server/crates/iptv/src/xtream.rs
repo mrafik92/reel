@@ -253,17 +253,15 @@ pub fn decode_maybe_b64(s: &str) -> String {
     if t.is_empty() {
         return String::new();
     }
-    let looks_b64 = t.len() % 4 == 0
+    let looks_b64 = t.len().is_multiple_of(4)
         && t.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='));
-    if looks_b64 {
-        if let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(t) {
-            if let Ok(s) = String::from_utf8(bytes) {
-                if !s.contains('\u{fffd}') {
-                    return s.trim().to_string();
-                }
-            }
-        }
+    if looks_b64
+        && let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(t)
+        && let Ok(s) = String::from_utf8(bytes)
+        && !s.contains('\u{fffd}')
+    {
+        return s.trim().to_string();
     }
     t.to_string()
 }
