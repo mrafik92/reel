@@ -1,12 +1,14 @@
 import { createResource, createSignal, For, Show, type JSX } from "solid-js";
 import { useParams } from "@solidjs/router";
 import { Icon, Row, formatRemaining, formatRuntime } from "@reel/ui";
-import { vod, type VodMovie as Movie } from "../api/vod";
+import { vod, type VodId, type VodMovie as Movie } from "../api/vod";
 import { usePageFocus } from "../lib/focus";
 import { itemHref, playHref } from "../lib/links";
 import { ErrorState } from "../components/States";
 import { RatingsStrip, ReviewsSection, useReviews } from "../components/Reviews";
 import { vodRatings } from "../lib/vodRatings";
+import { defaultVersion } from "../lib/vodVersions";
+import { VersionPicker } from "../components/vod/Versions";
 import { CastTile } from "../components/Cast";
 import { vodPlayHref } from "../components/vod/links";
 import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail";
@@ -33,8 +35,12 @@ export default function VodMovie(): JSX.Element {
 
 function MovieBody(props: { m: Movie }): JSX.Element {
   const m = () => props.m;
+  // Which listing Play uses (#137). Progress is shared by all versions, so resuming works on any.
+  const [version, setVersion] = createSignal<VodId>(defaultVersion(m().versions, m().preferred_version_id, m().id));
+  const chosen = () => m().versions?.find((v) => String(v.id) === String(version()));
+  const runtime = () => chosen()?.runtime_s ?? m().runtime_s;
   const progress = () => (!m().played && m().progress && m().progress! > 0.005 && m().progress! < 0.97 ? m().progress! : 0);
-  const resumeAt = () => (progress() && m().runtime_s ? progress() * m().runtime_s! : 0);
+  const resumeAt = () => (progress() && runtime() ? progress() * runtime()! : 0);
   const local = () => m().library_item_id ?? null;
   const reviews = useReviews(() => (m().tmdb_id ? { media: "movie", tmdbId: m().tmdb_id! } : undefined));
   const [trailer, setTrailer] = createSignal(false);
@@ -48,15 +54,15 @@ function MovieBody(props: { m: Movie }): JSX.Element {
             when={local()}
             fallback={
               <>
-                <a class="btn btn--primary btn--lg" href={vodPlayHref("movie", m().id, { t: resumeAt() })} data-autofocus>
+                <a class="btn btn--primary btn--lg" href={vodPlayHref("movie", version(), { t: resumeAt() })} data-autofocus>
                   <Icon name="play" />
                   <span>{progress() ? "Resume" : "Play"}</span>
-                  <Show when={progress() && m().runtime_s}>
-                    <small class="btn__aside">{formatRemaining(m().runtime_s!, progress())}</small>
+                  <Show when={progress() && runtime()}>
+                    <small class="btn__aside">{formatRemaining(runtime()!, progress())}</small>
                   </Show>
                 </a>
                 <Show when={progress()}>
-                  <a class="btn" href={vodPlayHref("movie", m().id, { fromStart: true })}>
+                  <a class="btn" href={vodPlayHref("movie", version(), { fromStart: true })}>
                     <Icon name="restart" /> <span>From the beginning</span>
                   </a>
                 </Show>
@@ -66,13 +72,14 @@ function MovieBody(props: { m: Movie }): JSX.Element {
             <a class="btn btn--primary btn--lg" href={playHref({ id: local()! })} data-autofocus>
               <Icon name="play" /> <span>Play</span> <small class="btn__aside">from your library</small>
             </a>
-            <a class="btn" href={vodPlayHref("movie", m().id, { t: resumeAt() })}>
+            <a class="btn" href={vodPlayHref("movie", version(), { t: resumeAt() })}>
               <Icon name="live" /> <span>{progress() ? "Resume on IPTV" : "Play from IPTV"}</span>
             </a>
             <a class="btn btn--ghost" href={itemHref({ id: local()!, kind: "movie" })}>
               <Icon name="info" /> <span>Library details</span>
             </a>
           </Show>
+          <VersionPicker versions={m().versions} selected={version()} preferred={m().preferred_version_id} onSelect={setVersion} />
           <Show when={m().trailer_youtube_id}>
             <button type="button" class="btn" onClick={() => setTrailer(true)}>
               <Icon name="film" /> <span>Trailer</span>
@@ -88,9 +95,9 @@ function MovieBody(props: { m: Movie }): JSX.Element {
         <div class="tinfo__main">
         <p class="meta">
           <Show when={m().year}><span>{m().year}</span></Show>
-          <Show when={m().runtime_s}><span>{formatRuntime(m().runtime_s)}</span></Show>
+          <Show when={runtime()}><span>{formatRuntime(runtime())}</span></Show>
           <Show when={(m().genres ?? []).length}><span>{m().genres!.slice(0, 3).join(" / ")}</span></Show>
-          <Show when={m().container}><span class="badge">{m().container!.toUpperCase()}</span></Show>
+          <Show when={chosen()?.container ?? m().container}>{(c) => <span class="badge">{c().toUpperCase()}</span>}</Show>
           <Show when={m().played}><span class="meta__watched"><Icon name="check" /> Watched</span></Show>
         </p>
         <RatingsStrip data={{ ratings: vodRatings(m(), reviews()) }} />

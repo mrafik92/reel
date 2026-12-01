@@ -40,7 +40,26 @@ export interface VodCard {
   played?: boolean | null;
 }
 
+/** One catalog entry of a title the provider lists several times (#137); tags read from its name. */
+export interface VodVersion {
+  id: VodId;
+  /** The provider's name, as listed. */
+  name: string;
+  quality?: string | null;
+  language?: string | null;
+  codec?: string | null;
+  hdr?: string | null;
+  cut?: string | null;
+  container?: string | null;
+  runtime_s?: number | null;
+  category?: string | null;
+}
+
 export interface VodMovie extends VodCard {
+  /** Every version of this title, best first; absent when there's only one. */
+  versions?: VodVersion[];
+  /** The version this user last played. */
+  preferred_version_id?: VodId | null;
   overview?: string | null;
   backdrop_url?: string | null;
   runtime_s?: number | null;
@@ -71,6 +90,8 @@ export interface VodSeason {
 }
 
 export interface VodSeries extends VodCard {
+  versions?: VodVersion[];
+  preferred_version_id?: VodId | null;
   overview?: string | null;
   backdrop_url?: string | null;
   cast: CastMember[];
