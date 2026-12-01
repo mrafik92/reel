@@ -24,6 +24,7 @@ import { createTapToggle } from "../lib/tap";
 import { createSwipe } from "../lib/swipe";
 import { TV } from "../lib/mode";
 import { focusInPage, liveLanding } from "../lib/landing";
+import { regainFocus } from "../lib/focus";
 
 const STATS_KEY = "reel.live.stats";
 const ZAP_DEBOUNCE = 320;
@@ -510,7 +511,16 @@ function Watch(): JSX.Element {
         >
           <video ref={video} class="live__video" playsinline autoplay />
           <Show when={!isFull() && idle() && heroCh()}>
-            {(c) => <IdleHero channel={c()} onWatch={() => tuneNow(c())} />}
+            {(c) => (
+              <IdleHero
+                channel={c()}
+                onWatch={() => {
+                  tuneNow(c());
+                  // The hero (and its Watch button) goes away once tuning starts: OK on the picture next.
+                  regainFocus(() => screen);
+                }}
+              />
+            )}
           </Show>
           <div class="live__vignette" aria-hidden="true" />
 
@@ -598,7 +608,19 @@ function Watch(): JSX.Element {
                 <div class="nowp__actions">
                   <Show
                     when={!idle()}
-                    fallback={<button type="button" class="btn btn--primary btn--sm" onClick={() => tuneNow(c())}><Icon name="play" /> <span>Watch</span></button>}
+                    fallback={
+                      <button
+                        type="button"
+                        class="btn btn--primary btn--sm"
+                        onClick={() => {
+                          tuneNow(c());
+                          // Watch turns into Full screen in the same place.
+                          regainFocus(() => document.querySelector<HTMLElement>(".nowp__actions .btn--primary"));
+                        }}
+                      >
+                        <Icon name="play" /> <span>Watch</span>
+                      </button>
+                    }
                   >
                     <button type="button" class="btn btn--primary btn--sm" onClick={enterFull}><Icon name="fullscreen" /> <span>Full screen</span></button>
                   </Show>
