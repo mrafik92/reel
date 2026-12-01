@@ -289,6 +289,8 @@ LAN / Tailscale ──► Technitium: reel.rafikii.co = 10.10.10.73 ──► Ca
   setup, and a spoofed prefix doesn't escape the login lockout.
 - **Headers:** HSTS, CSP (**report-only** first), Permissions-Policy (only features Reel never uses),
   no `Server`, `Alt-Svc: clear`. Reel adds `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
+  The trailer iframe alone overrides the referrer policy with `strict-origin-when-cross-origin`: YouTube
+  rejects embeds that arrive without a referrer (error 153), and this sends only `https://reel.rafikii.co/`.
 - **HTTP/3 (#108):** off on `:8443` (`servers :8443 { protocols h1 h2 }`; UDP 8443 is not forwarded
   anyway). On the LAN `:443`, Caddy can't turn h3 off per site, so Reel's handler sends `Alt-Svc: clear`
   instead of `h3=":443"`, which also clears the 30-day h3 entry browsers cached.
