@@ -11,8 +11,10 @@ use axum::{Json, extract::State};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::{AppState, auth::AuthUser, error::ApiResult};
+use crate::{AppState, auth::AuthUser, error::{ApiError, ApiResult, ErrorBody}};
 
+const MAX_PENDING_TICKETS: usize = 10_000;
+const MAX_PENDING_TICKETS_PER_USER: usize = 8;
 const TICKET_TTL: Duration = Duration::from_secs(60);
 /// Sockets one user may hold open at once.
 pub const MAX_SOCKETS_PER_USER: usize = 8;
@@ -43,7 +45,7 @@ impl Drop for SocketSlot {
 }
 
 impl WsHub {
-    pub fn issue(&self, user: i64, session: i64) -> String {
+    pub fn issue(&self, user: i64, session: i64) -> Option<String> {
         use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
         use rand::RngCore;
         let mut b = [0u8; 24];
@@ -52,11 +54,13 @@ impl WsHub {
         let mut m = self.tickets.lock().unwrap();
         let now = Instant::now();
         m.retain(|_, (_, _, at)| now.duration_since(*at) < TICKET_TTL);
-        if m.len() > 10_000 {
-            m.clear();
+        if m.len() >= MAX_PENDING_TICKETS
+            || m.values().filter(|(id, _, _)| *id == user).count() >= MAX_PENDING_TICKETS_PER_USER
+        {
+            return None;
         }
         m.insert(t.clone(), (user, session, now));
-        t
+        Some(t)
     }
 
     /// Consume a ticket (single use): `(user id, session id)`.
@@ -88,10 +92,28 @@ pub struct WsTicket {
 
 /// A 60-second, single-use ticket for opening the `/events` WebSocket without putting the session
 /// token in the URL.
-#[utoipa::path(post, path = "/auth/ws-ticket", responses((status = 200, body = WsTicket)))]
+#[utoipa::path(post, path = "/auth/ws-ticket", responses((status = 200, body = WsTicket), (status = 429, body = ErrorBody)))]
 pub async fn ws_ticket(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<WsTicket>> {
     Ok(Json(WsTicket {
-        ticket: st.ws.issue(u.id(), u.session_id),
+        ticket: st.ws.issue(u.id(), u.session_id).ok_or_else(|| {
+            ApiError::TooManyRequests("too many unused WebSocket tickets; retry shortly".into())
+        })?,
         expires_in_s: TICKET_TTL.as_secs(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ticket_limit_preserves_pending_tickets() {
+        let hub = WsHub::default();
+        let other = hub.issue(2, 20).unwrap();
+        for _ in 0..MAX_PENDING_TICKETS_PER_USER {
+            assert!(hub.issue(1, 10).is_some());
+        }
+        assert!(hub.issue(1, 10).is_none());
+        assert_eq!(hub.redeem(&other), Some((2, 20)));
+    }
 }

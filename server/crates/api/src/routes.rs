@@ -298,7 +298,7 @@ pub async fn library_items(
     let (sel, frm, sg) = (
         summary_select(u.id()),
         summary_from(u.id()),
-        st.signer(u.id()),
+        st.signer(&u),
     );
     let limit = one("limit")
         .and_then(|l| l.parse::<i64>().ok())
@@ -410,7 +410,7 @@ pub async fn get_item(
     let (sel, frm, sg) = (
         summary_select(u.id()),
         summary_from(u.id()),
-        st.signer(u.id()),
+        st.signer(&u),
     );
     let row = sqlx::query(&format!(
         "{sel}, i.overview, i.runtime_s, i.rating, i.content_rating, i.tmdb_id, \
@@ -572,7 +572,7 @@ pub async fn item_children(
     let (sel, frm, sg) = (
         summary_select(u.id()),
         summary_from(u.id()),
-        st.signer(u.id()),
+        st.signer(&u),
     );
     let rows = sqlx::query(&format!(
         "{sel}{frm} WHERE i.parent_id = ? \
@@ -588,11 +588,12 @@ pub async fn item_children(
 
 async fn recent_in(
     st: &AppState,
-    uid: i64,
+    u: &AuthUser,
     vis: &Option<String>,
     library: Option<i64>,
 ) -> ApiResult<Vec<ItemSummary>> {
-    let (sel, frm, sg) = (summary_select(uid), summary_from(uid), st.signer(uid));
+    let uid = u.id();
+    let (sel, frm, sg) = (summary_select(uid), summary_from(uid), st.signer(u));
     let mut sql = format!(
         "{sel}{frm} WHERE i.kind IN ('movie','show') AND {}",
         vis_clause("i.library_id")
@@ -659,7 +660,7 @@ pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Hom
     let (sel, frm, sg) = (
         summary_select(u.id()),
         summary_from(u.id()),
-        st.signer(u.id()),
+        st.signer(&u),
     );
     // One entry per title: every film, and the most recently played in-progress episode of each
     // series. The partition key is the show's id for episodes and a negated item id otherwise, so
@@ -696,7 +697,7 @@ pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Hom
     .await?;
     let mut out_rows = Vec::new();
     for (library_id, title) in libs {
-        let items = recent_in(&st, u.id(), &vis, Some(library_id)).await?;
+        let items = recent_in(&st, &u, &vis, Some(library_id)).await?;
         out_rows.push(HomeRow {
             library_id,
             title,
@@ -705,7 +706,7 @@ pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Hom
     }
     Ok(Json(Home {
         continue_watching,
-        recently_added: recent_in(&st, u.id(), &vis, None).await?,
+        recently_added: recent_in(&st, &u, &vis, None).await?,
         rows: out_rows,
     }))
 }
@@ -745,7 +746,7 @@ pub async fn search(
     let (sel, frm, sg) = (
         summary_select(u.id()),
         summary_from(u.id()),
-        st.signer(u.id()),
+        st.signer(&u),
     );
     let rows = sqlx::query(&format!(
         "{sel}{frm} WHERE i.kind IN ('movie','show') \

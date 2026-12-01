@@ -488,7 +488,7 @@ pub async fn decide_playback(
             None,
         ),
     };
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let ttl = if cast.is_some() {
         crate::prefs::Cast::ttl(&st)
     } else {

@@ -877,12 +877,78 @@ async fn user_management_and_guards() {
 }
 
 #[tokio::test]
+async fn signed_urls_end_with_the_session_that_got_them() {
+    // #128: signing out or revoking one device ends that device's media URLs, not the others'
+    let e = env().await;
+    let (_, item, _) = seed_library(&e, "Alpha").await;
+    let device = |id: &'static str| {
+        let raw = e.raw.clone();
+        async move {
+            let (s, v) = send(
+                &raw,
+                "POST",
+                "/api/v1/auth/login",
+                Some(json!({"username":"admin","password":PW,"device_id":id})),
+            )
+            .await;
+            assert_eq!(s, 200, "{v}");
+            v["token"].as_str().unwrap().to_string()
+        }
+    };
+    let (phone, tv) = (device("phone").await, device("tv").await);
+    let url_for = |token: String| {
+        let app = as_token(&e, &token);
+        async move {
+            let (_, d) = get(&app, &format!("/api/v1/items/{item}")).await;
+            d["files"][0]["url"].as_str().unwrap().to_string()
+        }
+    };
+    let (phone_url, tv_url) = (url_for(phone.clone()).await, url_for(tv.clone()).await);
+    let status = |u: &str| {
+        let req = Request::get(u)
+            .header(header::RANGE, "bytes=0-9")
+            .body(Body::empty())
+            .unwrap();
+        let raw = e.raw.clone();
+        async move { raw_call(&raw, req).await.status() }
+    };
+    assert_eq!(status(&phone_url).await, 206);
+    assert_eq!(status(&tv_url).await, 206);
+
+    let (s, _) = send(&as_token(&e, &phone), "POST", "/api/v1/auth/logout", None).await;
+    assert_eq!(s, 204);
+    assert_eq!(status(&phone_url).await, 401, "signed out");
+    assert_eq!(status(&tv_url).await, 206, "the TV keeps playing");
+    // the session id can't be dropped or swapped to revive the URL
+    let s_param = |u: &str| {
+        u.split('&')
+            .find(|p| p.starts_with("s="))
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(status(&phone_url.replace(&format!("&{}", s_param(&phone_url)), "")).await, 401);
+    assert_eq!(status(&phone_url.replace(&s_param(&phone_url), &s_param(&tv_url))).await, 401);
+
+    // revoking a session from another device ends its URLs too
+    let tv_session: i64 = s_param(&tv_url)[2..].parse().unwrap();
+    let (s, _) = send(
+        &e.admin,
+        "DELETE",
+        &format!("/api/v1/me/sessions/{tv_session}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, 204);
+    assert_eq!(status(&tv_url).await, 401, "revoked");
+}
+
+#[tokio::test]
 async fn signed_urls_valid_expired_tampered() {
     let e = env().await;
     let (_, item, file) = seed_library(&e, "Alpha").await;
     let (_, d) = get(&e.admin, &format!("/api/v1/items/{item}")).await;
     let url = d["files"][0]["url"].as_str().unwrap().to_string();
-    assert!(url.contains("?exp=") && url.contains("&u=1&sig="), "{url}");
+    assert!(url.contains("?exp=") && url.contains("&u=1&s="), "{url}");
 
     let fetch = |u: String| async {
         raw_call(
@@ -950,7 +1016,11 @@ async fn signed_urls_valid_expired_tampered() {
     // a signed URL stops working once the user is disabled
     let (token, uid) = invited_user(&e, "bob", &[], json!({})).await;
     let _ = token;
-    let bobsig = e.state.signer(uid).query(&format!("direct:{file}"), 600, 1);
+    let bobsig = e
+        .state
+        .auth
+        .signer(uid, None)
+        .query(&format!("direct:{file}"), 600, 1);
     // bob has no library access → 404 even with a valid signature
     assert_eq!(
         fetch(format!("/api/v1/direct/{file}?{bobsig}"))

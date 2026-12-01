@@ -231,8 +231,21 @@ pub struct SignedQuery {
     pub exp: Option<i64>,
     /// User the URL was signed for.
     pub u: Option<i64>,
+    /// Session the URL was signed for: the URL stops working when that session ends.
+    pub s: Option<i64>,
     /// HMAC-SHA256 signature (base64url).
     pub sig: Option<String>,
+}
+
+impl SignedQuery {
+    /// The signature as a query string, passed on to the URIs of a signed playlist.
+    pub fn as_query(&self) -> Option<String> {
+        let (exp, u, sig) = (self.exp?, self.u?, self.sig.as_deref()?);
+        Some(match self.s {
+            Some(s) => format!("exp={exp}&u={u}&s={s}&sig={sig}"),
+            None => format!("exp={exp}&u={u}&sig={sig}"),
+        })
+    }
 }
 
 impl AppState {
@@ -250,9 +263,9 @@ impl AppState {
         Ok(())
     }
 
-    /// URL signer for `user_id`.
-    pub fn signer(&self, user_id: i64) -> reel_auth::UrlSigner {
-        self.auth.signer(user_id)
+    /// URL signer for the caller: its URLs end with the caller's session (#128).
+    pub fn signer(&self, u: &AuthUser) -> reel_auth::UrlSigner {
+        self.auth.signer(u.id(), Some(u.session_id))
     }
 
     /// TTL (seconds) of signed stream/direct/subtitle URLs.
@@ -308,7 +321,7 @@ impl AppState {
         }
         match (q.exp, q.u, q.sig.as_deref()) {
             (Some(exp), Some(u), Some(sig)) => {
-                let user = self.auth.verify_signature(scope, u, exp, sig).await?;
+                let user = self.auth.verify_signature(scope, u, q.s, exp, sig).await?;
                 check_feature(&user, feature)?;
                 Ok(user)
             }

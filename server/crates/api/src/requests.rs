@@ -368,7 +368,7 @@ pub async fn discover_list(
         "upcoming" => d.upcoming(page).await?,
         _ => return Err(ApiError::NotFound),
     };
-    let mut dto = page_dto(out, &st.signer(u.id()));
+    let mut dto = page_dto(out, &st.signer(&u));
     scope_cards(&st, &u.user, &mut dto.results).await?;
     Ok(Json(dto))
 }
@@ -403,7 +403,7 @@ pub async fn discover_search(
     }
     let media = parse_media(q.media.as_deref())?;
     let cards = st.requests.discovery().search(text, media).await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let mut out: Vec<DiscoverCardDto> = cards.iter().map(|c| card_dto(c, &sg)).collect();
     scope_cards(&st, &u.user, &mut out).await?;
     Ok(Json(out))
@@ -430,7 +430,7 @@ pub async fn discover_detail(
 ) -> ApiResult<Json<DiscoverDetailDto>> {
     let media = MediaType::parse(&media).ok_or(ApiError::NotFound)?;
     let d = st.requests.discovery().detail(media, tmdb_id).await?;
-    let mut card = card_dto(&d.card, &st.signer(u.id()));
+    let mut card = card_dto(&d.card, &st.signer(&u));
     scope_cards(&st, &u.user, [&mut card]).await?;
     Ok(Json(DiscoverDetailDto {
         card,
@@ -440,7 +440,7 @@ pub async fn discover_detail(
         tvdb_id: d.tvdb_id,
         seasons: d.seasons,
         cast: {
-            let sg = st.signer(u.id());
+            let sg = st.signer(&u);
             d.cast
                 .iter()
                 .map(|c| crate::dto::CastMember {
@@ -482,7 +482,7 @@ pub async fn list_requests(
             offset: q.offset,
         })
         .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     Ok(Json(rows.iter().map(|r| request_dto(r, &sg)).collect()))
 }
 
@@ -559,7 +559,7 @@ pub async fn create_request(
         .await?;
     Ok((
         StatusCode::CREATED,
-        Json(request_dto(&r, &st.signer(u.id()))),
+        Json(request_dto(&r, &st.signer(&u))),
     ))
 }
 
@@ -583,7 +583,7 @@ pub async fn approve_request(
         serde_json::Value::Null,
     )
     .await;
-    Ok(Json(request_dto(&r, &st.signer(a.id()))))
+    Ok(Json(request_dto(&r, &st.signer(&a.0))))
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -614,7 +614,7 @@ pub async fn decline_request(
         serde_json::Value::Null,
     )
     .await;
-    Ok(Json(request_dto(&r, &st.signer(a.id()))))
+    Ok(Json(request_dto(&r, &st.signer(&a.0))))
 }
 
 /// Search again for a `not_found` / `failed` / `stalled` request.
@@ -635,7 +635,7 @@ pub async fn retry_request(
         return Err(ApiError::NotFound);
     }
     let r = st.requests.retry(id).await?;
-    Ok(Json(request_dto(&r, &st.signer(u.id()))))
+    Ok(Json(request_dto(&r, &st.signer(&u))))
 }
 
 // ───────────────────────── Arr webhook ─────────────────────────

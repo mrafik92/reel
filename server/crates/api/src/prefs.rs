@@ -317,7 +317,12 @@ pub async fn cast_url(
         return Err(ApiError::NotFound);
     }
     let cast = cast_ctx(&st, true, sender.0)?.expect("for_cast");
-    let sg = st.signer(info.user_id);
+    // an admin casting someone else's session signs for its owner, who holds no session here
+    let sg = if info.user_id == u.id() {
+        st.signer(&u)
+    } else {
+        st.auth.signer(info.user_id, None)
+    };
     let ttl = Cast::ttl(&st);
     st.playback.touch_session(&sid);
     let vod = st.vod.get(&sid);

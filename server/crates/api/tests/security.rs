@@ -311,7 +311,13 @@ async fn signed_urls_die_when_the_user_changes_password_is_reset_disabled_or_rev
         let q: std::collections::HashMap<String, String> =
             form_urlencoded::parse(q.as_bytes()).into_owned().collect();
         async move {
-            auth.verify_signature("direct:1", uid, q["exp"].parse().unwrap(), &q["sig"])
+            auth.verify_signature(
+                "direct:1",
+                uid,
+                q.get("s").map(|s| s.parse().unwrap()),
+                q["exp"].parse().unwrap(),
+                &q["sig"],
+            )
                 .await
                 .is_ok()
         }
@@ -322,7 +328,7 @@ async fn signed_urls_die_when_the_user_changes_password_is_reset_disabled_or_rev
         mk("diana").await,
         mk("edward").await,
     );
-    let q = |uid: i64| auth.signer(uid).query("direct:1", 3600, 1);
+    let q = |uid: i64| auth.signer(uid, None).query("direct:1", 3600, 1);
     let (qb, qc, qd, qe) = (q(bob.id), q(cy.id), q(di.id), q(ed.id));
     for (id, q) in [(bob.id, &qb), (cy.id, &qc), (di.id, &qd), (ed.id, &qe)] {
         assert!(valid(id, q).await);
@@ -359,7 +365,7 @@ async fn signed_urls_die_when_the_user_changes_password_is_reset_disabled_or_rev
     assert!(!valid(ed.id, &qe).await, "revoke all");
     // URLs signed after the bump work, other users are untouched
     assert!(valid(bob.id, &q(bob.id)).await);
-    assert!(valid(1, &auth.signer(1).query("direct:1", 3600, 1)).await);
+    assert!(valid(1, &auth.signer(1, None).query("direct:1", 3600, 1)).await);
     let _ = admin;
     // the epoch survives a restart
     let before = auth.epoch(bob.id);

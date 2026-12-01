@@ -619,7 +619,7 @@ async fn forward_events(
                     }
                 }
                 let Ok(items) = st.requests.downloads().await else { continue };
-                let dtos = extras::downloads_for(&st, &user, &items).await;
+                let dtos = extras::downloads_for(&st, &user, session_id, &items).await;
                 dl_active = !dtos.is_empty();
                 let Ok(items_json) = serde_json::to_string(&dtos) else { continue };
                 if items_json != dl_last {
