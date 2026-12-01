@@ -14,6 +14,7 @@ import { vodPlayHref } from "../components/vod/links";
 import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail";
 import { TrailerModal } from "../components/Trailer";
 import { TitleSheet } from "../components/TitleSheet";
+import { MyListButton } from "../components/MyList";
 
 /** An IPTV film: modeled on the library detail page, played through the provider. */
 export default function VodMovie(): JSX.Element {
@@ -79,6 +80,7 @@ function MovieBody(props: { m: Movie }): JSX.Element {
               <Icon name="info" /> <span>Library details</span>
             </a>
           </Show>
+          <MyListButton item={{ type: "movie", vod_id: m().id }} />
           <VersionPicker versions={m().versions} selected={version()} preferred={m().preferred_version_id} onSelect={setVersion} />
           <Show when={m().trailer_youtube_id}>
             <button type="button" class="btn" onClick={() => setTrailer(true)}>

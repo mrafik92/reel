@@ -25,6 +25,7 @@ import { href } from "../lib/mode";
 import { itemActivity } from "../lib/downloads";
 import { episodeTag } from "../lib/continue";
 import { CastText, InfoLine, RoundAction, SeasonPicker, TitleSheet } from "../components/TitleSheet";
+import { MyListButton } from "../components/MyList";
 import { EpisodeList } from "../components/EpisodeList";
 import { TrailerModal } from "../components/Trailer";
 import { ReportProblem, ReportsNote } from "../components/ReportProblem";
@@ -232,6 +233,9 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
           disabled={savingPlayed()}
           onClick={() => void togglePlayed()}
         />
+        <Show when={it().kind === "movie" || it().kind === "show"}>
+          <MyListButton item={{ item_id: it().id as number }} variant="round" />
+        </Show>
         <Show when={!isShow()}>
           <RoundAction icon={<Icon name="flag" />} label="Report a problem" onClick={() => setReporting(true)} />
         </Show>

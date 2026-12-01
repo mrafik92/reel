@@ -5,6 +5,7 @@ import { vod, type VodCard as Card, type VodKind, type VodLane, type VodSort } f
 import { href } from "../../lib/mode";
 import { EmptyState, ErrorState, SkeletonRow } from "../States";
 import { VodContinue } from "../ContinueWatching";
+import { MyListRow } from "../MyList";
 import { VodCard } from "./VodCard";
 import { CategoryBar, CategoryLabel, CategorySheet } from "./Categories";
 import { isPhoneWidth } from "../../lib/viewport";
@@ -271,8 +272,11 @@ export function VodBrowser(props: { kind: VodKind; switcher: JSX.Element; onRead
         </Show>
       </header>
 
-      <Show when={!params.view && !nActive() && !params.sort && (continuation()?.continue_watching.length || continuation()?.recently_watched.length)}>
-        <div class="library__lanes"><VodContinue data={continuation()} /></div>
+      <Show when={!params.view && !nActive() && !params.sort}>
+        <div class="library__lanes">
+          <VodContinue data={continuation()} />
+          <MyListRow type={props.kind} iptv />
+        </div>
       </Show>
 
       <Show when={cats.error}>

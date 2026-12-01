@@ -10,6 +10,7 @@ pub mod error;
 mod extras;
 mod iptv;
 pub mod mfa;
+pub mod mylist;
 pub mod netutil;
 pub mod oidc;
 
@@ -793,6 +794,12 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(vod::vod_series_detail))
         .routes(routes!(vod::vod_lanes))
         .routes(routes!(vod::continuation::vod_continuation))
+        .routes(routes!(
+            mylist::my_list,
+            mylist::add_to_my_list,
+            mylist::remove_from_my_list
+        ))
+        .routes(routes!(mylist::my_list_status))
         .routes(routes!(vod::vod_play))
         .routes(routes!(vod::vod_direct))
         .routes(routes!(vod::vod_subs))
