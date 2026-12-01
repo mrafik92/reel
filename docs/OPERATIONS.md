@@ -58,6 +58,10 @@ CT 113:  deploy/ct113/deploy.py on the Mac  (ssh minix-local â†’ pct exec 113 â†
   and installed with `dpkg -i`, falling back to `apt-get` on a miss or any error. The OpenAPI check runs
   `target/debug/export-openapi`, which the test build already linked (`cargo run` would rebuild with the
   non-test feature set).
+- The `clients` job regenerates both the SDK and web API declarations from the committed
+  `server/openapi.json` and fails if either file differs. After exporting a changed server spec, run
+  `bun run --filter @reel/sdk generate` and `bun run --filter @reel/web gen:api` in `clients/` and
+  commit both outputs with the spec.
 - No sccache: it can only cache the workspace library crates (~25 s of compile; `reel-api`, the biggest,
   changes in most PRs). Test binaries and linking, the other ~95 s, can't be cached, and dependencies
   already come from the Rust cache.
