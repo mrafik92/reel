@@ -60,6 +60,62 @@ const stub = (e: MyListEntry): ItemSummary => ({
   added_at: e.added_at,
 });
 
+/** A My List entry → the discover card its sheet opens (a title no source has, but TMDB knows). */
+export const discoverCardFor = (e: MyListEntry): DiscoverCard => ({
+  tmdb_id: e.tmdb_id!,
+  media_type: e.type === "movie" ? "movie" : "tv",
+  title: e.title,
+  year: e.year ?? null,
+  poster_url: e.poster_url ?? null,
+  status: "none",
+});
+
+/**
+ * One My List entry as a card: the library copy, else the IPTV copy (`iptv` prefers IPTV), else a
+ * requestable TMDB title (`onDiscover` opens its sheet), else a search link for a title no source has.
+ */
+export function MyListCard(props: {
+  entry: MyListEntry;
+  iptv?: boolean;
+  badge?: boolean;
+  onDiscover: (card: DiscoverCard) => void;
+}): JSX.Element {
+  const e = () => props.entry;
+  return (
+    <Show
+      when={!e().library || props.iptv ? e().vod : undefined}
+      fallback={
+        <Show
+          when={e().library}
+          fallback={
+            <PosterCard
+              item={stub(e())}
+              href={e().tmdb_id ? "#" : href(`/search?q=${encodeURIComponent(e().title)}`)}
+              subtitle={e().tmdb_id ? "Not in your library · Request" : "Not on your sources"}
+              onClick={(ev) => {
+                if (!e().tmdb_id) return;
+                ev.preventDefault();
+                props.onDiscover(discoverCardFor(e()));
+              }}
+            />
+          }
+        >
+          {(lib) => <PosterCard item={lib()} href={itemHref(lib())} />}
+        </Show>
+      }
+    >
+      {(card) => (
+        <VodCard
+          card={card()}
+          badge={props.badge ?? false}
+          subtitle={e().new_episodes ? "New episodes" : undefined}
+          focusId={`mylist:${e().id}`}
+        />
+      )}
+    </Show>
+  );
+}
+
 /**
  * "My List". `iptv`: only titles the IPTV catalog has (the IPTV browsers). Otherwise every
  * entry, picking the library over IPTV, then a requestable TMDB title, then a search link for
@@ -72,51 +128,11 @@ export function MyListRow(props: { type?: VodKind; iptv?: boolean; badge?: boole
   );
   const shown = () => (entries() ?? []).filter((e) => !props.iptv || e.vod);
   const sheet = useDiscoverSheet();
-  const discover = (e: MyListEntry): DiscoverCard => ({
-    tmdb_id: e.tmdb_id!,
-    media_type: e.type === "movie" ? "movie" : "tv",
-    title: e.title,
-    year: e.year ?? null,
-    poster_url: e.poster_url ?? null,
-    status: "none",
-  });
   return (
     <Show when={shown().length}>
       <Row title="My List">
         <For each={shown()}>
-          {(e) => (
-            <Show
-              when={!e.library || props.iptv ? e.vod : undefined}
-              fallback={
-                <Show
-                  when={e.library}
-                  fallback={
-                    <PosterCard
-                      item={stub(e)}
-                      href={e.tmdb_id ? "#" : href(`/search?q=${encodeURIComponent(e.title)}`)}
-                      subtitle={e.tmdb_id ? "Not in your library · Request" : "Not on your sources"}
-                      onClick={(ev) => {
-                        if (!e.tmdb_id) return;
-                        ev.preventDefault();
-                        sheet.open(discover(e));
-                      }}
-                    />
-                  }
-                >
-                  {(lib) => <PosterCard item={lib()} href={itemHref(lib())} />}
-                </Show>
-              }
-            >
-              {(card) => (
-                <VodCard
-                  card={card()}
-                  badge={props.badge ?? false}
-                  subtitle={e.new_episodes ? "New episodes" : undefined}
-                  focusId={`mylist:${e.id}`}
-                />
-              )}
-            </Show>
-          )}
+          {(e) => <MyListCard entry={e} iptv={props.iptv} badge={props.badge} onDiscover={sheet.open} />}
         </For>
       </Row>
       {sheet.view()}

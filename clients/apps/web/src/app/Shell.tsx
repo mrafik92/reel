@@ -36,6 +36,8 @@ const NAV: NavItem[] = [
   { path: "/shows", label: "Shows", icon: "tv", match: (p) => p.indexOf("/shows") === 0 },
   { path: "/discover", label: "Discover", icon: "compass", match: (p) => p.indexOf("/discover") === 0, more: true },
   { path: "/live", label: "Live TV", icon: "live", match: (p) => p.indexOf("/live") === 0 },
+  // My Reel (#358): My List, Continue watching, Requests and Downloads on one page.
+  { path: "/my", label: "My Reel", icon: "user", match: (p) => p === "/my" || p.indexOf("/my/") === 0, more: true },
   { path: "/requests", label: "Requests", icon: "inbox", match: (p) => p.indexOf("/requests") === 0, more: true },
   { path: "/downloads", label: "Downloads", icon: "download", match: (p) => p.indexOf("/downloads") === 0, more: true },
 ];
@@ -181,7 +183,9 @@ export function Shell(props: ParentProps): JSX.Element {
             ? `${q.failed} failed`
             : n.path === "/requests" && reqs
               ? `${reqs} active`
-              : undefined,
+              : n.path === MY_REEL_PATH && myReel().count
+                ? `${myReel().count} active`
+                : undefined,
     }));
     opts.push({ value: settingsPath(), title: "Settings", icon: "gear" });
     if (MOCK || import.meta.env.DEV) opts.push({ value: "/dev/rings", title: "Design lab", icon: "layers" });

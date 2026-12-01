@@ -8,6 +8,8 @@ The streaming-style redesign of the web client (#281) is deployed in `49654c1`, 
 
 The new top navigation for epic #349 (#353) is built (🧪): profile left, search and pill tabs (Home · Shows · Movies · Live TV · Discover · My Reel) centred, logo right; Requests and Downloads moved into My Reel, which carries their count. Checked with Playwright in mock mode on desktop with a mouse, at 1000 px (Browse menu), at phone width (bottom bar unchanged) and at 1920×1080 TV mode with arrow keys only. Not yet checked on the webOS TV or the Google TV app.
 
+My Reel (#358) is built (🧪): the My Reel tab opens a page of My List, Continue watching, Requests and Downloads rows, each ending in "See all" (a new My List grid, and the existing Requests and Downloads pages), with an empty state per row and no Requests row for users without request rights. Checked with Playwright in mock mode (desktop, phone with the More sheet, 1920×1080 TV mode with arrow keys only); the empty states and the hidden Requests row with a temporary local switch. Not yet checked against the live server or on the TVs.
+
 The Live TV channel-list redesign (#254) is rolled back in the code to the player with horizontal channel rows, at the owner's request. The rollback is live in `c03f32b`.
 
 One file VAAPI couldn't decode switched every later transcode to software until a restart (#316): an HDR film stuttered on a Chromecast because it was tone-mapped and encoded on the CPU. Reel was restarted on 2026-12-01 (VAAPI back, the film plays on `h264_vaapi` low power). The fix is built (🧪): software decode + VAAPI encode as a fallback step, and failures remembered per file, server-wide only after 3 different files fail.
