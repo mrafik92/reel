@@ -23,6 +23,8 @@ import { currentUser } from "../lib/auth";
 import { createTapToggle } from "../lib/tap";
 import { createSwipe } from "../lib/swipe";
 import { TV } from "../lib/mode";
+import { registerColorKeys, useColorKeys, type ColorKeyAction } from "../lib/colorKeys";
+import { ColorKeySlot } from "../components/ColorKeyLegend";
 import { focusInPage, liveLanding } from "../lib/landing";
 import { regainFocus } from "../lib/focus";
 
@@ -241,6 +243,17 @@ function Watch(): JSX.Element {
       toast(e instanceof Error ? e.message : "Couldn't update favourites", "error");
     }
   };
+
+  // ---- colour-key legend (#134): Yellow favourites the tuned channel, Blue toggles zap timing ----
+  const keyActions = (shown: () => boolean): ColorKeyAction[] => [
+    { key: "yellow", label: () => (tuned()?.favorite ? "Unfavourite" : "Favourite"), when: () => shown() && !!tuned() },
+    { key: "blue", label: () => (stats() ? "Hide zap timing" : "Zap timing"), when: shown },
+  ];
+  useColorKeys(keyActions(() => true));
+  // Full screen covers the groups row (its Green and Red are off) and the legend fades with the OSD.
+  createEffect(() => {
+    if (isFull()) onCleanup(registerColorKeys(keyActions(() => osd() || mini() || !!pending()), { layer: 1 }));
+  });
 
   // ---- first tune: ?ch= from the guide, else the last channel, else the top of the list ----
   let started = false;
@@ -576,6 +589,7 @@ function Watch(): JSX.Element {
                 <span><kbd>OK</kbd> mini guide</span>
                 <span><kbd>0–9</kbd> number</span>
               </span>
+              <ColorKeySlot />
               <button type="button" class="iconbtn" aria-label="Channel list" onClick={openMini}><Icon name="layers" /></button>
               <a class="iconbtn" aria-label="Guide" href={href("/live/guide")}><Icon name="grid" /></a>
             </div>
