@@ -725,9 +725,7 @@ pub async fn library_continue_watching(
 ) -> ApiResult<Json<Vec<ItemSummary>>> {
     st.require_library(&u.user, id).await?;
     let vis = vis_json(&st.visible(&u.user).await?);
-    Ok(Json(
-        library_continuation(&st, &u, &vis, Some(id)).await?,
-    ))
+    Ok(Json(library_continuation(&st, &u, &vis, Some(id)).await?))
 }
 
 /// Home screen: continue watching, recently added, and one row per visible library.
