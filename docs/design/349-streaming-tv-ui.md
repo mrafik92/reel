@@ -1,7 +1,7 @@
 # Design: streaming-style TV interface (#349)
 
-> **Status (2026-12-01).** The owner approved the mockups on 2026-12-01 ("looks good"). Nothing here is built
-> yet. Implementation starts once the PRs in review that it builds on (#334, #340 and the rest of that batch)
+> **Status (2026-12-01).** The owner approved the mockups on 2026-12-01 ("looks good"). The top navigation
+> (§3.1, #353) is built; the rest isn't yet. Implementation starts once the PRs in review that it builds on (#334, #340 and the rest of that batch)
 > are on `main`. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
 > still open.
 
@@ -348,10 +348,8 @@ the mockups show, so they stand.
    Top rated and New on Reel.
 6. **Continue watching as posters:** posters in every row, the series poster for an episode.
 
-Still open:
-
-7. **Older tickets.** Close #176 (epic) and #172 (preview card) as superseded by #349 and #355? They stay open
-   until the owner says so.
+7. **Older tickets.** #176 (the browse epic) and #172 (preview card) were closed on 2026-12-01 as superseded
+   by #349 and #355.
 
 ## 11. Mockups
 

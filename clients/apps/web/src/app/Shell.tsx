@@ -4,10 +4,11 @@ import { Icon, Sheet, focusElement, initTvNavigation, isFileOrigin, onBack, type
 import { MOCK, TV, href } from "../lib/mode";
 import { afterLogin, authStatus, bootError, bootstrap, currentUser, finishedSigningIn, isAdmin, isSigningIn, logout, onAuthChange } from "../lib/auth";
 import { safeNext } from "../pages/Auth";
-import { connectEvents, disconnectEvents, downloads, queueSummary } from "../lib/downloads";
+import { connectEvents, disconnectEvents, downloadQueue, downloads, queueSummary } from "../lib/downloads";
 import { Toaster } from "../components/Toaster";
 import { ColorKeyLegend } from "../components/ColorKeyLegend";
 import { TopBar } from "../components/TopBar";
+import { MY_REEL_PATH, TABS, myReelActivity, myReelBadge } from "../lib/topNav";
 import { PreviewLayer } from "../components/PreviewCard";
 import { api, invalidate } from "../api";
 import { hadNetworkFailure, onConnectionRestored } from "../api/http";
@@ -28,7 +29,7 @@ interface NavItem {
 }
 
 const NAV: NavItem[] = [
-  // The phone bottom bar's order; the top bar lists TOPBAR_PATHS instead.
+  // The phone bottom bar's order; the top bar lists its tabs from lib/topNav.ts instead.
   { path: "/search", label: "Search", icon: "search", match: (p) => p.indexOf("/search") === 0 },
   { path: "/", label: "Home", icon: "home", match: (p) => p === "/" },
   { path: "/movies", label: "Movies", icon: "film", match: (p) => p.indexOf("/movies") === 0 },
@@ -39,9 +40,6 @@ const NAV: NavItem[] = [
   { path: "/downloads", label: "Downloads", icon: "download", match: (p) => p.indexOf("/downloads") === 0, more: true },
 ];
 
-/** The top bar's primary links, in order. Search and Downloads are icons in its right cluster. */
-const TOPBAR_PATHS = ["/", "/shows", "/movies", "/live", "/discover", "/requests"];
-
 /** Pages behind the phone bar's More tab that aren't NAV items (Settings, the design lab). */
 const MORE_EXTRA = /^\/(settings|admin|dev)(\/|$)/;
 const LOGOUT = "logout";
@@ -49,9 +47,9 @@ const LOGOUT = "logout";
 /** Routes reachable without a session. */
 const PUBLIC = /^\/(login|setup|invite\/|connect)/;
 
-/** The pages in NAV, except Live TV, which keeps its own Back. */
+/** The pages in NAV and the top bar's tabs, except Live TV, which keeps its own Back. */
 function isTopLevel(path: string): boolean {
-  return path.indexOf("/live") !== 0 && NAV.some((n) => n.match(path));
+  return path.indexOf("/live") !== 0 && (NAV.some((n) => n.match(path)) || TABS.some((t) => t.match(path)));
 }
 
 export function Shell(props: ParentProps): JSX.Element {
@@ -95,7 +93,7 @@ export function Shell(props: ParentProps): JSX.Element {
       // TV: with no rail to reach sideways, Back on a scrolled top-level page returns to the top bar.
       if (TV && window.pageYOffset > 0 && isTopLevel(loc.pathname)) {
         window.scrollTo(0, 0);
-        const link = document.querySelector<HTMLElement>('.topbar [aria-current="page"]') ?? document.querySelector<HTMLElement>(".topbar__link");
+        const link = document.querySelector<HTMLElement>('.topbar__tab[aria-current="page"]') ?? document.querySelector<HTMLElement>(".topbar__tab");
         if (link) focusElement(link, { smooth: false });
         return true;
       }
@@ -201,15 +199,16 @@ export function Shell(props: ParentProps): JSX.Element {
   // Same signal as the Downloads tab it stands in for: active downloads, or "!" when only failures.
   const moreBadge = () => queueSummary().count || (queueSummary().failed > 0 ? "!" : "");
   const signOut = () => void logout().then(() => navigate("/login"));
-  const topLinks = () =>
-    TOPBAR_PATHS.map((p) => NAV.find((n) => n.path === p)!)
-      .filter((n) => !n.hidden)
-      .map((n) => ({
-        path: n.path,
-        label: n.label,
-        current: n.match(loc.pathname),
-        count: n.path === "/requests" ? activeCount() : undefined,
-      }));
+  // My Reel's badge: active requests and downloads, each title once (#353).
+  const myReel = () => myReelActivity(Object.values(downloads.byTmdb), downloadQueue());
+  const topTabs = () =>
+    TABS.map((t) => ({
+      path: t.path,
+      label: t.label,
+      current: t.match(loc.pathname),
+      badge: t.path === MY_REEL_PATH ? myReelBadge(myReel()) || undefined : undefined,
+      ring: t.path === MY_REEL_PATH ? queueSummary().active : undefined,
+    }));
 
   return (
     <div class="app" classList={{ "is-immersive": immersive() || isPublic() }}>
@@ -253,11 +252,9 @@ export function Shell(props: ParentProps): JSX.Element {
         </Match>
         <Match when={authStatus() === "authed"}>
           <TopBar
-            links={topLinks()}
+            tabs={topTabs()}
             overHero={loc.pathname === "/"}
             searchCurrent={loc.pathname.indexOf("/search") === 0}
-            downloadsCurrent={loc.pathname.indexOf("/downloads") === 0}
-            downloads={queueSummary()}
             username={currentUser()?.username}
             settingsPath={settingsPath()}
             onSignOut={signOut}

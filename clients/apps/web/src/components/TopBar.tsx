@@ -1,29 +1,42 @@
-import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, Index, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Icon } from "@reel/ui";
 import { MOCK, TV, href } from "../lib/mode";
 import { AccountMenu, TopMenu } from "./AccountMenu";
 
-export interface TopBarLink {
+export interface TopBarTab {
   path: string;
   label: string;
   current: boolean;
-  /** Small count after the label (Requests). */
-  count?: number;
+  /** Small badge after the label (My Reel: active requests and downloads, or "!"). */
+  badge?: string;
+  /** Aggregate download progress drawn around the badge. */
+  ring?: { progress: number; state: string };
 }
 
 export interface TopBarProps {
-  links: TopBarLink[];
+  tabs: TopBarTab[];
   /** Only the Home billboard runs under a see-through bar; every other page has the glass on. */
   overHero: boolean;
   searchCurrent: boolean;
-  downloadsCurrent: boolean;
-  downloads: { active?: { progress: number; state: string }; count: number; failed: number };
   username?: string;
   settingsPath: string;
   onSignOut: () => void;
 }
 
-/** The main navigation on desktop and TV. Phones use the bottom bar instead (CSS hides this one). */
+// A page can replace the search icon and tabs with its own name (category pages, #356): the accent bar
+// and the name on the left, the logo stays on the right.
+const [barTitle, setBarTitle] = createSignal<string | undefined>();
+
+/** Show `title()` in the top bar instead of the tabs while the calling component is mounted. */
+export function useTopBarTitle(title: () => string | undefined): void {
+  createEffect(() => setBarTitle(title()));
+  onCleanup(() => setBarTitle(undefined));
+}
+
+/**
+ * The main navigation on desktop and TV (#353, A111): profile on the left, search and pill tabs in the
+ * centre, the logo on the right. Phones use the bottom bar instead (CSS hides this one).
+ */
 export function TopBar(props: TopBarProps): JSX.Element {
   const [scrolled, setScrolled] = createSignal(false);
   onMount(() => {
@@ -33,109 +46,124 @@ export function TopBar(props: TopBarProps): JSX.Element {
     onCleanup(() => window.removeEventListener("scroll", onScroll));
   });
 
-  const dlBadge = () => props.downloads.count || (props.downloads.failed > 0 ? "!" : "");
-  const currentLabel = () => props.links.find((l) => l.current)?.label ?? "Browse";
+  const current = () => props.tabs.find((t) => t.current);
 
   return (
     <header
       class="topbar"
-      classList={{ "is-solid": !props.overHero || scrolled() }}
+      classList={{ "is-solid": !props.overHero || scrolled(), "has-title": !!barTitle() }}
       data-nav-group
       data-nav-fixed
       data-nav-top
     >
-      <a class="topbar__brand" href={href("/")} tabindex="-1" data-nav-skip aria-label="Reel home">
-        <span class="logo">
-          <span class="logo__mark" aria-hidden="true"><i /></span>
-          <span class="logo__word">reel</span>
-        </span>
-      </a>
-
-      <nav class="topbar__links" aria-label="Main">
-        <For each={props.links}>
-          {(l) => (
-            <a class="topbar__link" href={href(l.path)} aria-current={l.current ? "page" : undefined}>
-              {l.label}
-              <Show when={l.count}>
-                <span class="topbar__pill" aria-label={`${l.count} active`}>{l.count}</span>
-              </Show>
-            </a>
-          )}
-        </For>
-      </nav>
-
-      {/* Narrow desktop windows only: the same links behind one button. Never on TV. */}
-      <Show when={!TV}>
-        <TopMenu
-          label="Browse"
-          class="topbar__browse"
-          buttonClass="topbar__link topbar__browse-btn"
-          align="left"
-          button={
-            <>
-              <span>{currentLabel()}</span>
-              <span class="topbar__caret" aria-hidden="true" />
-            </>
-          }
+      <div class="topbar__side topbar__side--start">
+        <Show
+          when={barTitle()}
+          fallback={<AccountMenu username={props.username} settingsPath={props.settingsPath} onSignOut={props.onSignOut} />}
         >
-          {(close) => (
-            <For each={props.links}>
-              {(l) => (
-                <a
-                  class="topmenu__item"
-                  classList={{ "is-current": l.current }}
-                  role="menuitem"
-                  href={href(l.path)}
-                  aria-current={l.current ? "page" : undefined}
-                  onClick={close}
-                >
-                  <span>{l.label}</span>
-                  <Show when={l.count}>
-                    <span class="topbar__pill">{l.count}</span>
-                  </Show>
+          {(t) => <h1 class="topbar__title">{t()}</h1>}
+        </Show>
+      </div>
+
+      <Show when={!barTitle()}>
+        <div class="topbar__centre">
+          <a
+            class="topbar__search"
+            href={href("/search")}
+            aria-label="Search"
+            aria-current={props.searchCurrent ? "page" : undefined}
+            aria-keyshortcuts={TV ? undefined : "/ Control+K Meta+K"}
+          >
+            <Icon name="search" />
+          </a>
+
+          {/* Index, not For: the tab objects are rebuilt on every download tick, and replacing the focused
+              tab's element would drop key focus to the page body. */}
+          <nav class="topbar__tabs" aria-label="Main">
+            <Index each={props.tabs}>
+              {(t) => (
+                <a class="topbar__tab" href={href(t().path)} aria-current={t().current ? "page" : undefined}>
+                  {t().label}
+                  <TabBadge tab={t()} />
                 </a>
               )}
-            </For>
-          )}
-        </TopMenu>
+            </Index>
+          </nav>
+
+          {/* Narrow desktop windows only: the same tabs behind one button. Never on TV. */}
+          <Show when={!TV}>
+            <TopMenu
+              label="Browse"
+              class="topbar__browse"
+              buttonClass="topbar__tab topbar__browse-btn"
+              align="left"
+              button={
+                <>
+                  <span>{current()?.label ?? "Browse"}</span>
+                  <span class="topbar__caret" aria-hidden="true" />
+                </>
+              }
+            >
+              {(close) => (
+                <Index each={props.tabs}>
+                  {(t) => (
+                    <a
+                      class="topmenu__item"
+                      classList={{ "is-current": t().current }}
+                      role="menuitem"
+                      href={href(t().path)}
+                      aria-current={t().current ? "page" : undefined}
+                      onClick={close}
+                    >
+                      <span>{t().label}</span>
+                      <Show when={t().badge}>
+                        <span class="topbar__badge topbar__badge--menu">{t().badge}</span>
+                      </Show>
+                    </a>
+                  )}
+                </Index>
+              )}
+            </TopMenu>
+          </Show>
+        </div>
       </Show>
 
-      <div class="topbar__tools">
+      <div class="topbar__side topbar__side--end">
         <Show when={MOCK}>
           <span class="topbar__tag" title="Showing built-in sample data (?mock=0 to turn off)">Sample data</span>
         </Show>
-        <a
-          class="topbar__tool"
-          href={href("/search")}
-          aria-label="Search"
-          aria-current={props.searchCurrent ? "page" : undefined}
-          aria-keyshortcuts={TV ? undefined : "/ Control+K Meta+K"}
-        >
-          <Icon name="search" />
+        {/* Not a focus stop: Home is the first tab. */}
+        <a class="topbar__brand" href={href("/")} tabindex="-1" data-nav-skip aria-label="Reel home">
+          <span class="logo">
+            <span class="logo__mark" aria-hidden="true"><i /></span>
+            <span class="logo__word">reel</span>
+          </span>
         </a>
-        <a
-          class="topbar__tool"
-          href={href("/downloads")}
-          aria-label={props.downloads.count ? `Downloads, ${props.downloads.count} active` : "Downloads"}
-          aria-current={props.downloadsCurrent ? "page" : undefined}
-        >
-          <Icon name="download" />
-          <Show when={props.downloads.active}>
-            {(a) => <MiniRing progress={a().progress} state={a().state} />}
-          </Show>
-          <Show when={dlBadge()}>
-            <span class="topbar__count" classList={{ "topbar__count--bad": dlBadge() === "!" }} aria-hidden="true">
-              {dlBadge()}
-            </span>
-          </Show>
-        </a>
-        <AccountMenu username={props.username} settingsPath={props.settingsPath} onSignOut={props.onSignOut} />
       </div>
     </header>
   );
 }
 
-/** Aggregate download progress drawn around the Downloads icon. */
+function TabBadge(props: { tab: TopBarTab }): JSX.Element {
+  return (
+    <Show when={props.tab.badge}>
+      {(b) => (
+        <span class="topbar__badge-wrap">
+          <Show when={props.tab.ring}>{(r) => <MiniRing progress={r().progress} state={r().state} />}</Show>
+          <span
+            class="topbar__badge"
+            classList={{ "topbar__badge--bad": b() === "!" }}
+            aria-label={b() === "!" ? "a download failed" : `${b()} active`}
+          >
+            {b()}
+          </span>
+        </span>
+      )}
+    </Show>
+  );
+}
+
+/** Aggregate download progress drawn around My Reel's badge. */
 function MiniRing(props: { progress: number; state: string }): JSX.Element {
   const C = 2 * Math.PI * 21;
   return (
