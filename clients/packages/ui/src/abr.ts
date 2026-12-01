@@ -67,6 +67,28 @@ export function planLevels(ids: (string | undefined)[], o: { start?: string; sel
   return { start, pin, cap };
 }
 
+/** How long a variant the server refused (429, transcode cap or process budget) stays out of ABR. */
+export const REFUSED_MS = 30_000;
+
+/**
+ * ABR bounds that keep hls.js off variants the server refused (#246). Without them ABR keeps
+ * choosing a refused rung (usually the lowest, on a slow link), and every try aborts the fragment
+ * in flight on the variant that does play. `maxBitrates`: `hls.levels[i].maxBitrate` in hls.js's
+ * order (ascending); `refused`: level indexes; `cap`: the selection's cap (-1 = none). Returns
+ * `hls.autoLevelCapping` and `config.minAutoBitrate` (hls.js's `minAutoLevel` is the first level
+ * at or above it). Refused levels between two allowed ones can't be expressed and stay; when every
+ * level is refused, nothing changes and hls.js's own error handling decides.
+ */
+export function refusalLimits(maxBitrates: number[], refused: ReadonlySet<number>, cap: number): { cap: number; minAutoBitrate: number } {
+  const top = cap >= 0 && cap < maxBitrates.length ? cap : maxBitrates.length - 1;
+  let lo = 0;
+  while (lo <= top && refused.has(lo)) lo++;
+  let hi = top;
+  while (hi >= lo && refused.has(hi)) hi--;
+  if (lo > hi) return { cap, minAutoBitrate: 0 };
+  return { cap: hi === maxBitrates.length - 1 ? -1 : hi, minAutoBitrate: lo > 0 ? maxBitrates[lo]! : 0 };
+}
+
 /** The part of hls.js's fragment stats a sample needs. */
 export interface FragStats {
   loaded: number;
