@@ -67,6 +67,8 @@ The admin **Retry all** action in Requests → Problems is deployed (`b12243d`) 
 
 - **Chromium 68 web build** (#304, deployed in `4c73e9d`): the production bundle supplies the built-ins it needs and targets Chromium 68 syntax. The clients job rejects chunks with newer syntax (optional chaining, `??`, class fields) and checks Home, IPTV browsing and Live TV in current Chromium with newer APIs removed. A native Chromium 68 engine and real TV playback still need verification.
 
+- **Title page closes on a click beside the card** (#373): built and checked in a desktop browser in mock mode (click left, right, above; a selection dragged out doesn't close; phone layout unchanged). Not yet checked on the live server.
+
 - **Title logo art and taglines** (#350): built and tested in CI (logo choice, the wanted-only worker, PNG resizes with alpha, the fields on library, IPTV and Discover responses). Not yet checked on the live server: that logos show for real library and IPTV titles, and how long the first worker pass over the library takes. Nothing displays them until the TV interface tickets (#355, #171) land.
 
 - **Client API declarations (#105, #275; deployed in `4c73e9d`):** both the SDK and web now generate from the committed OpenAPI spec. CI rejects drift in either declaration.
