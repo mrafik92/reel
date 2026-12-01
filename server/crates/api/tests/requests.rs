@@ -217,6 +217,68 @@ async fn discover_search_shows_availability_and_progress() {
 }
 
 #[tokio::test]
+async fn discover_download_progress_is_only_shown_to_the_requester() {
+    // #128: live download state belongs to whoever asked for the title
+    let tmdb = MockServer::start().await;
+    mock_tmdb_movie(&tmdb, 603, "The Matrix").await;
+    let radarr = MockServer::start().await;
+    mock_radarr(&radarr, 603, 42).await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/command"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&radarr)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/queue"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"page":1,"pageSize":100,"totalRecords":0,"records":[]}),
+        ))
+        .mount(&radarr)
+        .await;
+    let e = env(&tmdb, true).await;
+    add_radarr(&e.app, &radarr.uri()).await;
+    let (s, r) = send(
+        &e.app,
+        "POST",
+        "/api/v1/requests",
+        Some(json!({"media_type":"movie","tmdb_id":603})),
+    )
+    .await;
+    assert_eq!(s, 201, "{r}");
+    e.state
+        .auth
+        .create_user(reel_auth::NewUser {
+            username: "bob".into(),
+            password: common::ADMIN_PASSWORD.into(),
+            role: reel_auth::Role::User,
+            limits: Default::default(),
+            library_ids: vec![],
+        })
+        .await
+        .unwrap();
+    let token = e
+        .state
+        .auth
+        .login("bob", common::ADMIN_PASSWORD, reel_auth::Device::default())
+        .await
+        .unwrap()
+        .token;
+    let bob = common::with_token(app(e.state.clone()), &token);
+    let card = |a: &Router| {
+        let a = a.clone();
+        async move { get(&a, "/api/v1/discover/movie/603").await.1["card"].clone() }
+    };
+    let end = tokio::time::Instant::now() + Duration::from_secs(5);
+    while card(&e.app).await["progress"].is_null() {
+        assert!(tokio::time::Instant::now() < end, "no progress published");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let theirs = card(&bob).await;
+    assert_eq!(theirs["status"], "requested", "{theirs}");
+    assert!(theirs["progress"].is_null(), "{theirs}");
+}
+
+#[tokio::test]
 async fn discover_without_tmdb_is_424() {
     let dir = tempfile::tempdir().unwrap();
     let db = reel_core::db::connect_url("sqlite::memory:").await.unwrap();

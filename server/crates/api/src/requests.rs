@@ -195,32 +195,69 @@ pub(crate) async fn visible_library_items(
     Ok(Some(rows.into_iter().collect()))
 }
 
-/// Re-point each card's `library_item_id` at a copy of the title `user` may open, or drop it. The
-/// discovery service links the first copy server-wide, which can sit in a library the user has no
-/// access to; the id alone would reveal that the title is there (and its item id).
+/// Scope discovery cards to what `user` may see (#15, #128):
+/// - `library_item_id` points at a copy of the title in a library the user can open, or is dropped.
+///   The discovery service links the first copy server-wide, which can sit in a library the user
+///   has no access to; the id alone would reveal that the title is there (and its item id).
+/// - The `available` / `partially` badge follows the same rule: a title only in someone else's
+///   library is `requested` (when a request is in flight) or `none` for this user.
+/// - Live download `progress` is shown on titles the user requested themselves (admins see all).
 pub(crate) async fn scope_cards<'a>(
     st: &AppState,
     user: &reel_auth::User,
     cards: impl IntoIterator<Item = &'a mut DiscoverCardDto>,
 ) -> ApiResult<()> {
-    let mut cards: Vec<&mut DiscoverCardDto> = cards
-        .into_iter()
-        .filter(|c| c.library_item_id.is_some())
-        .collect();
+    let mut cards: Vec<&mut DiscoverCardDto> = cards.into_iter().collect();
+    let in_library = |a: Availability| matches!(a, Availability::Available | Availability::Partially);
     for media in [MediaTypeDto::Movie, MediaTypeDto::Tv] {
+        if !user.is_admin() {
+            let ids: Vec<i64> = cards
+                .iter()
+                .filter(|c| c.media_type == media && c.progress.is_some())
+                .map(|c| c.tmdb_id)
+                .collect();
+            if !ids.is_empty() {
+                let mine: std::collections::HashSet<i64> = sqlx::query_scalar(
+                    "SELECT tmdb_id FROM requests WHERE user_id = ? AND media_type = ? \
+                     AND tmdb_id IN (SELECT value FROM json_each(?))",
+                )
+                .bind(user.id)
+                .bind(MediaType::from(media).as_str())
+                .bind(serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into()))
+                .fetch_all(&st.db)
+                .await?
+                .into_iter()
+                .collect();
+                for c in cards.iter_mut().filter(|c| c.media_type == media) {
+                    if !mine.contains(&c.tmdb_id) {
+                        c.progress = None;
+                    }
+                }
+            }
+        }
         let ids: Vec<i64> = cards
             .iter()
-            .filter(|c| c.media_type == media)
+            .filter(|c| {
+                c.media_type == media && (c.library_item_id.is_some() || in_library(c.status))
+            })
             .map(|c| c.tmdb_id)
             .collect();
         if ids.is_empty() {
             continue;
         }
+        // `None`: the user sees every library
         let Some(map) = visible_library_items(st, user, media.into(), &ids).await? else {
-            return Ok(());
+            continue;
         };
         for c in cards.iter_mut().filter(|c| c.media_type == media) {
             c.library_item_id = map.get(&c.tmdb_id).copied();
+            if c.library_item_id.is_none() && in_library(c.status) {
+                c.status = if c.status == Availability::Partially {
+                    Availability::Requested
+                } else {
+                    Availability::None
+                };
+            }
         }
     }
     Ok(())
