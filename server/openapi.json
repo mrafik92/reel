@@ -385,6 +385,68 @@
         }
       }
     },
+    "/api/v1/admin/files/{file_id}/episode-starts": {
+      "put": {
+        "summary": "Set where each episode of a multi-episode file starts (seconds of the file), or go back to\nautomatic offsets with `{\"starts\": null}`. Every episode of the file must be listed once.",
+        "operationId": "put_episode_starts",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EpisodeStarts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EpisodeSegment"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/hwaccel": {
       "get": {
         "summary": "Hardware acceleration detected at startup.",
@@ -1060,6 +1122,59 @@
         }
       }
     },
+    "/api/v1/admin/items/{id}/match": {
+      "post": {
+        "summary": "Fix match: point a movie (or an episode's show) at the right TMDB entry and refresh its\nmetadata. No file is touched. Open \"wrong title or details\" reports on it are resolved.",
+        "operationId": "fix_match",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie, show or episode id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FixMatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Matched"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/notifications": {
       "get": {
         "summary": "List notification targets (secrets masked).",
@@ -1341,6 +1456,171 @@
         }
       }
     },
+    "/api/v1/admin/reports": {
+      "get": {
+        "summary": "All reports, newest first (admin).",
+        "operationId": "list_reports",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`open` | `replacing` | `resolved` | `dismissed` | `failed`; omitted = all.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reports/{id}/close": {
+      "post": {
+        "summary": "Close a report as resolved (fixed by hand) or dismissed (nothing to do).",
+        "operationId": "close_report",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Report id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reports/{id}/replace": {
+      "post": {
+        "summary": "Approve a wrong-file or broken report: blocklist the release, delete the file, search again.",
+        "operationId": "replace_report",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Report id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not open, the item is gone, or it has no TMDB match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Radarr/Sonarr failed (recorded on the report)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/sessions": {
       "get": {
         "summary": "Live playback sessions.",
@@ -1387,6 +1667,158 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/skip-detection": {
+      "get": {
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectionSettings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetectionSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectionSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/skip-markers/{file_id}/{item_id}/{kind}": {
+      "put": {
+        "operationId": "put_marker",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Kind"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Override"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/trickplay": {
+      "get": {
+        "operationId": "settings",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrickplaySettings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "update_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrickplaySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrickplaySettings"
                 }
               }
             }
@@ -2348,6 +2780,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -2729,6 +3171,19 @@
             "name": "u",
             "in": "path",
             "description": "User the URL was signed for.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": true,
             "schema": {
               "type": [
@@ -3193,6 +3648,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "query",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -3293,6 +3761,19 @@
             "name": "u",
             "in": "query",
             "description": "User the URL was signed for.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": false,
             "schema": {
               "type": [
@@ -3498,6 +3979,16 @@
               }
             }
           },
+          "403": {
+            "description": "Direct playback is unavailable for this client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "",
             "content": {
@@ -3682,6 +4173,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "query",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -3763,6 +4267,19 @@
             "name": "u",
             "in": "query",
             "description": "User the URL was signed for.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": false,
             "schema": {
               "type": [
@@ -4051,6 +4568,128 @@
         }
       }
     },
+    "/api/v1/items/{id}/reports": {
+      "get": {
+        "summary": "Open and in-progress reports on one title (for its page).",
+        "operationId": "item_reports",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie or episode id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReportDto"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Report a problem with a movie or episode.",
+        "description": "Admin reports of a wrong or broken file replace it at once (blocklist the release in\nRadarr/Sonarr, delete the file, search again); other users' reports wait for an admin.\nA second report for the same title and reason while one is open returns the open one.",
+        "operationId": "create_report",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Movie or episode id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Already reported",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCreated"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Filed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many reports today",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/libraries": {
       "get": {
         "summary": "List libraries.",
@@ -4096,6 +4735,49 @@
             }
           },
           "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/libraries/{id}/continue-watching": {
+      "get": {
+        "summary": "Continue watching and next episodes for a single visible library.",
+        "operationId": "library_continue_watching",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Library id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemSummary"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
             "description": "",
             "content": {
               "application/json": {
@@ -5153,6 +5835,274 @@
         }
       }
     },
+    "/api/v1/my-list": {
+      "get": {
+        "summary": "Your list: library, IPTV and requestable titles, newest first.",
+        "operationId": "my_list",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`movie` | `series`; omit for both.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyListEntry"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a title to your list (no-op when it is already there). Returns the entry.",
+        "operationId": "add_to_my_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MyListRef"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyListEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a title from your list, wherever it was added from.",
+        "operationId": "remove_from_my_list",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`movie` | `series`. Required with `vod_id` or `tmdb_id`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "vod_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tmdb_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed (or wasn't listed)"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/my-list/status": {
+      "get": {
+        "summary": "Whether a title is on your list.",
+        "operationId": "my_list_status",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`movie` | `series`. Required with `vod_id` or `tmdb_id`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "vod_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "tmdb_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "title",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyListStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/people/{tmdb_id}": {
       "get": {
         "summary": "A person from TMDB with their filmography as discovery cards.",
@@ -5328,6 +6278,16 @@
               }
             }
           },
+          "403": {
+            "description": "`for_cast` without the casting permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "",
             "content": {
@@ -5347,6 +6307,179 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/playback/{file_id}/trickplay": {
+      "get": {
+        "operationId": "index",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "Media file id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "exp",
+            "in": "query",
+            "description": "Expiry (unix seconds).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "u",
+            "in": "query",
+            "description": "User the URL was signed for.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sig",
+            "in": "query",
+            "description": "HMAC-SHA256 signature (base64url).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrickplayIndex"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Preview unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/playback/{file_id}/trickplay/{sheet}": {
+      "get": {
+        "operationId": "sprite",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "Media file id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sheet",
+            "in": "path",
+            "description": "One-based sheet number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "exp",
+            "in": "path",
+            "description": "Expiry (unix seconds).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "u",
+            "in": "path",
+            "description": "User the URL was signed for.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sig",
+            "in": "path",
+            "description": "HMAC-SHA256 signature (base64url).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "404": {
+            "description": "Sheet unavailable"
           }
         }
       }
@@ -5411,6 +6544,16 @@
           },
           "400": {
             "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Casting isn't enabled for this account",
             "content": {
               "application/json": {
                 "schema": {
@@ -6041,6 +7184,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "path",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -6128,6 +7284,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "path",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -6184,6 +7353,19 @@
             "name": "u",
             "in": "query",
             "description": "User the URL was signed for.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": false,
             "schema": {
               "type": [
@@ -6281,6 +7463,48 @@
         }
       }
     },
+    "/api/v1/vod/continue-watching": {
+      "get": {
+        "summary": "Resume points, next episodes and completed items from the imported IPTV catalog.",
+        "operationId": "vod_continuation",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "Omit for both movies and series.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VodContinuation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vod/direct/{session_id}": {
       "get": {
         "summary": "Direct play of a VOD stream: proxied through Reel with `Range` forwarded; the provider URL\nand credentials stay on the server. Signed URL (scope `vod:{session}`) or bearer token.",
@@ -6312,6 +7536,19 @@
             "name": "u",
             "in": "path",
             "description": "User the URL was signed for.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": true,
             "schema": {
               "type": [
@@ -6449,6 +7686,19 @@
             "name": "u",
             "in": "query",
             "description": "User the URL was signed for.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": false,
             "schema": {
               "type": [
@@ -6947,6 +8197,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "query",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -7110,6 +8373,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "path",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -7187,6 +8463,19 @@
             "name": "u",
             "in": "path",
             "description": "User the URL was signed for.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": true,
             "schema": {
               "type": [
@@ -8245,6 +9534,24 @@
           }
         }
       },
+      "CloseReport": {
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReportStatus",
+            "description": "`resolved` or `dismissed`."
+          }
+        }
+      },
       "ControlBody": {
         "type": "object",
         "properties": {
@@ -8449,6 +9756,31 @@
           }
         }
       },
+      "CreateReport": {
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Subtitle language the report is about (`subtitles`), e.g. `en` or `English`."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What's wrong, in the reporter's words (required for `other`)."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          }
+        }
+      },
       "CreateRequestBody": {
         "type": "object",
         "required": [
@@ -8516,7 +9848,8 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/LimitsDto"
+                "$ref": "#/components/schemas/LimitsDto",
+                "description": "Omitted: the same conservative preset as an invite (2 streams, 1 transcode, 8 Mbps,\n3 + 3 requests a week); admins get no limits."
               }
             ]
           },
@@ -8705,6 +10038,13 @@
           "session_id": {
             "type": "string"
           },
+          "skip_markers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Marker"
+            },
+            "description": "Effective intro and credits ranges in source-file seconds."
+          },
           "start_variant": {
             "oneOf": [
               {
@@ -8743,6 +10083,17 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "DetectionSettings": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
           }
         }
       },
@@ -9182,6 +10533,13 @@
             ],
             "description": "Raw torrent-client state (`metaDL`, `stalledDL`, …); needs a download client configured."
           },
+          "download_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Arr download identifier, shared by episode records for a season pack."
+          },
           "episode": {
             "type": [
               "integer",
@@ -9283,7 +10641,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/RequestState",
-            "description": "queued | downloading | stalled | importing | failed"
+            "description": "queued | downloading | stalled | importing | import_blocked | failed"
           },
           "status_text": {
             "type": [
@@ -9408,6 +10766,65 @@
           }
         }
       },
+      "EpisodeSegment": {
+        "type": "object",
+        "description": "Where one episode of a multi-episode file starts and ends, in seconds of the file.",
+        "required": [
+          "item_id",
+          "start_s",
+          "end_s",
+          "source"
+        ],
+        "properties": {
+          "end_s": {
+            "type": "number",
+            "format": "double"
+          },
+          "item_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SegmentSource"
+          },
+          "start_s": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "EpisodeStart": {
+        "type": "object",
+        "required": [
+          "item_id",
+          "start_s"
+        ],
+        "properties": {
+          "item_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "start_s": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "EpisodeStarts": {
+        "type": "object",
+        "description": "Where each episode starts; `null` goes back to automatic detection.",
+        "properties": {
+          "starts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EpisodeStart"
+            }
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -9416,6 +10833,19 @@
         "properties": {
           "error": {
             "type": "string"
+          }
+        }
+      },
+      "FixMatch": {
+        "type": "object",
+        "required": [
+          "tmdb_id"
+        ],
+        "properties": {
+          "tmdb_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The right TMDB id for the movie, or for the show an episode belongs to."
           }
         }
       },
@@ -10140,6 +11570,14 @@
             "format": "double",
             "description": "Community rating 0–10 (list endpoints only; see `ItemDetail.rating` for the detail view)."
           },
+          "resume_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Absolute resume position, supplied in Continue watching."
+          },
           "runtime_s": {
             "type": [
               "integer",
@@ -10162,7 +11600,7 @@
               },
               {
                 "$ref": "#/components/schemas/SeriesRef",
-                "description": "The series an episode belongs to (only on Home's `continue_watching`)."
+                "description": "The series an episode belongs to (in Continue watching)."
               }
             ]
           },
@@ -10177,6 +11615,13 @@
             "format": "int64"
           }
         }
+      },
+      "Kind": {
+        "type": "string",
+        "enum": [
+          "intro",
+          "credits"
+        ]
       },
       "Lane": {
         "type": "object",
@@ -10261,7 +11706,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Folders on the server. Admins only: empty for everyone else (#128)."
           }
         }
       },
@@ -10496,7 +11942,7 @@
           },
           "token": {
             "type": "string",
-            "description": "Opaque bearer token: send as `Authorization: Bearer <token>`\n(or `?token=` on the `/events` WebSocket)."
+            "description": "Opaque bearer token: send as `Authorization: Bearer <token>`. The `/events` WebSocket\ntakes a one-time ticket from `POST /auth/ws-ticket` instead."
           },
           "user": {
             "$ref": "#/components/schemas/Me"
@@ -10516,6 +11962,36 @@
           },
           "hevc": {
             "type": "boolean"
+          }
+        }
+      },
+      "Marker": {
+        "type": "object",
+        "required": [
+          "kind",
+          "start_s",
+          "end_s",
+          "source",
+          "confidence"
+        ],
+        "properties": {
+          "confidence": {
+            "type": "number",
+            "format": "double"
+          },
+          "end_s": {
+            "type": "number",
+            "format": "double"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "start_s": {
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -10541,7 +12017,7 @@
           },
           "direct_live": {
             "type": "boolean",
-            "description": "The server lets this user play Live TV directly from the provider\n(`REEL_ALLOW_DIRECT_LIVE` and IPTV access)."
+            "description": "The server lets this user play Live TV directly from the provider\n(enabled by the server, with IPTV access, from the LAN or Tailscale)."
           },
           "has_password": {
             "type": "boolean",
@@ -10621,6 +12097,13 @@
               "format": "int64"
             },
             "description": "Multi-episode files (`S01E02E03`): ids of every episode item stored in this file, in\nepisode order. Absent for ordinary files. Pass the episode being watched as `item_id` to\n`/playback/{file}/decide` so progress is credited to it."
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EpisodeSegment"
+            },
+            "description": "Multi-episode files (#25): where each episode starts and ends, in seconds of the file.\nStart an episode at its `start_s`; positions sent to `/playback/{session}/progress` stay on\nthe file's clock and are credited to the episode playing at that point."
           },
           "size": {
             "type": "integer",
@@ -10722,6 +12205,138 @@
         "properties": {
           "mfa_token": {
             "type": "string"
+          }
+        }
+      },
+      "MyListEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "added_at",
+          "new_episodes"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "library": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ItemSummary",
+                "description": "The title in a library you can see."
+              }
+            ]
+          },
+          "new_episodes": {
+            "type": "boolean",
+            "description": "IPTV series: the provider lists episodes you haven't seen on its page yet."
+          },
+          "poster_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "TMDB poster, for an entry with no library or IPTV source."
+          },
+          "title": {
+            "type": "string"
+          },
+          "tmdb_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "type": {
+            "type": "string",
+            "description": "`movie` | `series`"
+          },
+          "vod": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VodCard",
+                "description": "The title in the current IPTV catalog."
+              }
+            ]
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "MyListRef": {
+        "type": "object",
+        "description": "A title to add, remove or look up: a library movie/show (`item_id`), an IPTV movie/series\n(`type` + `vod_id`), or a TMDB title (`type` + `tmdb_id`, with `title`/`year` when known).",
+        "properties": {
+          "item_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tmdb_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`movie` | `series`. Required with `vod_id` or `tmdb_id`."
+          },
+          "vod_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "MyListStatus": {
+        "type": "object",
+        "required": [
+          "in_list"
+        ],
+        "properties": {
+          "in_list": {
+            "type": "boolean"
           }
         }
       },
@@ -10910,6 +12525,62 @@
             "description": "Send the browser here."
           }
         }
+      },
+      "Override": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "start_s",
+              "end_s",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "set"
+                ]
+              },
+              "end_s": {
+                "type": "number",
+                "format": "double"
+              },
+              "start_s": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "clear"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "automatic"
+                ]
+              }
+            }
+          }
+        ]
       },
       "PasskeyDto": {
         "type": "object",
@@ -11715,6 +13386,134 @@
           }
         }
       },
+      "ReportCreated": {
+        "type": "object",
+        "required": [
+          "report",
+          "duplicate"
+        ],
+        "properties": {
+          "duplicate": {
+            "type": "boolean",
+            "description": "The title already had an open report for this reason; nothing new was filed."
+          },
+          "report": {
+            "$ref": "#/components/schemas/ReportDto"
+          }
+        }
+      },
+      "ReportDto": {
+        "type": "object",
+        "description": "A problem report.",
+        "required": [
+          "id",
+          "item_title",
+          "item_kind",
+          "reason",
+          "status",
+          "user_id",
+          "mine",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "item_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`None` once the library item is gone."
+          },
+          "item_kind": {
+            "type": "string",
+            "description": "`movie` | `episode`"
+          },
+          "item_title": {
+            "type": "string"
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "Filed by the caller."
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What Reel did, or why it couldn't."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ReportReason"
+          },
+          "request_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The replacement download (a request, shown in Requests and Downloads)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReportStatus"
+          },
+          "updated_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ReportReason": {
+        "type": "string",
+        "enum": [
+          "wrong_file",
+          "wrong_match",
+          "broken",
+          "subtitles",
+          "other"
+        ]
+      },
+      "ReportStatus": {
+        "type": "string",
+        "description": "`open` waits for an admin; `replacing` has a new download under way; `failed` means the Arr\nsteps or the new search failed (the outcome says which).",
+        "enum": [
+          "open",
+          "replacing",
+          "resolved",
+          "dismissed",
+          "failed"
+        ]
+      },
       "RequestDto": {
         "type": "object",
         "required": [
@@ -11830,6 +13629,7 @@
           "downloading",
           "stalled",
           "importing",
+          "import_blocked",
           "available",
           "failed",
           "declined"
@@ -12052,6 +13852,14 @@
             "description": "Query string for `GET /libraries/{library_id}/items`."
           }
         }
+      },
+      "SegmentSource": {
+        "type": "string",
+        "enum": [
+          "chapter",
+          "split",
+          "manual"
+        ]
       },
       "Selected": {
         "type": "object",
@@ -12302,6 +14110,14 @@
             "description": "True until the first admin account has been created."
           }
         }
+      },
+      "Source": {
+        "type": "string",
+        "enum": [
+          "chapter",
+          "audio",
+          "manual"
+        ]
       },
       "SourceBody": {
         "type": "object",
@@ -12910,6 +14726,56 @@
           }
         }
       },
+      "TrickplayIndex": {
+        "type": "object",
+        "required": [
+          "interval_s",
+          "frame_count",
+          "columns",
+          "rows",
+          "sheets"
+        ],
+        "properties": {
+          "columns": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "frame_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "interval_s": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "sheets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Signed JPEG sprite URLs, in chronological order. Each sheet is row-major."
+          }
+        }
+      },
+      "TrickplaySettings": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
       "TuneBody": {
         "type": "object",
         "properties": {
@@ -13414,7 +15280,7 @@
               "null"
             ],
             "format": "double",
-            "description": "0–10"
+            "description": "The provider's own score, 0–10."
           },
           "title": {
             "type": "string"
@@ -13425,6 +15291,14 @@
               "null"
             ],
             "format": "int64"
+          },
+          "tmdb_rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "TMDB user score, 0–10, from Reel's cache (absent until the background lookup ran, or\nwhen the title has no TMDB match or too few votes)."
           },
           "year": {
             "type": [
@@ -13453,6 +15327,72 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "VodContinuation": {
+        "type": "object",
+        "required": [
+          "continue_watching",
+          "recently_watched",
+          "unavailable"
+        ],
+        "properties": {
+          "continue_watching": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VodContinueEntry"
+            }
+          },
+          "recently_watched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VodContinueEntry"
+            }
+          },
+          "unavailable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VodUnavailableEntry"
+            },
+            "description": "Newest first, one per title."
+          }
+        }
+      },
+      "VodContinueEntry": {
+        "type": "object",
+        "required": [
+          "card",
+          "play_id",
+          "position_s"
+        ],
+        "properties": {
+          "card": {
+            "$ref": "#/components/schemas/VodCard"
+          },
+          "episode_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "play_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Movie or episode to open in the player."
+          },
+          "position_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Absolute position in seconds (zero for a completed item or a new episode)."
+          },
+          "season_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -13600,6 +15540,14 @@
                   "null"
                 ]
               },
+              "preferred_version_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The version this user last played, when it's one of `versions`."
+              },
               "runtime_s": {
                 "type": [
                   "integer",
@@ -13612,6 +15560,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "versions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/VodVersion"
+                },
+                "description": "Every version of this title, best first; empty when there's only this one (#137)."
               }
             }
           }
@@ -13810,15 +15765,154 @@
                   "null"
                 ]
               },
+              "preferred_version_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The version this user last played an episode of, when it's one of `versions`."
+              },
               "seasons": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/VodSeason"
                 }
+              },
+              "versions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/VodVersion"
+                },
+                "description": "Every version of this show, best first; empty when there's only this one (#137)."
               }
             }
           }
         ]
+      },
+      "VodUnavailableEntry": {
+        "type": "object",
+        "description": "History whose title no enabled source has now (provider replaced or title removed, #140).\nIt re-attaches by itself when a source lists the title again.",
+        "required": [
+          "kind",
+          "title",
+          "played"
+        ],
+        "properties": {
+          "episode_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movie` | `series`"
+          },
+          "last_played_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "played": {
+            "type": "boolean"
+          },
+          "season_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The episode last watched (series)."
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "VodVersion": {
+        "type": "object",
+        "description": "One catalog entry of a title the provider lists several times (#137). The tags come from the\nprovider's name.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider category it's listed in."
+          },
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HEVC` | `H.264` | `AV1`"
+          },
+          "container": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cut": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "e.g. `Director’s cut`, `Extended cut`, `IMAX`"
+          },
+          "hdr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HDR` | `Dolby Vision`"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Movie or series id of this entry."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "e.g. `English`, `Multi-audio`"
+          },
+          "name": {
+            "type": "string",
+            "description": "The provider's name, as listed."
+          },
+          "quality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`4K` | `1080p` | `HD` | `720p` | `SD`"
+          },
+          "runtime_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "VolumeBody": {
         "type": "object",

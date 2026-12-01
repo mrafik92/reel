@@ -2,6 +2,8 @@ import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js
 import { formatBytes, formatEta, formatSpeed, Icon, Img, ProgressRing, RING_LABEL } from "@reel/ui";
 import type { DownloadItem } from "../api";
 import { aggregate, downloadQueue, refreshQueue } from "../lib/downloads";
+import { groupDownloads, manualImportInfo, type DownloadGroup } from "../lib/downloadGroups";
+import { isAdmin } from "../lib/auth";
 import { usePageFocus } from "../lib/focus";
 import { href } from "../lib/mode";
 import { EmptyState } from "../components/States";
@@ -14,8 +16,8 @@ interface SeriesGroup {
   items: DownloadItem[];
 }
 
-const ORDER: Partial<Record<DownloadItem["state"], number>> = { downloading: 0, importing: 1, queued: 2, stalled: 3, failed: 4 };
-const ord = (s: DownloadItem["state"]) => ORDER[s] ?? 5;
+const ORDER: Partial<Record<DownloadItem["state"], number>> = { downloading: 0, importing: 1, queued: 2, stalled: 4, failed: 5, import_blocked: 3 };
+const ord = (s: DownloadItem["state"]) => ORDER[s] ?? 6;
 const byState = (a: DownloadItem, b: DownloadItem) =>
   ord(a.state) - ord(b.state) || (a.season ?? 0) - (b.season ?? 0) || (a.episode ?? 0) - (b.episode ?? 0);
 
@@ -31,7 +33,7 @@ export default function Downloads(): JSX.Element {
   onMount(() => void refreshQueue().then(() => setLoaded(true)));
   usePageFocus(loaded);
 
-  const movies = createMemo(() => downloadQueue().filter((d) => d.media_type === "movie").sort(byState));
+  const movies = createMemo(() => groupDownloads(downloadQueue().filter((d) => d.media_type === "movie").sort(byState)));
   const series = createMemo<SeriesGroup[]>(() => {
     const m = new Map<string, SeriesGroup>();
     for (const d of downloadQueue()) {
@@ -46,13 +48,14 @@ export default function Downloads(): JSX.Element {
     return out.sort((a, b) => ord(a.items[0]!.state) - ord(b.items[0]!.state));
   });
   const summary = () => {
-    const q = downloadQueue();
+    const q = groupDownloads(downloadQueue()).map((g) => g.item);
     const n = (s: DownloadItem["state"]) => q.filter((d) => d.state === s).length;
     const speed = q.reduce((t, d) => t + (d.speed_bps ?? 0), 0);
     return [
       n("downloading") ? `${n("downloading")} downloading` : "",
       n("queued") ? `${n("queued")} queued` : "",
       n("importing") ? `${n("importing")} importing` : "",
+      n("import_blocked") ? `${n("import_blocked")} need manual import` : "",
       n("stalled") ? `${n("stalled")} stalled` : "",
       n("failed") ? `${n("failed")} failed` : "",
       speed ? formatSpeed(speed) + " total" : "",
@@ -80,7 +83,7 @@ export default function Downloads(): JSX.Element {
           <section class="dl-section" data-nav-anchor>
             <h2 class="section-title">Films <span class="section-title__aside">{movies().length}</span></h2>
             <ul class="dl-list">
-              <For each={movies()}>{(d) => <DownloadRow d={d} withPoster />}</For>
+              <For each={movies()}>{(d) => <DownloadRow group={d} withPoster />}</For>
             </ul>
           </section>
         </Show>
@@ -97,14 +100,14 @@ export default function Downloads(): JSX.Element {
                       <div class="dl-group__title">
                         <strong>{g.title}</strong>
                         <span>
-                          {g.items.length} {g.items.length === 1 ? "episode" : "episodes"} · {Math.floor(agg().progress * 100)}% overall
+                          {g.items.length} {g.items.length === 1 ? "episode" : "episodes"}{agg().state === "import_blocked" ? " · Needs manual import" : ` · ${Math.floor(agg().progress * 100)}% overall`}
                           {agg().speed_bps ? ` · ${formatSpeed(agg().speed_bps!)}` : ""}
                         </span>
                       </div>
                       <ProgressRing state={agg().state} progress={agg().progress} size="3.2rem" />
                     </div>
                     <ul class="dl-list dl-list--nested">
-                      <For each={g.items}>{(d) => <DownloadRow d={d} />}</For>
+                      <For each={groupDownloads(g.items)}>{(d) => <DownloadRow group={d} />}</For>
                     </ul>
                   </div>
                 );
@@ -118,8 +121,11 @@ export default function Downloads(): JSX.Element {
   );
 }
 
-function DownloadRow(props: { d: DownloadItem; withPoster?: boolean }): JSX.Element {
-  const d = () => props.d;
+function DownloadRow(props: { group: DownloadGroup; withPoster?: boolean }): JSX.Element {
+  const d = () => props.group.item;
+  const episodes = () => [...new Set(props.group.records.map((r) => [epCode(r), r.episode_title].filter(Boolean).join(" · ")).filter(Boolean))].join(" / ");
+  const blocked = () => d().state === "import_blocked";
+  const info = () => isAdmin() && blocked() ? manualImportInfo(props.group.records) : undefined;
   const done = () => (d().size_bytes ? d().size_bytes! - (d().sizeleft_bytes ?? d().size_bytes! * (1 - d().progress)) : 0);
   const stats = () =>
     [
@@ -135,12 +141,18 @@ function DownloadRow(props: { d: DownloadItem; withPoster?: boolean }): JSX.Elem
       </Show>
       <div class="dl-row__main">
         <strong class="dl-row__title">
-          {d().media_type === "tv" ? [epCode(d()), d().episode_title].filter(Boolean).join(" · ") || d().title : d().title}
+          {d().media_type === "tv" ? episodes() || d().title : d().title}
         </strong>
         <Show when={d().release_title}><span class="dl-row__release">{d().release_title}</span></Show>
-        <div class="dl-bar" aria-hidden="true"><i style={{ width: `${Math.round(d().progress * 1000) / 10}%` }} /></div>
-        <span class="dl-row__stats">{stats()}{stats() ? " · " : ""}{d().arr_name}</span>
-        <Show when={d().error}><span class="dl-row__error"><Icon name="alert" /> {d().error}</span></Show>
+        <Show when={!blocked()}>
+          <div class="dl-bar" aria-hidden="true"><i style={{ width: `${Math.round(d().progress * 1000) / 10}%` }} /></div>
+          <span class="dl-row__stats">{stats()}{stats() ? " · " : ""}{d().arr_name}</span>
+          <Show when={d().error}><span class="dl-row__error"><Icon name="alert" /> {d().error}</span></Show>
+        </Show>
+        <Show when={info()}>{(detail) => <>
+          <Show when={detail().reason}><span class="dl-row__error">{detail().reason}</span></Show>
+          <span class="dl-row__stats">{detail().hint}</span>
+        </>}</Show>
       </div>
       <div class={`dl-row__state dl-row__state--${d().state}`}>
         <ProgressRing state={d().state} progress={d().progress} size="2.8rem" />
@@ -148,7 +160,7 @@ function DownloadRow(props: { d: DownloadItem; withPoster?: boolean }): JSX.Elem
       </div>
     </>
   );
-  const label = () => `${d().title} ${epCode(d())}: ${RING_LABEL[d().state]} ${Math.floor(d().progress * 100)}%`;
+  const label = () => `${[d().title, episodes()].filter(Boolean).join(" · ")}: ${RING_LABEL[d().state]}${blocked() ? "" : ` ${Math.floor(d().progress * 100)}%`}`;
   return (
     <li class={`dl-row dl-row--${d().state}`}>
       <Show

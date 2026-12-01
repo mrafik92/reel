@@ -723,7 +723,7 @@ pub async fn play_on_device(
     Json(req): Json<CastPlayRequest>,
 ) -> ApiResult<Json<CastPlayResponse>> {
     let dev = st.cast.device(&dev_id).ok_or(ApiError::NotFound)?;
-    crate::prefs::cast_ctx(&st, true, crate::prefs::CastFrom::Lan)?;
+    crate::prefs::cast_ctx(&st, &u.user, true, crate::prefs::CastFrom::Lan)?;
     let uid = u.id();
     // one cast per TV: the previous one makes room
     let old: Vec<String> = st
@@ -914,6 +914,8 @@ async fn resolve_request(st: &AppState, u: AuthUser, req: &CastPlayRequest) -> A
             let t = crate::iptv::tune(
                 State(st.clone()),
                 u,
+                crate::auth::Peer(None),
+                axum::http::HeaderMap::new(),
                 // DLNA TVs are on the server's LAN, wherever the sender is.
                 crate::prefs::CastSender(crate::prefs::CastFrom::Lan),
                 Path(id),

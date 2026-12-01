@@ -1,0 +1,24 @@
+{
+  "id": 101,
+  "title": "Common Side Effects S01 1080p YELLO",
+  "status": "completed",
+  "trackedDownloadState": "importBlocked",
+  "trackedDownloadStatus": "warning",
+  "downloadId": "season-pack",
+  "size": 5000000000,
+  "sizeleft": 0,
+  "statusMessages": [
+    {
+      "title": "One or more episodes expected in this release were not imported or missing from the release",
+      "messages": []
+    },
+    {
+      "title": "Common Side Effects S01 1080p 02.mkv",
+      "messages": ["Episode has already been imported"]
+    },
+    {
+      "title": "Common Side Effects S01 1080p.mkv",
+      "messages": ["Single episode file contains all episodes in seasons. Review file name or manually import"]
+    }
+  ]
+}

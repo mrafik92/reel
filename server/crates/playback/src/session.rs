@@ -581,6 +581,12 @@ impl SessionManager {
         (mine, map.values().map(|s| transcode_weight(s)).sum())
     }
 
+    /// True while playback or live TV holds a transcode slot: VOD sessions and the Live TV
+    /// packagers sharing this manager's limits.
+    pub fn has_transcodes(&self) -> bool {
+        self.transcode_counts(0).1 > 0 || self.external_counts(0).1 > 0
+    }
+
     /// Transcode slots still free for `user_id` (the smaller of the global and the per-user
     /// room, live TV included); `usize::MAX` when neither is capped. Decide uses it to choose
     /// how many rungs to list (#111).

@@ -1,4 +1,9 @@
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::RngCore;
@@ -68,6 +73,12 @@ pub struct LoginOutcome {
     pub password_weak: bool,
 }
 
+#[derive(Default)]
+struct LoginAudit {
+    seen: HashMap<String, Instant>,
+    last_sweep: Option<Instant>,
+}
+
 #[derive(Clone)]
 pub struct AuthService {
     pool: SqlitePool,
@@ -80,7 +91,7 @@ pub struct AuthService {
     epochs: Arc<std::sync::RwLock<std::collections::HashMap<i64, i64>>>,
     /// One-time token printed at first boot: required for `/setup` from non-LAN clients.
     setup_token: Arc<std::sync::Mutex<Option<String>>>,
-    audit_seen: Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    login_audit: Arc<Mutex<LoginAudit>>,
     mfa: Arc<mfa::MfaState>,
     devices: Arc<device::DeviceState>,
 }
@@ -157,7 +168,7 @@ fn validate_username(u: &str) -> AuthResult<String> {
     }
 }
 
-const USER_SELECT: &str = "SELECT u.id, u.username, u.role, u.disabled, u.created_at, \
+const USER_SELECT: &str = "SELECT u.sign_epoch, u.id, u.username, u.role, u.disabled, u.created_at, \
     l.max_streams, l.max_transcodes, l.max_bitrate_kbps, l.request_quota_movies, \
     l.request_quota_tv, l.quota_window_days, l.auto_approve, \
     u.iptv_access, u.vod_access, u.can_request, u.can_cast \
@@ -221,7 +232,7 @@ impl AuthService {
             dummy: Arc::default(),
             epochs: Arc::default(),
             setup_token: Arc::default(),
-            audit_seen: Arc::default(),
+            login_audit: Arc::default(),
         }
     }
 
@@ -255,32 +266,71 @@ impl AuthService {
 
     /// Invalidate every signed URL issued to `user_id` so far.
     pub async fn bump_epoch(&self, user_id: i64) -> AuthResult<()> {
-        sqlx::query("UPDATE users SET sign_epoch = sign_epoch + 1 WHERE id = ?")
-            .bind(user_id)
-            .execute(&self.pool)
-            .await?;
-        *self.epochs.write().unwrap().entry(user_id).or_insert(0) += 1;
+        let epoch: Option<i64> = sqlx::query_scalar(
+            "UPDATE users SET sign_epoch = sign_epoch + 1 WHERE id = ? RETURNING sign_epoch",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        if let Some(epoch) = epoch {
+            self.remember_epoch(user_id, epoch);
+        }
         Ok(())
     }
 
-    pub fn signer(&self, user_id: i64) -> UrlSigner {
-        UrlSigner::new(self.key.clone(), user_id, self.epoch(user_id))
+    fn remember_epoch(&self, user_id: i64, epoch: i64) {
+        let mut epochs = self.epochs.write().unwrap();
+        let current = epochs.entry(user_id).or_insert(0);
+        *current = (*current).max(epoch);
     }
 
-    /// Verify a `(scope, user, exp, sig)` capability and return the (enabled) user it names.
+    /// URL signer for `user_id`. With `session`, the URLs stop working when that session is
+    /// signed out or revoked; without it they last until they expire or the epoch is bumped.
+    pub fn signer(&self, user_id: i64, session: Option<i64>) -> UrlSigner {
+        UrlSigner::new(self.key.clone(), user_id, session, self.epoch(user_id))
+    }
+
+    /// Verify a `(scope, user, session, exp, sig)` capability and return the (enabled) user it
+    /// names. A session-bound URL also needs its session to be signed in still.
     pub async fn verify_signature(
         &self,
         scope: &str,
         user_id: i64,
+        session: Option<i64>,
         exp: i64,
         sig: &str,
     ) -> AuthResult<User> {
         let epoch = self.epoch(user_id);
-        if !crate::signing::verify(&self.key, scope, user_id, epoch, exp, sig, now_unix()) {
+        if !crate::signing::verify(
+            &self.key,
+            scope,
+            user_id,
+            session,
+            epoch,
+            exp,
+            sig,
+            now_unix(),
+        ) {
             return Err(AuthError::Unauthorized);
         }
-        match self.get_user(user_id).await? {
-            Some(u) if !u.disabled => Ok(u),
+        if let Some(sid) = session
+            && !self.session_valid(sid, user_id).await
+        {
+            return Err(AuthError::Unauthorized);
+        }
+        // A revocation transaction can commit just before its task updates the epoch cache.
+        let row = sqlx::query(&format!("{USER_SELECT} WHERE u.id = ?"))
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        match row {
+            Some(row) if row.get::<i64, _>("sign_epoch") == epoch => {
+                let user = user_from_row(&row);
+                if user.disabled {
+                    return Err(AuthError::Unauthorized);
+                }
+                Ok(user)
+            }
             _ => Err(AuthError::Unauthorized),
         }
     }
@@ -433,28 +483,30 @@ impl AuthService {
         Ok((token, expires))
     }
 
-    /// Audit a failed login at most once a minute per (username, ip): a guessing run must not
-    /// flood the audit table.
-    async fn audit_failure(&self, action: &str, name: &str, ip: Option<&str>) {
-        let key = format!("{action}|{name}|{}", ip_bucket(ip));
-        {
-            let mut m = self.audit_seen.lock().unwrap();
-            let now = std::time::Instant::now();
-            if m.len() > 5_000 {
-                m.retain(|_, t| now.duration_since(*t) < Duration::from_secs(60));
-            }
-            if m.len() > 20_000 {
-                m.clear();
-            }
-            if m.get(&key)
-                .is_some_and(|t| now.duration_since(*t) < Duration::from_secs(60))
-            {
-                return;
-            }
-            m.insert(key, now);
+    /// Reserve one audit entry per key per minute. At capacity, drop new entries until
+    /// existing keys expire, so eviction cannot reset an active sampling window.
+    fn should_audit_login(&self, key: String) -> bool {
+        let mut audit = self.login_audit.lock().unwrap();
+        let now = Instant::now();
+        let recent = |at| now.duration_since(at) < Duration::from_secs(60);
+        if audit.last_sweep.is_none_or(|at| !recent(at)) {
+            audit.seen.retain(|_, at| recent(*at));
+            audit.last_sweep = Some(now);
         }
-        self.audit(None, Some(name), action, None, Value::Null, ip)
-            .await;
+        if audit.seen.get(&key).is_some_and(|at| recent(*at)) || audit.seen.len() >= 20_000 {
+            return false;
+        }
+        audit.seen.insert(key, now);
+        true
+    }
+
+    /// Sample failed authentication attempts per action, username and IP bucket.
+    async fn audit_failure(&self, action: &str, name: &str, ip: Option<&str>) {
+        let key = format!("{action}|{}|{}", name.to_lowercase(), ip_bucket(ip));
+        if self.should_audit_login(key) {
+            self.audit(None, Some(name), action, None, Value::Null, ip)
+                .await;
+        }
     }
 
     pub async fn login(
@@ -485,15 +537,17 @@ impl AuthService {
                 if k == &user_key {
                     self.limiter.refund(&ip_key, ip_max);
                 }
-                self.audit(
-                    None,
-                    Some(&name),
-                    "login_locked",
-                    None,
-                    json!({"retry_after_s": wait.as_secs()}),
-                    dev.ip.as_deref(),
-                )
-                .await;
+                if self.should_audit_login(format!("locked|{bucket}")) {
+                    self.audit(
+                        None,
+                        Some(&name),
+                        "login_locked",
+                        None,
+                        json!({"retry_after_s": wait.as_secs()}),
+                        dev.ip.as_deref(),
+                    )
+                    .await;
+                }
                 return Err(AuthError::Locked(wait));
             }
         }
@@ -629,10 +683,7 @@ impl AuthService {
     }
 
     pub async fn logout(&self, session_id: i64) -> AuthResult<()> {
-        sqlx::query("DELETE FROM sessions_auth WHERE id = ?")
-            .bind(session_id)
-            .execute(&self.pool)
-            .await?;
+        self.remove_session(session_id, None).await?;
         Ok(())
     }
 
@@ -649,13 +700,23 @@ impl AuthService {
 
     /// Revoke one of `user_id`'s sessions.
     pub async fn revoke_session(&self, user_id: i64, session_id: i64) -> AuthResult<()> {
-        let n = sqlx::query("DELETE FROM sessions_auth WHERE id = ? AND user_id = ?")
-            .bind(session_id)
-            .bind(user_id)
-            .execute(&self.pool)
+        self.remove_session(session_id, Some(user_id))
             .await?
-            .rows_affected();
-        (n > 0).then_some(()).ok_or(AuthError::NotFound)
+            .then_some(())
+            .ok_or(AuthError::NotFound)
+    }
+
+    /// Delete a session; its session-bound signed URLs stop working with it (#128).
+    async fn remove_session(&self, session_id: i64, owner: Option<i64>) -> AuthResult<bool> {
+        let n =
+            sqlx::query("DELETE FROM sessions_auth WHERE id = ? AND (? IS NULL OR user_id = ?)")
+                .bind(session_id)
+                .bind(owner)
+                .bind(owner)
+                .execute(&self.pool)
+                .await?
+                .rows_affected();
+        Ok(n > 0)
     }
 
     /// Revoke every session of a user; returns how many.
@@ -1229,6 +1290,23 @@ impl AuthService {
         .await;
         if let Err(e) = r {
             tracing::warn!("audit log write failed: {e}");
+        }
+    }
+
+    /// Delete expired audit entries in batches to release SQLite's writer between deletes.
+    pub async fn prune_audit(&self, retention_days: u32) -> AuthResult<()> {
+        let cutoff = now_unix() - i64::from(retention_days.max(1)) * 86_400;
+        loop {
+            let removed = sqlx::query(
+                "DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log WHERE ts < ? LIMIT 1000)",
+            )
+            .bind(cutoff)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+            if removed < 1000 {
+                return Ok(());
+            }
         }
     }
 

@@ -1014,7 +1014,10 @@ async fn discover_cards_link_only_library_items_the_viewer_can_open() {
             card.get("library_item_id").is_none(),
             "{what} leaks the hidden item: {card}"
         );
+        // nor does the badge say it's there (#128)
+        assert_eq!(card["status"], "none", "{what}: {card}");
     }
+    assert_eq!(detail(e.admin.clone()).await["status"], "available");
     // the admin sees every library
     assert_eq!(detail(e.admin.clone()).await["library_item_id"], 5);
     assert_eq!(trending(e.admin.clone()).await["library_item_id"], 5);
@@ -1034,6 +1037,7 @@ async fn discover_cards_link_only_library_items_the_viewer_can_open() {
     .await
     .unwrap();
     assert_eq!(detail(alice.clone()).await["library_item_id"], 7);
+    assert_eq!(detail(alice.clone()).await["status"], "available");
     assert_eq!(trending(alice.clone()).await["library_item_id"], 7);
     assert_eq!(person(alice.clone()).await["library_item_id"], 7);
     assert_eq!(detail(e.admin.clone()).await["library_item_id"], 5);

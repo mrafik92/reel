@@ -2640,6 +2640,10 @@ html.tv .live--rows {
 html.tv .live--rows:not(.is-full) .live__screen {
   width: calc((100vh - 23rem - var(--topbar-h)) * 16 / 9);
 }
+/* Room for the floating colour-key legend (#134) under the guide's last row. */
+html.has-keylegend .guide {
+  padding-bottom: 3.6rem;
+}
 html.tv .live--rows .nowp__desc {
   display: none;
 }

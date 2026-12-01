@@ -5,7 +5,9 @@ pub mod db;
 pub mod error;
 pub mod events;
 pub mod fsperm;
+pub mod identity;
 pub mod text;
+pub mod vod_title;
 
 pub use config::{Config, LibraryConfig};
 pub use error::{Error, Result};

@@ -478,3 +478,85 @@ mod url_tests {
         assert_eq!(reqwest_free_host("https://127.0.0.1/x"), None);
     }
 }
+
+/// Chapters on the same timeline as a media player (relative to the container start).
+#[derive(Debug)]
+pub struct Chapter {
+    pub start_s: f64,
+    pub end_s: f64,
+    pub title: String,
+}
+
+pub async fn chapters(ffprobe: &str, path: &Path) -> Result<Vec<Chapter>, ProbeError> {
+    let timeout = Duration::from_secs(8);
+    let out = tokio::time::timeout(
+        timeout,
+        Command::new(ffprobe)
+            .args([
+                "-v",
+                "error",
+                "-protocol_whitelist",
+                "file",
+                "-of",
+                "json",
+                "-show_chapters",
+                "-show_entries",
+                "format=start_time",
+                "-i",
+            ])
+            .arg(path)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .map_err(|_| ProbeError::Timeout(timeout))??;
+    if !out.status.success() {
+        return Err(ProbeError::Failed {
+            status: out.status.to_string(),
+            stderr: String::new(),
+        });
+    }
+    #[derive(Deserialize)]
+    struct Timings {
+        #[serde(default)]
+        chapters: Vec<RawChapter>,
+        format: Option<Format>,
+    }
+    #[derive(Deserialize)]
+    struct Format {
+        start_time: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct RawChapter {
+        start_time: String,
+        end_time: String,
+        #[serde(default)]
+        tags: std::collections::HashMap<String, String>,
+    }
+    let raw: Timings = serde_json::from_slice(&out.stdout)?;
+    let offset = raw
+        .format
+        .and_then(|f| f.start_time)
+        .and_then(|s| s.parse::<f64>().ok())
+        .unwrap_or_default();
+    Ok(raw
+        .chapters
+        .into_iter()
+        .filter_map(|c| {
+            let start_s = (c.start_time.parse::<f64>().ok()? - offset).max(0.);
+            let end_s = c.end_time.parse::<f64>().ok()? - offset;
+            let title = c
+                .tags
+                .into_iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("title"))
+                .map_or_else(String::new, |(_, title)| title);
+            (start_s.is_finite() && end_s.is_finite() && end_s > start_s).then_some(Chapter {
+                start_s,
+                end_s,
+                title,
+            })
+        })
+        .collect())
+}

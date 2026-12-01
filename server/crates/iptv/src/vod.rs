@@ -271,7 +271,11 @@ impl Ingest {
                 continue;
             };
             let (title, name_year) = clean_title(&name);
-            let year = year_of(it).or(name_year);
+            // Drop version tags ("4K", "[HEVC]", "Director's Cut") from the display title; the
+            // raw name keeps them for the version picker (#137).
+            let parsed = reel_core::vod_title::parse(&title);
+            let year = year_of(it).or(name_year).or(parsed.year);
+            let title = parsed.title.to_string();
             let norm = reel_core::text::fold(&title);
             let cat = it
                 .get("category_id")
@@ -298,9 +302,9 @@ impl Ingest {
                 let container = it.get("container_extension").and_then(flex_str);
                 sqlx::query(sqlx::AssertSqlSafe(format!(
                     "INSERT INTO vod_movies (source_id, stream_id, category_id, title, title_norm, year, \
-                     rating, poster, container, added_at, tmdb_id, genres) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) \
+                     rating, poster, container, added_at, tmdb_id, genres, name_raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) \
                      ON CONFLICT(source_id, {idcol}) DO UPDATE SET category_id = excluded.category_id, \
-                     title = excluded.title, title_norm = excluded.title_norm, \
+                     title = excluded.title, title_norm = excluded.title_norm, name_raw = excluded.name_raw, \
                      year = COALESCE(excluded.year, year), rating = COALESCE(excluded.rating, rating), \
                      poster = COALESCE(excluded.poster, poster), \
                      container = COALESCE(excluded.container, container), \
@@ -320,16 +324,17 @@ impl Ingest {
                 .bind(added)
                 .bind(tmdb)
                 .bind(genres)
+                .bind(&name)
                 .execute(&mut *tx)
                 .await?;
             } else {
                 let backdrop = first_image(it, "backdrop_path");
                 sqlx::query(sqlx::AssertSqlSafe(format!(
                     "INSERT INTO vod_series (source_id, series_id, category_id, title, title_norm, year, \
-                     rating, poster, backdrop, added_at, tmdb_id, genres, overview) \
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) \
+                     rating, poster, backdrop, added_at, tmdb_id, genres, overview, name_raw) \
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) \
                      ON CONFLICT(source_id, {idcol}) DO UPDATE SET category_id = excluded.category_id, \
-                     title = excluded.title, title_norm = excluded.title_norm, \
+                     title = excluded.title, title_norm = excluded.title_norm, name_raw = excluded.name_raw, \
                      year = COALESCE(excluded.year, year), rating = COALESCE(excluded.rating, rating), \
                      poster = COALESCE(excluded.poster, poster), \
                      backdrop = COALESCE(excluded.backdrop, backdrop), \
@@ -351,6 +356,7 @@ impl Ingest {
                 .bind(tmdb)
                 .bind(&genres)
                 .bind(it.get("plot").and_then(flex_str))
+                .bind(&name)
                 .execute(&mut *tx)
                 .await?;
             }

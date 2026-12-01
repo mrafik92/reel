@@ -5,13 +5,14 @@ import {
   type ItemSummary, type Library as Lib, type LibraryKind, type LibrarySort,
 } from "@reel/ui";
 import { api, ApiError, type BrowseLane, type LibraryFilters } from "../api";
-import { usePageFocus } from "../lib/focus";
+import { regainFocus, usePageFocus } from "../lib/focus";
 import { itemActivity } from "../lib/downloads";
 import { isAdmin } from "../lib/auth";
 import { itemHref, libraryHref } from "../lib/links";
 import { activeCount, filterChips, filtersFrom, laneHref, paramsFrom, RUNTIMES, type BrowseParams } from "../lib/browse";
 import { EmptyState, ErrorState, FirstRun, SkeletonRow } from "../components/States";
 import { FilterPanel, GenreBar, Glyph, Spotlight } from "../components/Picker";
+import { LibraryContinue } from "../components/ContinueWatching";
 import { VodBrowser } from "../components/vod/VodBrowser";
 import { cardPreview } from "../lib/preview";
 import { isPhoneWidth } from "../lib/viewport";
@@ -61,11 +62,14 @@ export default function Library(props: { kind: LibraryKind }): JSX.Element {
   const pending = () => wanted() === "iptv" && vodCount.loading;
   const iptv = () => wanted() === "iptv" && vodOn();
   const setSource = (s: Source) => {
+    const fromSwitch = !!document.activeElement?.closest(".srcswitch");
     rememberSource(props.kind, s);
     setParams(
       { ...paramsFrom({}), source: s, lib: undefined, view: undefined, sort: undefined, seed: undefined, cat: undefined, q: undefined },
       { replace: true },
     );
+    // The header is rebuilt for the other source and takes the pressed segment with it (#243).
+    if (fromSwitch) regainFocus(() => el?.querySelector<HTMLElement>(".srcswitch__btn[aria-pressed='true']"));
   };
   const libCount = () => (libs() ? ofKind().reduce((a, l) => a + l.item_count, 0) : undefined);
   const [vodReady, setVodReady] = createSignal(false);
@@ -75,6 +79,10 @@ export default function Library(props: { kind: LibraryKind }): JSX.Element {
     </Show>
   );
 
+  const [continuation] = createResource(
+    () => !iptv() && lib()?.id,
+    (id) => api.libraryContinue(id).catch(() => []),
+  );
   const [genres] = createResource(() => lib()?.id, (id) => api.genres(id).catch(() => []));
   // Older servers have no lanes: fall back to the plain grid.
   const [lanes] = createResource(() => lib()?.id, (id) => api.browseLanes(id).catch(() => null as BrowseLane[] | null));
@@ -157,7 +165,7 @@ export default function Library(props: { kind: LibraryKind }): JSX.Element {
   const [sortSheet, setSortSheet] = createSignal(false);
 
   let el!: HTMLDivElement;
-  usePageFocus(() => (pending() ? false : iptv() ? vodReady() : (grid() ? ready() : !lanes.loading) || (!!libs() && !lib())), () => el);
+  usePageFocus(() => (pending() ? false : iptv() ? vodReady() : ((grid() ? ready() : !lanes.loading) && !continuation.loading) || (!!libs() && !lib())), () => el);
 
   const tv = isTvMode();
   const sortLabel = () => SORTS.find((s) => s.value === sort())!.label;
@@ -271,6 +279,10 @@ export default function Library(props: { kind: LibraryKind }): JSX.Element {
 
         <Show when={libs() && !lib()}>
           <FirstRun />
+        </Show>
+
+        <Show when={lib() && !params.view && !nFilters() && !params.sort && continuation()?.length}>
+          <div class="library__lanes"><LibraryContinue items={continuation()} /></div>
         </Show>
 
         {/* ---- Browse: curated lanes ---- */}

@@ -9,13 +9,16 @@ import { itemActivity } from "../lib/downloads";
 import { ErrorState, SkeletonRow, FirstRun } from "../components/States";
 import { itemHref, libraryHref, playHref } from "../lib/links";
 import { laneHref } from "../lib/browse";
-import { continueSubtitle, continueTile } from "../lib/continue";
+import { LibraryContinue, VodContinue } from "../components/ContinueWatching";
+import { MyListRow } from "../components/MyList";
+import { vod } from "../api/vod";
 import { AMBIENT_W, useAmbientArt } from "../lib/ambient";
 import { cardPreview } from "../lib/preview";
 import type { BrowseLane } from "../api";
 
 export default function Home(): JSX.Element {
   const [data, { refetch }] = createResource(() => Promise.all([api.home(), api.libraries()]));
+  const [vodHistory] = createResource(() => vod.continuation().catch(() => undefined));
   const home = () => data()?.[0];
   const libs = () => data()?.[1] ?? [];
 
@@ -36,11 +39,11 @@ export default function Home(): JSX.Element {
   const ambient = useAmbientArt(() => featuredSummary()?.backdrop_url);
 
   let el!: HTMLDivElement;
-  usePageFocus(() => !!home(), () => el);
+  usePageFocus(() => !!home() && !vodHistory.loading, () => el);
 
   const hasItems = () => {
     const h = home();
-    return !!h && (h.continue_watching.length > 0 || h.recently_added.length > 0 || h.rows.some((r) => r.items.length > 0));
+    return !!h && (h.continue_watching.length > 0 || !!vodHistory()?.continue_watching.length || h.recently_added.length > 0 || h.rows.some((r) => r.items.length > 0));
   };
   const libFor = (id: number): Library | undefined => libs().find((l) => l.id === id);
   return (
@@ -52,7 +55,7 @@ export default function Home(): JSX.Element {
         </span>
       </div>
       <Show when={!data.error} fallback={<ErrorState error={data.error} onRetry={refetch} />}>
-        <Show when={!data() || libs().length || hasItems()} fallback={<FirstRun />}>
+        <Show when={!data() || vodHistory.loading || libs().length || hasItems()} fallback={<FirstRun />}>
         <Show when={home()} fallback={<HomeSkeleton />}>
           {(h) => {
             return (
@@ -64,21 +67,9 @@ export default function Home(): JSX.Element {
                     <Backdrop src={ambient()} width={AMBIENT_W} class="home__ambient" />
                     <div class="home__ambient-fade" aria-hidden="true" />
                   </Show>
-                  <Show when={h().continue_watching.length}>
-                    <Row title="Continue watching" variant="landscape">
-                      <For each={h().continue_watching}>
-                        {(it) => (
-                          <PosterCard
-                            item={continueTile(it)}
-                            variant="landscape"
-                            href={playHref(it)}
-                            subtitle={continueSubtitle(it)}
-                            preview={cardPreview(playHref(it))}
-                          />
-                        )}
-                      </For>
-                    </Row>
-                  </Show>
+                  <LibraryContinue items={h().continue_watching} />
+                  <VodContinue data={vodHistory()} home />
+                  <MyListRow badge />
                   <For each={picks() ?? []}>
                     {(lane) => {
                       const more = laneHref(lane, libs());
