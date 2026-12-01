@@ -4,7 +4,7 @@ import type { ItemSummary } from "@reel/ui";
 import type { ReelEvent } from "@reel/sdk";
 import type {
   AccountSecurity, OidcProviderAdmin, AdminSession, ArrServer, DecideResponse, DiscoverCard, DownloadClient, InviteDto, Me, NotificationTarget,
-  ProgressDto, RequestDto, RequestState, UserDto,
+  ProgressDto, RequestDto, RequestState, UserDto, ReportDto,
 } from "../types";
 import { buildDb, detail, home, importTitle, tmdbIndex, SAMPLE_VIDEO } from "./fixtures";
 import { buildTmdb, type TmdbEntry } from "./discover";
@@ -28,6 +28,10 @@ const lim = (p: Partial<Limits> = {}): Limits => ({
   quota_window_days: 7, request_quota_movies: null, request_quota_tv: null, ...p,
 });
 
+const permissions = (): Me["permissions"] => ({
+  iptv_access: true, vod_access: true, can_request: true, can_cast: true,
+});
+
 const mockSecurity: AccountSecurity = {
   totp: false,
   passkeys: [{ id: 1, name: "MacBook", created_at: Math.floor(Date.now() / 1000) - 86400 * 12, last_used_at: Math.floor(Date.now() / 1000) - 3600 }],
@@ -44,7 +48,8 @@ const ADMIN: Me = {
   id: 1, username: "rafik", role: "admin",
   // `localStorage["reel.mock.maxBitrate"]` (kbit/s) tries out a bitrate limit (#87).
   limits: lim({ auto_approve: true, max_bitrate_kbps: mockUserCap() }),
-  direct_live: true,
+  direct_live: true, admin_powers: true, has_password: true,
+  second_factor: true, must_enroll_second_factor: false, permissions: permissions(),
 };
 
 interface Sim {
@@ -54,6 +59,8 @@ interface Sim {
   /** Mock-only: make this one stall partway, or fail at the end. */
   script?: "stall" | "fail";
   release?: string;
+  /** Library item a replacement download (#144) lands on. */
+  itemId?: number;
 }
 
 export interface MockApi extends Api {
@@ -63,6 +70,7 @@ export interface MockApi extends Api {
 /** In-browser stand-in for reel-server (`?mock=1`): fixtures + a simulated download pipeline. */
 export function createMockApi(): MockApi {
   const db = buildDb();
+  let trickplaySettings = { enabled: true };
   enrichSummaries(db);
   if (typeof console !== "undefined") console.info("[reel] mock mode — fixture data, no server calls");
   const need = <T>(v: T | undefined, what: string): T => {
@@ -82,6 +90,9 @@ export function createMockApi(): MockApi {
   let nextReq = 40;
   const requests: RequestDto[] = [];
   const sims = new Map<number, Sim>();
+  // "Report a problem" (#144).
+  let nextReport = 1;
+  const reports: ReportDto[] = [];
   const handlers = new Set<(e: ReelEvent) => void>();
   const emit = (s: Sim) => {
     const speed = s.req.status === "downloading" ? Math.round(9e6 + Math.sin(s.t / 3) * 3e6) : null;
@@ -102,6 +113,13 @@ export function createMockApi(): MockApi {
     s.t = 0;
     const card = tmdb.find((c) => c.tmdb_id === s.req.tmdb_id);
     if (card) card.status = st === "available" ? "available" : st === "declined" ? "none" : "requested";
+    if (st === "available") {
+      reports.filter((x) => x.request_id === s.req.id && x.status === "replacing").forEach((x) => {
+        x.status = "resolved";
+        x.outcome = `${x.outcome ?? ""} The new file is in the library.`.trim();
+        x.updated_at = nowS();
+      });
+    }
   };
   const step = (s: Sim) => {
     s.t++;
@@ -155,9 +173,12 @@ export function createMockApi(): MockApi {
         eta_seconds: speed ? Math.round((size * (1 - s.progress)) / speed) : null, request_id: s.req.id, poster_url: s.req.poster_url,
         release_title: `${(s.req.title ?? "").replace(/\s+/g, ".")}.2160p.WEB-DL.DDP5.1.HEVC-GRP`,
         season: s.req.media_type === "tv" ? 1 : null, episode: s.req.media_type === "tv" ? 1 : null,
+        library_item_id: s.itemId ?? null,
       });
     });
-    return fromRequests.concat(queue.list());
+    return fromRequests.concat(queue.list().map((item) => item.state === "import_blocked"
+      ? { ...item, request_id: blockedRequest.req.id }
+      : item));
   };
   setInterval(() => queue.tick(), 1000);
   setInterval(() => {
@@ -179,10 +200,30 @@ export function createMockApi(): MockApi {
     if (status !== "requested" && status !== "declined" && status !== "available") sims.set(req.id, s);
     return s;
   };
+  /** Mock of the Arr replacement (#144): the new download is a request on the reported item. */
+  const replace = (report: ReportDto, r: { summary: ItemSummary; tmdb_id: number }) => {
+    const show = r.summary.kind === "episode" ? db.byId.get(db.byId.get(r.summary.parent_id ?? -1)?.summary.parent_id ?? -1) : undefined;
+    const req: RequestDto = {
+      id: nextReq++, user_id: ADMIN.id, media_type: show ? "tv" : "movie", tmdb_id: (show ?? r).tmdb_id, title: (show ?? r).summary.title,
+      poster_url: (show ?? r).summary.poster_url, status: "searching", created_at: nowS(), updated_at: nowS(),
+      seasons: show ? [r.summary.season_no ?? 1] : [], approved_by: ADMIN.id, arr_kind: show ? "sonarr" : "radarr",
+      note: `Replacing (report #${report.id})`,
+    };
+    requests.unshift(req);
+    (req as RequestDto & { username?: string }).username = ADMIN.username;
+    const sim: Sim = { req, progress: 0, t: 0, itemId: r.summary.id };
+    sims.set(req.id, sim);
+    emit(sim);
+    report.status = "replacing";
+    report.request_id = req.id;
+    report.outcome = `Release blocklisted, file deleted, new search started in ${show ? "Sonarr" : "Radarr"}.`;
+    report.updated_at = nowS();
+  };
   // Seed: one downloading, one stalled-prone, one failed, one waiting for approval.
   const pick = (title: string) => tmdb.find((c) => c.title === title)!;
   addRequest(pick("Halflight"), { id: 1, name: "rafik" }, "downloading", { progress: 0.34 });
   addRequest(pick("Static Bloom"), { id: 1, name: "rafik" }, "downloading", { progress: 0.12, script: "stall" });
+  const blockedRequest = addRequest(pick(libShows[1]!.summary.title), { id: 1, name: "rafik" }, "import_blocked", { progress: 1 });
   addRequest(pick("Granite"), { id: 2, name: "maya" }, "failed", { progress: 0.41 });
   addRequest(pick("Tidewater"), { id: 3, name: "theo" }, "requested");
   addRequest(pick("Paperweight"), { id: 2, name: "maya" }, "available", { progress: 1 });
@@ -202,14 +243,14 @@ export function createMockApi(): MockApi {
 
   // ---- Admin fixtures ----------------------------------------------------------
   const users: UserDto[] = [
-    { id: 1, username: "rafik", role: "admin", disabled: false, library_ids: [], created_at: nowS() - 86400 * 90, limits: lim({ auto_approve: true, quota_window_days: 7 }) },
-    { id: 2, username: "maya", role: "user", disabled: false, library_ids: [1, 2], created_at: nowS() - 86400 * 30, limits: lim({ auto_approve: true, max_streams: 2, max_transcodes: 1, max_bitrate_kbps: 20000, request_quota_movies: 10, request_quota_tv: 3, quota_window_days: 7 }) },
-    { id: 3, username: "theo", role: "user", disabled: false, library_ids: [3], created_at: nowS() - 86400 * 4, limits: lim({ auto_approve: false, max_streams: 1, max_transcodes: 1, quota_window_days: 7, request_quota_movies: 3 }) },
-    { id: 4, username: "guest", role: "user", disabled: true, library_ids: [1], created_at: nowS() - 86400 * 120, limits: lim({ auto_approve: false, quota_window_days: 7 }) },
+    { id: 1, username: "rafik", role: "admin", disabled: false, library_ids: [], created_at: nowS() - 86400 * 90, permissions: permissions(), limits: lim({ auto_approve: true, quota_window_days: 7 }) },
+    { id: 2, username: "maya", role: "user", disabled: false, library_ids: [1, 2], created_at: nowS() - 86400 * 30, permissions: permissions(), limits: lim({ auto_approve: true, max_streams: 2, max_transcodes: 1, max_bitrate_kbps: 20000, request_quota_movies: 10, request_quota_tv: 3, quota_window_days: 7 }) },
+    { id: 3, username: "theo", role: "user", disabled: false, library_ids: [3], created_at: nowS() - 86400 * 4, permissions: permissions(), limits: lim({ auto_approve: false, max_streams: 1, max_transcodes: 1, quota_window_days: 7, request_quota_movies: 3 }) },
+    { id: 4, username: "guest", role: "user", disabled: true, library_ids: [1], created_at: nowS() - 86400 * 120, permissions: permissions(), limits: lim({ auto_approve: false, quota_window_days: 7 }) },
   ];
   const invites: InviteDto[] = [
-    { id: 1, code: "Q7WK-PLMN", status: "pending", url: `${location.origin}/invite/Q7WK-PLMN`, library_ids: [1, 2], limits: lim({ max_streams: 2, quota_window_days: 7 }), expires_at: nowS() + 86400 * 5 },
-    { id: 2, code: "ZX81-AABB", status: "used", url: `${location.origin}/invite/ZX81-AABB`, library_ids: [3], limits: lim({ quota_window_days: 7 }), used_by: 3, used_at: nowS() - 86400 * 4 },
+    { id: 1, code: "Q7WK-PLMN", status: "pending", url: `${location.origin}/invite/Q7WK-PLMN`, library_ids: [1, 2], permissions: permissions(), limits: lim({ max_streams: 2, quota_window_days: 7 }), expires_at: nowS() + 86400 * 5 },
+    { id: 2, code: "ZX81-AABB", status: "used", url: `${location.origin}/invite/ZX81-AABB`, library_ids: [3], permissions: permissions(), limits: lim({ quota_window_days: 7 }), used_by: 3, used_at: nowS() - 86400 * 4 },
   ];
   const arr: ArrServer[] = [
     { id: 1, kind: "radarr", name: "Radarr", url: "http://radarr:7878", api_key_hint: "••••3f9a", is_4k: false, default_profile: 4, default_root: "/media/films" },
@@ -236,6 +277,7 @@ export function createMockApi(): MockApi {
     await latency();
   };
 
+  let detectSkips = true;
   const api: MockApi = {
     mock: true,
     events: {
@@ -245,13 +287,16 @@ export function createMockApi(): MockApi {
       },
     },
 
+    skipDetection: async () => ({ enabled: detectSkips }),
+    setSkipDetection: async (enabled) => ({ enabled: (detectSkips = enabled) }),
+
     // Auth: always signed in as an admin in mock mode.
     setupStatus: async () => ({ needs_setup: false }),
-    setup: async () => ({ token: "mock", expires_at: nowS() + 86400 * 30, user: ADMIN }),
+    setup: async () => ({ token: "mock", expires_at: nowS() + 86400 * 30, user: ADMIN, password_weak: false }),
     login: async (c) => {
       await latency();
       if (c.password.length < 3) throw new ApiError(401, "Wrong username or password");
-      return { token: "mock", expires_at: nowS() + 86400 * 30, user: { ...ADMIN, username: c.username } };
+      return { token: "mock", expires_at: nowS() + 86400 * 30, user: { ...ADMIN, username: c.username }, password_weak: false };
     },
     loginMfa: async () => ({ token: "mock", expires_at: nowS() + 86400 * 30, user: ADMIN, password_weak: false }),
     loginMfaPasskey: async () => ({ publicKey: {} }),
@@ -308,7 +353,7 @@ export function createMockApi(): MockApi {
     logout: ok,
     me: async () => ADMIN,
     inviteInfo: async (code) => ({ valid: code.length > 3, library_names: ["Films", "Series"], expires_at: nowS() + 86400 * 3 }),
-    acceptInvite: async (_code, c) => ({ token: "mock", expires_at: nowS() + 86400 * 30, user: { ...ADMIN, role: "user", username: c.username } }),
+    acceptInvite: async (_code, c) => ({ token: "mock", expires_at: nowS() + 86400 * 30, user: { ...ADMIN, role: "user", username: c.username, admin_powers: false, second_factor: false }, password_weak: false }),
 
     // Library
     async libraries() {
@@ -395,6 +440,50 @@ export function createMockApi(): MockApi {
       out.sort((a, b) => Number(fold(b.title).indexOf(needle) === 0) - Number(fold(a.title).indexOf(needle) === 0));
       return out.slice(0, limit);
     },
+    // Report a problem (#144). The mock user is an admin: wrong/broken replaces at once.
+    async reportProblem(iid, b) {
+      await latency();
+      const r = need(db.byId.get(id(iid)), "Item");
+      if (r.summary.kind !== "movie" && r.summary.kind !== "episode") throw new ApiError(400, "report a movie or an episode, not a whole show or season");
+      if (b.reason === "other" && !b.message?.trim()) throw new ApiError(400, "say what's wrong");
+      const open = reports.find((x) => x.item_id === r.summary.id && x.reason === b.reason && (x.status === "open" || x.status === "replacing" || x.status === "failed"));
+      if (open) return { report: { ...open }, duplicate: true };
+      const report: ReportDto = {
+        id: nextReport++, item_id: r.summary.id, item_title: r.summary.year ? `${r.summary.title} (${r.summary.year})` : r.summary.title,
+        item_kind: r.summary.kind, reason: b.reason, message: b.message ?? null, language: b.language ?? null, status: "open", outcome: null,
+        request_id: null, user_id: ADMIN.id, username: ADMIN.username, mine: true, created_at: nowS(), updated_at: nowS(),
+      };
+      reports.unshift(report);
+      if (b.reason === "wrong_file" || b.reason === "broken") replace(report, r);
+      return { report: { ...report }, duplicate: false };
+    },
+    itemReports: async (iid) => (await latency(), reports.filter((x) => x.item_id === id(iid) && (x.status === "open" || x.status === "replacing" || x.status === "failed")).map((x) => ({ ...x }))),
+    reports: async () => (await latency(), reports.map((x) => ({ ...x }))),
+    async replaceReport(rid) {
+      await latency();
+      const report = need(reports.find((x) => x.id === rid), "Report");
+      if (report.status !== "open" && report.status !== "failed") throw new ApiError(409, "this report is already handled");
+      replace(report, need(db.byId.get(report.item_id ?? -1), "Item"));
+      return { ...report };
+    },
+    async closeReport(rid, status, note) {
+      await latency();
+      const report = need(reports.find((x) => x.id === rid), "Report");
+      report.status = status;
+      report.outcome = [report.outcome, note ?? (status === "resolved" ? "Fixed by an admin." : "Dismissed by an admin.")].filter(Boolean).join(" ");
+      report.updated_at = nowS();
+      return { ...report };
+    },
+    async fixMatch(iid, tmdbId) {
+      await latency();
+      const r = need(db.byId.get(id(iid)), "Item");
+      reports
+        .filter((x) => x.item_id === r.summary.id && x.reason === "wrong_match" && x.status === "open")
+        .forEach((x) => {
+          x.status = "resolved";
+          x.outcome = `Matched to TMDB ${tmdbId} by ${ADMIN.username}.`;
+        });
+    },
     async setPlayed(iid, played) {
       await latency();
       const r = need(db.byId.get(id(iid)), "Item");
@@ -407,6 +496,10 @@ export function createMockApi(): MockApi {
     },
 
     // Playback
+    async trickplay() {
+      if (!trickplaySettings.enabled) throw new ApiError(404, "Preview unavailable");
+      return { interval_s: 10, frame_count: 9, columns: 3, rows: 3, sheets: ["/mock-media/trickplay.jpg"] };
+    },
     async decide(fileId, body) {
       await latency();
       const itemId = Math.floor(id(fileId) / 10);
@@ -427,20 +520,11 @@ export function createMockApi(): MockApi {
       if (hdr) reasons.push(`${f.video!.hdr === "dv" ? "Dv" : "Hdr10"} HDR not supported: tone-mapping to SDR`);
       if (f.video && f.video.width > 1920) reasons.push(`resolution ${f.video.width}x${f.video.height} exceeds client max 1920x1080`);
       const sid = `mock-${Math.random().toString(36).slice(2, 10)}`;
-      const res: DecideResponse = {
-        session_id: sid, mode: baseMode, audio: f.audio,
-        // Cast receivers get absolute URLs on the LAN base.
-        url: forCast ? new URL(SAMPLE_VIDEO, location.href).href : SAMPLE_VIDEO,
-        subtitles: f.subtitles.map((s, i) => ({
-          index: s.index, stream_id: itemId * 100 + i, language: s.language, title: s.title, forced: s.forced, external: s.external,
-          url: /pgs|dvd/.test(s.codec) ? null : `/mock-media/subs.vtt?lang=${s.language ?? "und"}`,
-        })),
-        decision: {
-          mode: baseMode, reasons, audio_index: selected.audio_index ?? f.audio[0]?.index ?? null, subtitle_index: selected.subtitle_index,
-          video: baseMode === "transcode" ? { type: "encode", codec: "h264", width: 1920, height: 1080, bitrate_kbps: 8000, tonemap: hdr } : { type: "copy" },
-          audio: baseMode === "audio_transcode" || baseMode === "transcode" ? { type: "encode", codec: "aac", channels: 2, bitrate_kbps: 192 } : { type: "copy" },
-          subtitle: imageSub ? { type: "burn_in" } : sub ? { type: "sidecar", format: "vtt" } : { type: "none" },
-        },
+      const decision: DecideResponse["decision"] = {
+        mode: baseMode, reasons, audio_index: selected.audio_index ?? f.audio[0]?.index ?? null, subtitle_index: selected.subtitle_index,
+        video: baseMode === "transcode" ? { type: "encode", codec: "h264", width: 1920, height: 1080, bitrate_kbps: 8000, tonemap: hdr } : { type: "copy" },
+        audio: baseMode === "audio_transcode" || baseMode === "transcode" ? { type: "encode", codec: "aac", channels: 2, bitrate_kbps: 192 } : { type: "copy" },
+        subtitle: imageSub ? { type: "burn_in" } : sub ? { type: "sidecar", format: "vtt" } : { type: "none" },
       };
       // Fixture sizes are for the full runtime (the sample clip is only 90 s).
       const secs = d.runtime_s || f.duration_s;
@@ -448,10 +532,22 @@ export function createMockApi(): MockApi {
       const qd = mockQuality(
         { width: f.video?.width ?? 0, height: f.video?.height ?? 0, hdr: f.video?.hdr ?? "none", kbps },
         forCast ? {} : body,
-        res.decision,
+        decision,
       );
       let mode = qd.mode;
-      Object.assign(res, { mode, decision: qd.decision, quality: qd.quality, bitrate_kbps: qd.bitrate_kbps, quality_options: qd.quality_options });
+      const res: DecideResponse = {
+        session_id: sid, ...qd, audio: f.audio, selected, variants: [],
+        skip_markers: detectSkips && d.kind === "episode" ? [
+          { kind: "intro", start_s: 2, end_s: 20, source: "chapter", confidence: 1 },
+          { kind: "credits", start_s: 72, end_s: 87, source: "chapter", confidence: 1 },
+        ] : undefined,
+        // Cast receivers get absolute URLs on the LAN base.
+        url: forCast ? new URL(SAMPLE_VIDEO, location.href).href : SAMPLE_VIDEO,
+        subtitles: f.subtitles.map((s, i) => ({
+          index: s.index, stream_id: itemId * 100 + i, language: s.language, title: s.title, forced: s.forced, external: s.external,
+          url: /pgs|dvd/.test(s.codec) ? null : `/mock-media/subs.vtt?lang=${s.language ?? "und"}`,
+        })),
+      };
       // Adaptive players (#111): a multi-variant master; `decision`/`quality` describe the top
       // variant (Auto with no bandwidth hint), whatever quality was asked.
       const top = mockQuality({ width: f.video?.width ?? 0, height: f.video?.height ?? 0, hdr: f.video?.hdr ?? "none", kbps }, {}, res.decision);
@@ -468,7 +564,7 @@ export function createMockApi(): MockApi {
         hwaccel: mode === "transcode" ? "vaapi" : "none", encoder: mode === "transcode" ? "h264_vaapi (low power)" : undefined, position_s: body.start_s ?? 0, progress: null,
         bitrate_kbps: null, started_at: nowS(), last_ping: nowS(), device_id: body.device_id, reasons: res.decision.reasons, decision: res.decision,
       });
-      return Object.assign(res, { selected });
+      return res;
     },
     async progress(sid, b) {
       const s = playback.get(sid);
@@ -597,7 +693,7 @@ export function createMockApi(): MockApi {
     async createUser(b) {
       await latency();
       if (users.some((u) => u.username === b.username)) throw new ApiError(409, "Username taken");
-      const u: UserDto = { id: users.length + 1, username: b.username, role: b.role ?? "user", disabled: false, library_ids: b.library_ids ?? [], created_at: nowS(), limits: lim(b.limits ?? {}) };
+      const u: UserDto = { id: users.length + 1, username: b.username, role: b.role ?? "user", disabled: false, library_ids: b.library_ids ?? [], created_at: nowS(), permissions: b.permissions ?? permissions(), limits: lim(b.limits ?? {}) };
       users.push(u);
       return u;
     },
@@ -608,6 +704,7 @@ export function createMockApi(): MockApi {
       if (b.role) u.role = b.role;
       if (b.library_ids) u.library_ids = b.library_ids;
       if (b.limits) u.limits = b.limits;
+      if (b.permissions) u.permissions = b.permissions;
       if (b.username) u.username = b.username;
       return { ...u };
     },
@@ -621,7 +718,7 @@ export function createMockApi(): MockApi {
     async createInvite(b) {
       await latency();
       const code = Math.random().toString(36).slice(2, 6).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
-      const inv: InviteDto = { id: invites.length + 1, code, status: "pending", url: `${location.origin}/invite/${code}`, library_ids: b.library_ids ?? [], limits: lim(b.limits ?? {}), expires_at: b.expires_in_days ? nowS() + b.expires_in_days * 86400 : null };
+      const inv: InviteDto = { id: invites.length + 1, code, status: "pending", url: `${location.origin}/invite/${code}`, library_ids: b.library_ids ?? [], permissions: b.permissions ?? permissions(), limits: lim(b.limits ?? {}), expires_at: b.expires_in_days ? nowS() + b.expires_in_days * 86400 : null };
       invites.unshift(inv);
       return inv;
     },
@@ -689,6 +786,11 @@ export function createMockApi(): MockApi {
     async killSession(sid) {
       await latency();
       playback.delete(sid);
+    },
+    async trickplaySettings() { return trickplaySettings; },
+    async setTrickplaySettings(settings) {
+      trickplaySettings = settings;
+      return settings;
     },
     async hwaccel() {
       await latency();

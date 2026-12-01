@@ -48,19 +48,18 @@ function videoEl(): HTMLVideoElement | undefined {
 }
 
 /**
- * MSE first (hls.js path: Chrome/Edge/Firefox, incl. Chrome's HEVC on macOS/Windows with hardware
- * support), then `canPlayType` — which is what counts for Safari's native HLS and TV browsers.
+ * Probe the actual playback lane. A browser can accept a codec through the video element and
+ * still reject it in MediaSource, where hls.js needs to create a SourceBuffer.
  */
-function supports(mimes: string[]): boolean {
-  const ms = typeof MediaSource !== "undefined" ? MediaSource : undefined;
+function supports(mimes: string[], native: boolean): boolean {
   return mimes.some((m) => {
     try {
-      if (ms && typeof ms.isTypeSupported === "function" && ms.isTypeSupported(m)) return true;
+      return native
+        ? !!videoEl()?.canPlayType(m)
+        : MediaSource.isTypeSupported(m);
     } catch {
-      /* odd MIME strings can throw on old engines */
+      return false; // odd MIME strings can throw on old engines
     }
-    const el = videoEl();
-    return !!el && el.canPlayType(m) !== "";
   });
 }
 
@@ -71,19 +70,22 @@ export function hasNativeHls(): boolean {
 }
 
 export function detectWebProfile(platform: DeviceProfile["platform"] = "web"): DeviceProfile {
+  const el = videoEl();
+  const native = typeof MediaSource === "undefined" || typeof MediaSource.isTypeSupported !== "function" ||
+    (!!el && prefersNativeHls(el));
   const bitDepth: Partial<Record<VideoCodec, number>> = {};
   const video: VideoCodec[] = [];
   (Object.keys(VIDEO_MIME) as VideoCodec[]).forEach((k) => {
-    const eight = supports(VIDEO_MIME[k]);
-    const ten = !!VIDEO_MIME_10[k] && supports(VIDEO_MIME_10[k]!);
+    const eight = supports(VIDEO_MIME[k], native);
+    const ten = !!VIDEO_MIME_10[k] && supports(VIDEO_MIME_10[k]!, native);
     if (!eight && !ten) return;
     video.push(k);
     bitDepth[k] = ten ? 10 : 8;
   });
-  const audio = (Object.keys(AUDIO_MIME) as AudioCodec[]).filter((k) => supports(AUDIO_MIME[k]));
+  const audio = (Object.keys(AUDIO_MIME) as AudioCodec[]).filter((k) => supports(AUDIO_MIME[k], native));
   const containers = ["mp4"];
-  if (supports(['video/webm; codecs="vp9"', 'video/webm; codecs="vp8"'])) containers.push("webm");
-  if (supports(["video/x-matroska"])) containers.push("mkv");
+  if (supports(['video/webm; codecs="vp9"', 'video/webm; codecs="vp8"'], true)) containers.push("webm");
+  if (supports(["video/x-matroska"], true)) containers.push("mkv");
   return { platform, video, audio, containers, bitDepth };
 }
 
@@ -172,13 +174,32 @@ const SRV = (name: string, hevcHdr: string[], srt: boolean, dv: boolean): Server
   max_height: 2160,
 });
 
+/** The server's `webos` / `tizen` preset as a full profile (same values), for requests that change it. */
+export function tvServerProfile(p: "webos" | "tizen"): ServerDeviceProfile {
+  return p === "webos" ? SRV("webos", ["hdr10", "hlg"], false, true) : SRV("tizen", ["hdr10", "hlg"], true, false);
+}
+
+/**
+ * The same device without direct play (#258): no container is accepted as it is, so the server
+ * remuxes (or converts) to HLS. Used after direct play failed on a native pipeline, where reopening
+ * the same file URL can find the TV's player still stuck. Presets other than the TVs' stay as
+ * they are (the server knows them; nothing to strip here).
+ */
+export function withoutDirectPlay(req: DeviceProfileRequest): DeviceProfileRequest {
+  if ("profile" in req) return { profile: { ...req.profile, containers: [] } };
+  if (req.preset === "webos" || req.preset === "tizen") {
+    return { profile: { ...tvServerProfile(req.preset), name: `${req.preset}-no-direct`, containers: [] } };
+  }
+  return req;
+}
+
 /**
  * Presets for TVs; when the panel is known to be limited (HD-only, no HDR) we send a custom profile
  * that caps resolution / drops HDR so the server tone-maps / downscales instead of direct-playing.
  */
 export function deviceProfileFromInfo(info: TvDeviceInfo | null, p: "webos" | "tizen"): DeviceProfileRequest {
   if (!info || (info.uhd !== false && info.hdr !== false)) return { preset: p };
-  const prof = p === "webos" ? SRV("webos", ["hdr10", "hlg"], false, true) : SRV("tizen", ["hdr10", "hlg"], true, false);
+  const prof = tvServerProfile(p);
   if (info.uhd === false) {
     prof.max_width = 1920;
     prof.max_height = 1080;

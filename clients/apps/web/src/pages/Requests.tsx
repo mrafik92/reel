@@ -1,7 +1,8 @@
 import { createMemo, createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { formatEta, formatSpeed, Icon, Img, ProgressRing, RING_LABEL } from "@reel/ui";
 import { api, invalidate, type RequestDto, type RequestState } from "../api";
-import { downloads, noteRequest } from "../lib/downloads";
+import { manualImportInfo } from "../lib/downloadGroups";
+import { downloadQueue, downloads, noteRequest } from "../lib/downloads";
 import { isAdmin } from "../lib/auth";
 import { useRequestActions } from "../lib/requests";
 import { usePageFocus } from "../lib/focus";
@@ -60,7 +61,7 @@ export default function Requests(): JSX.Element {
       case "pending": return all.filter((r) => stateOf(r) === "requested");
       case "active": return all.filter((r) => ACTIVE.indexOf(stateOf(r)) >= 0);
       case "available": return all.filter((r) => stateOf(r) === "available");
-      case "problems": return all.filter((r) => /failed|not_found|stalled|declined/.test(stateOf(r)));
+      case "problems": return all.filter((r) => /failed|not_found|stalled|declined|import_blocked/.test(stateOf(r)));
       default: return all;
     }
   });
@@ -72,7 +73,7 @@ export default function Requests(): JSX.Element {
     if (t === "pending") return all.filter((r) => stateOf(r) === "requested").length;
     if (t === "active") return all.filter((r) => ACTIVE.indexOf(stateOf(r)) >= 0).length;
     if (t === "available") return all.filter((r) => stateOf(r) === "available").length;
-    return all.filter((r) => /failed|not_found|stalled|declined/.test(stateOf(r))).length;
+    return all.filter((r) => /failed|not_found|stalled|declined|import_blocked/.test(stateOf(r))).length;
   };
 
   const canRetry = (state: RequestState) => state === "failed" || state === "not_found";
@@ -186,6 +187,7 @@ export default function Requests(): JSX.Element {
                     return d && String(d.request_id) === String(r.id) ? d : undefined;
                   };
                   const st = () => stateOf(r);
+                  const importInfo = () => isAdmin() && st() === "import_blocked" ? manualImportInfo(downloadQueue().filter((d) => d.request_id === r.id)) : undefined;
                   const prog = () => live()?.progress ?? (st() === "available" ? 1 : 0);
                   return (
                     <li class="req" data-fid={`r:${r.id}`}>
@@ -217,8 +219,12 @@ export default function Requests(): JSX.Element {
                           <span>
                             {st() === "downloading" && live()
                               ? [`${Math.floor(prog() * 100)}%`, live()!.eta_seconds ? formatEta(live()!.eta_seconds!) : "", live()!.speed_bps ? formatSpeed(live()!.speed_bps!) : ""].filter(Boolean).join(" · ")
-                              : st() === "requested" ? "Waiting for approval" : st() === "stalled" ? "No progress — still trying" : ""}
+                              : st() === "requested" ? "Waiting for approval" : st() === "stalled" ? "No progress — still trying" : st() === "import_blocked" && !isAdmin() ? "An admin needs to finish the import" : ""}
                           </span>
+                          <Show when={importInfo()}>{(info) => <>
+                            <Show when={info().reason}><span class="req__import">{info().reason}</span></Show>
+                            <span class="req__import">{info().hint}</span>
+                          </>}</Show>
                         </div>
                       </div>
                       <div class="req__actions">
