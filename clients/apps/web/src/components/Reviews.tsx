@@ -51,14 +51,14 @@ function Badge(props: { r: Rating }): JSX.Element {
       return (
         <span class="rating" title={`${props.r.label} ${props.r.value}`}>
           <b class="rating__mark rating__mark--plain">{props.r.label}</b>
-          <span class="rating__value">{props.r.value}</span>
+          <span class="rating__value">{v()}</span>
         </span>
       );
   }
 }
 
 /** IMDb ★ · RT 🍅 · Metacritic · TMDB, in that order. */
-export function RatingsStrip(props: { data?: Reviews }): JSX.Element {
+export function RatingsStrip(props: { data?: Pick<Reviews, "ratings"> }): JSX.Element {
   const order: RatingSource[] = ["imdb", "rotten_tomatoes", "metacritic", "tmdb"];
   const rank = (s: string) => {
     const i = order.indexOf(s as RatingSource);

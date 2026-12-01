@@ -1,7 +1,8 @@
-import { createSignal, onCleanup, Show, type JSX } from "solid-js";
-import { formatClock, Icon, type IconName } from "@reel/ui";
+import { createMemo, createSignal, onCleanup, Show, type JSX } from "solid-js";
+import { formatClock, Icon, mediaUrl, type IconName } from "@reel/ui";
 import { TV } from "../../lib/mode";
 import { volumeIcon } from "../../lib/playerChrome";
+import type { TrickplayFrame } from "../../lib/trickplay";
 import "../../styles/player.css";
 
 /**
@@ -49,8 +50,8 @@ export function Scrubber(props: {
   /** Preview while dragging / seeking with keys (null = none). */
   onPreview?: (t: number | null) => void;
   onActivity?: () => void;
-  /** Trickplay frame for a time — none yet on the server; the tooltip grows a frame when it exists. */
-  thumbAt?: (t: number) => string | undefined;
+  /** Trickplay frame for a time, when available. */
+  thumbAt?: (t: number) => TrickplayFrame | undefined;
   api?: (a: ScrubberApi) => void;
   label?: string;
 }): JSX.Element {
@@ -61,6 +62,7 @@ export function Scrubber(props: {
   const [origin, setOrigin] = createSignal<number | null>(null);
   const [hover, setHover] = createSignal<number | null>(null);
   const [dragging, setDragging] = createSignal(false);
+  const [loadedSheet, setLoadedSheet] = createSignal<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => timer && clearTimeout(timer));
 
@@ -140,16 +142,18 @@ export function Scrubber(props: {
     return clamp(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur());
   };
   const tipTime = () => (preview() != null ? preview()! : hover());
-  const thumb = () => {
+  const thumb = createMemo(() => {
     const t = tipTime();
     return t != null ? props.thumbAt?.(t) : undefined;
-  };
+  });
+  const showFrame = () => !!thumb() && thumb()?.url === loadedSheet();
+  const frameWidth = () => Math.min(bar.clientWidth, 13.5 * parseFloat(getComputedStyle(document.documentElement).fontSize));
   /** Tooltip x in px, kept inside the bar. */
   const tipLeft = () => {
     const t = tipTime();
     if (t == null || !bar) return 0;
     const w = bar.clientWidth;
-    const half = (tip?.offsetWidth ?? 80) / 2;
+    const half = (showFrame() ? frameWidth() : tip?.offsetWidth || 80) / 2;
     const x = (pct(t) / 100) * w;
     return Math.max(half - 8, Math.min(w - half + 8, x));
   };
@@ -203,11 +207,22 @@ export function Scrubber(props: {
         </div>
         <span class="pscrub__thumb" style={{ left: `${pct(shown())}%` }} />
         <Show when={tipTime() != null}>
-          <div ref={tip} class="pscrub__tip" classList={{ "has-frame": !!thumb() }} style={{ left: `${tipLeft()}px` }} aria-hidden="true">
-            <Show when={thumb()}>
-              {(src) => (
-                <span class="pscrub__frame">
-                  <img src={src()} alt="" />
+          <div ref={tip} class="pscrub__tip" classList={{ "has-frame": showFrame() }} style={{ left: `${tipLeft()}px` }} aria-hidden="true">
+            <Show when={thumb()?.url} keyed>
+              {(url) => (
+                <span class="pscrub__frame" hidden={!showFrame()} style={{ width: `${frameWidth()}px`, height: `${frameWidth() * 136 / 240}px` }}>
+                  <img
+                    src={mediaUrl(url)}
+                    alt=""
+                    onLoad={() => setLoadedSheet(url)}
+                    onError={() => setLoadedSheet(undefined)}
+                    style={{
+                      left: `${-(thumb()?.column ?? 0) * 100}%`,
+                      top: `${-(thumb()?.row ?? 0) * 100}%`,
+                      width: `${(thumb()?.columns ?? 1) * 100}%`,
+                      height: `${(thumb()?.rows ?? 1) * 100}%`,
+                    }}
+                  />
                 </span>
               )}
             </Show>

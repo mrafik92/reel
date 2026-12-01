@@ -1,43 +1,43 @@
 /**
  * IPTV on-demand (Xtream VOD) — `/api/v1/vod/*`.
  *
- * Hand-written until the server's OpenAPI includes these. Same rules as the rest of the
- * client: HTTP by default, in-browser fixtures with `?mock=1` (code-split out of production).
+ * HTTP by default, in-browser fixtures with `?mock=1` (code-split out of production).
  */
 import type { CastMember, Page } from "@reel/ui";
 import { MOCK } from "../lib/mode";
 import { http } from "./http";
 import { iptv } from "./iptv";
-import type { DecideResponse, DiscoverCard, Quality, SearchAll } from "./types";
+import type { components } from "./openapi";
+import type { DecideResponse, Quality } from "./types";
 
 export type VodKind = "movie" | "series";
 /** Provider ids are opaque to the client. */
 export type VodId = number | string;
 
-export interface VodCategory {
-  id: VodId;
-  name: string;
-  count: number;
-}
+export type VodCategory = components["schemas"]["VodCategory"];
 
-export interface VodCard {
+export type VodCard = Omit<components["schemas"]["VodCard"], "kind"> & { kind: VodKind };
+
+/** One catalog entry of a title the provider lists several times (#137); tags read from its name. */
+export interface VodVersion {
   id: VodId;
-  kind: VodKind;
-  title: string;
-  year?: number | null;
-  poster_url?: string | null;
-  rating?: number | null;
-  genres?: string[] | null;
-  tmdb_id?: number | null;
-  category_id: VodId;
-  /** The same title is in the local library: prefer local playback. */
-  library_item_id?: number | null;
-  /** 0..1 */
-  progress?: number | null;
-  played?: boolean | null;
+  /** The provider's name, as listed. */
+  name: string;
+  quality?: string | null;
+  language?: string | null;
+  codec?: string | null;
+  hdr?: string | null;
+  cut?: string | null;
+  container?: string | null;
+  runtime_s?: number | null;
+  category?: string | null;
 }
 
 export interface VodMovie extends VodCard {
+  /** Every version of this title, best first; absent when there's only one. */
+  versions?: VodVersion[];
+  /** The version this user last played. */
+  preferred_version_id?: VodId | null;
   overview?: string | null;
   backdrop_url?: string | null;
   runtime_s?: number | null;
@@ -68,6 +68,8 @@ export interface VodSeason {
 }
 
 export interface VodSeries extends VodCard {
+  versions?: VodVersion[];
+  preferred_version_id?: VodId | null;
   overview?: string | null;
   backdrop_url?: string | null;
   cast: CastMember[];
@@ -125,11 +127,34 @@ export interface VodHolder {
   device?: string | null;
 }
 
-/** Discover cards and unified search, as extended by the VOD server round. */
-export type DiscoverCardVod = DiscoverCard & { vod_movie_id?: VodId | null; vod_series_id?: VodId | null };
-export type SearchAllVod = SearchAll & { vod?: VodCard[] | null };
+export interface VodContinueEntry {
+  card: VodCard;
+  play_id: VodId;
+  season_no?: number | null;
+  episode_no?: number | null;
+  position_s: number;
+}
+
+/** History whose title no enabled IPTV source has now (e.g. after a provider change, #140). */
+export interface VodUnavailableEntry {
+  kind: VodKind;
+  title: string;
+  year?: number | null;
+  season_no?: number | null;
+  episode_no?: number | null;
+  played: boolean;
+  last_played_at?: number | null;
+}
+
+export interface VodContinuation {
+  continue_watching: VodContinueEntry[];
+  recently_watched: VodContinueEntry[];
+  /** Absent on servers before #140. */
+  unavailable?: VodUnavailableEntry[];
+}
 
 export interface VodApi {
+  continuation(type?: VodKind): Promise<VodContinuation>;
   categories(type: VodKind): Promise<VodCategory[]>;
   genres(type: VodKind): Promise<string[]>;
   list(type: VodKind, q: VodQuery): Promise<Page<VodCard>>;
@@ -144,6 +169,7 @@ export interface VodApi {
 const plural = (t: VodKind) => (t === "movie" ? "movies" : "series");
 
 const httpVod: VodApi = {
+  continuation: (type) => http.get("/vod/continue-watching", { type }),
   categories: (type) => http.get("/vod/categories", { type }),
   genres: (type) => http.get("/vod/genres", { type }),
   list: (type, q) =>

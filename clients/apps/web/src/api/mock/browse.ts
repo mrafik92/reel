@@ -103,9 +103,9 @@ function fold(s: string): string {
   return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
-export function searchAll(db: Db, q: string, limit: number, discover: DiscoverCard[]): SearchAll {
+export function searchAll(db: Db, q: string, limit: number, discover: DiscoverCard[]): Omit<SearchAll, "vod"> {
   const n = fold(q.trim());
-  const empty: SearchAll = { library: [], episodes: [], people: [], discover: [] };
+  const empty = { library: [], episodes: [], people: [], discover: [] };
   if (!n) return empty;
   const rank = (t: string) => (fold(t).indexOf(n) === 0 ? 0 : 1);
   const library: ItemSummary[] = [];

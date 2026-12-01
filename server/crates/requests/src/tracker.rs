@@ -275,7 +275,10 @@ impl Tracker {
                     self.s.transition(req, p).await?;
                 }
             }
-            RequestState::Queued | RequestState::Downloading | RequestState::Stalled => {
+            RequestState::Queued
+            | RequestState::Downloading
+            | RequestState::Stalled
+            | RequestState::ImportBlocked => {
                 // Left the queue: imported already, or removed/blocklisted (Arr re-searches).
                 let state = if self.has_file(req, server).await {
                     RequestState::Importing

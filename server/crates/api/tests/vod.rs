@@ -1640,3 +1640,99 @@ async fn a_stopped_or_taken_over_direct_play_releases_the_provider_connection() 
     drained(body).await;
     assert_eq!(e.state.iptv.live.vod_lease_count(), 0);
 }
+
+#[tokio::test]
+async fn continuation_resumes_iptv_and_advances_across_seasons() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = reel_core::db::connect_url("sqlite::memory:").await.unwrap();
+    let config = reel_core::Config {
+        data_dir: dir.path().into(),
+        ..Default::default()
+    };
+    let st = AppState::new(db.clone(), config);
+    let router = common::authed(&st, app(st.clone())).await;
+    sqlx::raw_sql(
+        "INSERT INTO iptv_sources (id, name, kind, url, enabled) VALUES
+            (1, 'Fixture', 'xtream', 'https://provider.invalid', 1),
+            (2, 'Disabled', 'xtream', 'https://disabled.invalid', 0);
+         INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, runtime_s, duplicate)
+            VALUES (1, 1, 100, 'Film', 'film', 100, 0), (2, 1, 101, 'Duplicate', 'dupe', 100, 1),
+                   (3, 2, 102, 'Disabled', 'disabled', 100, 0);
+         INSERT INTO vod_series (id, source_id, series_id, title, title_norm)
+            VALUES (1, 1, 200, 'Series', 'series');
+         INSERT INTO vod_episodes (id, series_pk, ext_id, season_no, episode_no, title, runtime_s)
+            VALUES (1, 1, 300, 1, 1, 'First', 120), (2, 1, 301, 2, 1, 'Second', 120);
+         INSERT INTO vod_watch (user_id, kind, item_id, position_s, duration_s, played, last_played_at)
+            VALUES (1, 'movie', 1, 30, 120, 0, 1), (1, 'episode', 1, 25, 100, 0, 2),
+                   (1, 'movie', 2, 1, 100, 0, 3), (1, 'movie', 3, 1, 100, 0, 4);",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let url = "/api/v1/vod/continue-watching";
+    let (status, data) = get(&router, url).await;
+    assert_eq!(status, 200);
+    let entries = data["continue_watching"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0]["card"]["kind"], "series");
+    assert_eq!(entries[0]["position_s"], 25.0);
+    assert_eq!(entries[0]["card"]["progress"], 0.25);
+    assert_eq!(entries[1]["card"]["kind"], "movie");
+    assert_eq!(entries[1]["position_s"], 30.0);
+    assert_eq!(entries[1]["card"]["progress"], 0.25);
+
+    sqlx::query("UPDATE vod_watch SET played = 1 WHERE item_id = 1")
+        .execute(&db)
+        .await
+        .unwrap();
+    let (_, data) = get(&router, &format!("{url}?type=series")).await;
+    assert_eq!(data["continue_watching"].as_array().unwrap().len(), 1);
+    assert_eq!(data["continue_watching"][0]["play_id"], 2);
+    assert_eq!(data["continue_watching"][0]["season_no"], 2);
+    assert_eq!(data["continue_watching"][0]["position_s"], 0.0);
+    assert_eq!(
+        data["recently_watched"],
+        json!([]),
+        "a series with a next episode is listed once, in Continue watching"
+    );
+    let (_, data) = get(&router, &format!("{url}?type=movie")).await;
+    assert_eq!(data["continue_watching"], json!([]));
+    assert_eq!(data["recently_watched"][0]["play_id"], 1);
+
+    sqlx::query("INSERT INTO vod_watch (user_id, kind, item_id, played, last_played_at) VALUES (1, 'episode', 2, 1, 5)")
+        .execute(&db)
+        .await
+        .unwrap();
+    let (_, data) = get(&router, url).await;
+    assert_eq!(data["continue_watching"], json!([]));
+    let recent = data["recently_watched"].as_array().unwrap();
+    assert_eq!(recent.len(), 2, "one entry per title, newest first");
+    assert_eq!(recent[0]["card"]["kind"], "series");
+    assert_eq!(recent[0]["play_id"], 2);
+    assert_eq!(recent[1]["card"]["kind"], "movie");
+    assert_eq!(data["unavailable"], json!([]));
+
+    // history whose title no source has (a removed provider) is listed, once per title (#140)
+    sqlx::query(
+        "INSERT INTO vod_watch (user_id, kind, item_id, position_s, played, last_played_at, \
+           title, title_norm, year, season_no, episode_no) VALUES \
+         (1, 'movie', 900, 10, 0, 9, 'Gone Film', 'gone film', 2000, NULL, NULL), \
+         (1, 'episode', 901, 0, 1, 7, 'Gone Show', 'gone show', NULL, 1, 1), \
+         (1, 'episode', 902, 5, 0, 8, 'Gone Show', 'gone show', NULL, 1, 2)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let (_, data) = get(&router, url).await;
+    assert_eq!(
+        data["unavailable"],
+        json!([
+            {"kind": "movie", "title": "Gone Film", "year": 2000, "season_no": null,
+             "episode_no": null, "played": false, "last_played_at": 9},
+            {"kind": "series", "title": "Gone Show", "year": null, "season_no": 1,
+             "episode_no": 2, "played": false, "last_played_at": 8}
+        ])
+    );
+    let (_, data) = get(&router, &format!("{url}?type=movie")).await;
+    assert_eq!(data["unavailable"].as_array().unwrap().len(), 1);
+}

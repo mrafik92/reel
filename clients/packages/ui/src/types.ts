@@ -33,6 +33,7 @@ export interface ItemSummary {
   parent_id?: Id | null;
   /** 0..1 */
   progress?: number | null;
+  resume_s?: number | null;
   played: boolean;
   /** Unix seconds */
   added_at: number;
@@ -85,6 +86,13 @@ export interface SubtitleStreamInfo {
   external: boolean;
 }
 
+export interface EpisodeSegment {
+  item_id: Id;
+  start_s: number;
+  end_s: number;
+  source: "chapter" | "split" | "manual";
+}
+
 export interface MediaFile {
   id: Id;
   container: string;
@@ -97,6 +105,8 @@ export interface MediaFile {
    * episode order. Absent for ordinary files.
    */
   item_ids?: Id[] | null;
+  /** Multi-episode files (#25): where each episode starts and ends, in seconds of the file. */
+  segments?: EpisodeSegment[] | null;
   video?: VideoStreamInfo | null;
   audio: AudioStreamInfo[];
   subtitles: SubtitleStreamInfo[];

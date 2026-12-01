@@ -72,7 +72,16 @@ pub struct ImageCache {
     failures: Arc<FailCache>,
     budget: Arc<DiskBudget>,
     max_bytes: u64,
+    /// Downloads from TMDB at once, server-wide: distinct images don't collapse into one flight,
+    /// so a client walking many paths could otherwise open any number of connections (#128).
+    downloads: Arc<tokio::sync::Semaphore>,
+    /// Resizes at once (CPU-bound, on the blocking pool).
+    resizes: Arc<tokio::sync::Semaphore>,
 }
+
+/// See [`ImageCache::downloads`] / [`ImageCache::resizes`].
+pub const MAX_CONCURRENT_DOWNLOADS: usize = 8;
+pub const MAX_CONCURRENT_RESIZES: usize = 4;
 
 impl ImageCache {
     /// `data_dir` is the Reel data directory; files live under `data_dir/images`.
@@ -98,6 +107,8 @@ impl ImageCache {
             flights: Arc::default(),
             failures: Arc::default(),
             max_bytes: MAX_REMOTE_IMAGE_BYTES,
+            downloads: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_DOWNLOADS)),
+            resizes: Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_RESIZES)),
         }
     }
 
@@ -162,6 +173,7 @@ impl ImageCache {
         if out.exists() {
             return Ok(out);
         }
+        let _slot = self.resizes.acquire().await.expect("semaphore open");
         let (src, dst) = (orig.clone(), out.clone());
         let res = tokio::task::spawn_blocking(move || resize_to(&src, &dst, w))
             .await
@@ -222,6 +234,7 @@ impl ImageCache {
 
     async fn download(&self, source: &str) -> Result<Vec<u8>> {
         let url = format!("{}/{}", self.base, source.trim_start_matches('/'));
+        let _slot = self.downloads.acquire().await.expect("semaphore open");
         let resp = self.http.get(url).send().await?;
         if !resp.status().is_success() {
             return Err(Error::Status(resp.status().as_u16()));
@@ -289,12 +302,28 @@ fn is_image_magic(h: &[u8]) -> bool {
 }
 
 /// Filesystem-safe key for a source string.
+/// Cache file name for a source. A TMDB path (`/abc.jpg`) is already safe and keeps its name.
+/// Anything `sanitize` would change, local artwork in particular, gets a digest of the whole
+/// source in front: `/m/a_b/poster.jpg` and `/m/a/b_poster.jpg` used to share one file (#128).
 fn file_key(source: &str) -> String {
-    if let Some(p) = source.strip_prefix("file://") {
-        // hash-ish: sanitized full path
-        return sanitize(p);
+    let raw = source
+        .strip_prefix("file://")
+        .unwrap_or_else(|| source.trim_start_matches('/'));
+    let clean = sanitize(raw);
+    if !source.starts_with("file://") && clean == raw {
+        return clean;
     }
-    sanitize(source.trim_start_matches('/'))
+    use sha2::{Digest, Sha256};
+    let digest: String = Sha256::digest(source.as_bytes())[..12]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    // the end of the name (with its extension) stays readable; the length stays bounded
+    let tail: String = {
+        let chars: Vec<char> = clean.chars().collect();
+        chars[chars.len().saturating_sub(48)..].iter().collect()
+    };
+    format!("{digest}-{tail}")
 }
 
 fn sanitize(s: &str) -> String {
@@ -366,6 +395,19 @@ mod tests {
             .write_image(img.as_raw(), w, h, image::ExtendedColorType::Rgb8)
             .unwrap();
         buf
+    }
+
+    #[test]
+    fn cache_keys_dont_collide() {
+        // these two sanitize to the same name
+        let (a, b) = ("file:///m/a_b/poster.jpg", "file:///m/a/b_poster.jpg");
+        assert_eq!(sanitize(&a[7..]), sanitize(&b[7..]));
+        assert_ne!(file_key(a), file_key(b));
+        assert!(file_key(a).ends_with("poster.jpg"));
+        // TMDB paths keep their plain names, so existing cache entries stay valid
+        assert_eq!(file_key("/abc123.jpg"), "abc123.jpg");
+        assert_ne!(file_key("/a b.jpg"), file_key("/a_b.jpg"));
+        assert!(file_key(&format!("file:///{}", "x".repeat(500))).len() < 80);
     }
 
     #[test]
@@ -443,6 +485,55 @@ mod tests {
         }
         assert_eq!(c.in_flight(), 0, "no lock entries left behind");
         // MockServer verifies `expect(1)` on drop
+    }
+
+    #[tokio::test]
+    async fn distinct_downloads_share_a_global_cap() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        // a slow image host that records how many requests it holds at once
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (now, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+        let body = Arc::new(jpeg_bytes(40, 60));
+        let (n, p) = (now.clone(), peak.clone());
+        tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let (n, p, body) = (n.clone(), p.clone(), body.clone());
+                tokio::spawn(async move {
+                    let mut buf = [0u8; 2048];
+                    let _ = sock.read(&mut buf).await;
+                    p.fetch_max(n.fetch_add(1, SeqCst) + 1, SeqCst);
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    n.fetch_sub(1, SeqCst);
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    let _ = sock.write_all(&body).await;
+                });
+            }
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let c = ImageCache::with_base_url(dir.path(), base);
+        let tasks: Vec<_> = (0..40)
+            .map(|i| {
+                let c = c.clone();
+                tokio::spawn(
+                    async move { c.get(ImageKind::Poster, &format!("/p{i}.jpg"), 0).await },
+                )
+            })
+            .collect();
+        for t in tasks {
+            assert!(t.await.unwrap().is_ok());
+        }
+        let peak = peak.load(SeqCst);
+        assert!(
+            (2..=MAX_CONCURRENT_DOWNLOADS).contains(&peak),
+            "{peak} downloads at once"
+        );
     }
 
     #[tokio::test]

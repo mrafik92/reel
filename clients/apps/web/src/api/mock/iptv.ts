@@ -214,32 +214,35 @@ export function createMockIptv(): IptvApi {
   let nextSource = 3;
   const ES = (code: string) => `https://epgshare01.online/epgshare01/epg_ripper_${code}.xml.gz`;
   // Per-guide import stats, keyed by URL — like the real server after a guide import.
+  type GuideTotals = "epg_sources" | "epg_url" | "epg_channel_count" | "epg_programme_count" | "epg_matched_channels" | "epg_mode";
   const guideStats = new Map<string, Omit<EpgSourceStat, "url" | "provider">>([
-    [ES("AE1"), { channels: 912, programmes: 22049, matched: 386, last_error: null, last_at: now - 2 * 3600 }],
-    [ES("BEIN1"), { channels: 0, programmes: 0, matched: 0, last_error: "parse error: the guide has 2651 programmes but none belong to your channels (386 of your channels matched a guide channel); the playlist has no tvg-ids and names did not match", last_at: now - 2 * 3600 }],
-    [ES("ALJAZEERA1"), { channels: 0, programmes: 0, matched: 0, last_error: "parse error: the guide has 199 programmes but none belong to your channels", last_at: now - 2 * 3600 }],
-    [ES("EG1"), { channels: 0, programmes: 0, matched: 66, last_error: "parse error: the guide has 1279 programmes but none fall inside the 7-day window (check the server clock / guide timestamps)", last_at: now - 2 * 3600 }],
-    [ES("UK1"), { channels: 487, programmes: 11111, matched: 338, last_error: null, last_at: now - 2 * 3600 }],
-    [ES("ZA1"), { channels: 145, programmes: 4103, matched: 187, last_error: null, last_at: now - 2 * 3600 }],
-    [ES("FR1"), { channels: 574, programmes: 14651, matched: 355, last_error: null, last_at: now - 2 * 3600 }],
+    [ES("AE1"), { channels: 912, programmes: 22049, matched: 386, available: 386, last_error: null, last_at: now - 2 * 3600 }],
+    [ES("BEIN1"), { channels: 0, programmes: 0, matched: 0, available: 0, last_error: "parse error: the guide has 2651 programmes but none belong to your channels (386 of your channels matched a guide channel); the playlist has no tvg-ids and names did not match", last_at: now - 2 * 3600 }],
+    [ES("ALJAZEERA1"), { channels: 0, programmes: 0, matched: 0, available: 0, last_error: "parse error: the guide has 199 programmes but none belong to your channels", last_at: now - 2 * 3600 }],
+    [ES("EG1"), { channels: 0, programmes: 0, matched: 66, available: 66, last_error: "parse error: the guide has 1279 programmes but none fall inside the 7-day window (check the server clock / guide timestamps)", last_at: now - 2 * 3600 }],
+    [ES("UK1"), { channels: 487, programmes: 11111, matched: 338, available: 338, last_error: null, last_at: now - 2 * 3600 }],
+    [ES("ZA1"), { channels: 145, programmes: 4103, matched: 187, available: 187, last_error: null, last_at: now - 2 * 3600 }],
+    [ES("FR1"), { channels: 574, programmes: 14651, matched: 355, available: 355, last_error: null, last_at: now - 2 * 3600 }],
   ]);
   const providerGuide = new Map<number, EpgSourceStat>([
-    [1, { url: "http://line.harbour-iptv.example:8080/xmltv.php?username=***&password=***", provider: true, channels: 0, programmes: 0, matched: 0, last_error: "parse error: the guide contained no channels and no programmes", last_at: now - 2 * 3600 }],
+    [1, { url: "http://line.harbour-iptv.example:8080/xmltv.php?username=***&password=***", provider: true, channels: 0, programmes: 0, matched: 0, available: 0, last_error: "parse error: the guide contained no channels and no programmes", last_at: now - 2 * 3600 }],
   ]);
   /** Rebuild the guide fields of a source from its URL list (positional, provider guide first). */
-  const guides = (s: SourceDto) => {
-    const urls = s.epg_urls ?? [];
+  const guides = (s: Omit<SourceDto, GuideTotals>): SourceDto => {
     const rows: EpgSourceStat[] = [];
     const p = providerGuide.get(s.id);
     if (p) rows.push(p);
-    urls.forEach((url) => rows.push({ url, provider: false, ...(guideStats.get(url) ?? { channels: 0, programmes: 0, matched: 0, last_error: null, last_at: null }) }));
-    s.epg_sources = rows;
-    s.epg_url = urls[0] ?? null;
-    s.epg_programme_count = rows.reduce((n, r) => n + r.programmes, 0);
-    s.epg_channel_count = rows.reduce((n, r) => n + r.channels, 0);
-    s.epg_matched_channels = Math.min(s.channel_count, rows.reduce((n, r) => n + r.matched, 0));
-    s.epg_mode = s.epg_programme_count ? "xmltv" : s.kind === "xtream" ? "per_channel" : "none";
-    return s;
+    s.epg_urls.forEach((url) => rows.push({ url, provider: false, ...(guideStats.get(url) ?? { channels: 0, programmes: 0, matched: 0, available: 0 }) }));
+    const programmeCount = rows.reduce((n, r) => n + r.programmes, 0);
+    return {
+      ...s,
+      epg_sources: rows,
+      epg_url: s.epg_urls[0] ?? null,
+      epg_programme_count: programmeCount,
+      epg_channel_count: rows.reduce((n, r) => n + r.channels, 0),
+      epg_matched_channels: Math.min(s.channel_count, rows.reduce((n, r) => n + r.matched, 0)),
+      epg_mode: programmeCount ? "xmltv" : s.kind === "xtream" ? "per_channel" : "none",
+    };
   };
   // The server masks logins in every admin response (#15); the mock does the same.
   const maskUser = (u: string) => (u.length < 6 ? "••••" : `${u.slice(0, 2)}••••`);
@@ -248,25 +251,25 @@ export function createMockIptv(): IptvApi {
       .replace(/([?&](?:username|password|user|pass|pwd|token)=)[^&#]*/gi, "$1***")
       .replace(/\/\/[^/@\s]+@/, "//***:***@")
       .replace(/\/(live|movie|series|timeshift)\/[^/]+\/[^/]+\//, "/$1/***/***/");
-  const sources: SourceDto[] = empty
+  const sourceFixtures: Omit<SourceDto, GuideTotals>[] = empty
     ? []
     : [
         {
           id: 1, name: "Harbour IPTV", kind: "xtream", url: "http://line.harbour-iptv.example:8080", username: "ha••••", password_set: true,
           enabled: true, channel_count: chans.filter((c) => c.admin.source_id === 1).length, refreshing: false, open_connections: 1,
-          max_connections: 2, last_refresh_at: now - 3 * 3600, last_epg_at: now - 3 * 3600, last_error: null, epg_url: null,
+          max_connections: 2, last_refresh_at: now - 3 * 3600, last_epg_at: now - 3 * 3600, last_error: null,
           epg_urls: ["AE1", "BEIN1", "ALJAZEERA1", "EG1", "UK1", "ZA1", "FR1"].map(ES),
-          detected_epg_url: "http://line.harbour-iptv.example:8080/xmltv.php?username=***&password=***", refresh_interval: null, user_agent: null,
+          detected_epg_url: "http://line.harbour-iptv.example:8080/xmltv.php?username=***&password=***", refresh_interval: null, user_agent: null, vod_movie_count: 0, vod_series_count: 0,
         },
         {
           id: 2, name: "Free-to-air M3U", kind: "m3u", url: "https://example.org/playlists/fta.m3u8", username: null, password_set: false,
           enabled: true, channel_count: chans.filter((c) => c.admin.source_id === 2).length, refreshing: false, open_connections: 0,
           max_connections: null, last_refresh_at: now - 26 * 3600, last_epg_at: now - 26 * 3600, last_error: "EPG: 3 channels had no match",
-          epg_url: "https://example.org/epg/fta.xml.gz", epg_urls: ["https://example.org/epg/fta.xml.gz"], detected_epg_url: null, refresh_interval: 720, user_agent: null,
+          epg_urls: ["https://example.org/epg/fta.xml.gz"], detected_epg_url: null, refresh_interval: 720, user_agent: null, vod_movie_count: 0, vod_series_count: 0,
         },
       ];
-  guideStats.set("https://example.org/epg/fta.xml.gz", { channels: 6, programmes: 1840, matched: 3, last_error: null, last_at: now - 26 * 3600 });
-  sources.forEach(guides);
+  guideStats.set("https://example.org/epg/fta.xml.gz", { channels: 6, programmes: 1840, matched: 3, available: 3, last_error: null, last_at: now - 26 * 3600 });
+  const sources = sourceFixtures.map(guides);
 
   // ---- sessions + hub simulation -------------------------------------------------
   const sessions = new Map<string, LiveSession>();
@@ -417,13 +420,12 @@ export function createMockIptv(): IptvApi {
     async createSource(b: SourceBody) {
       await latency(200, 400);
       if (!b.name.trim() || !b.url.trim()) throw new ApiError(400, "Name and URL are required");
-      const s: SourceDto = {
+      const s = guides({
         id: nextSource++, name: b.name, kind: b.kind, url: maskUrl(b.url), username: b.username ? maskUser(b.username) : null, password_set: !!b.password, enabled: b.enabled ?? true,
         channel_count: 0, refreshing: true, open_connections: 0, max_connections: b.max_connections ?? null, last_refresh_at: null, last_epg_at: null,
-        last_error: null, epg_url: null, epg_urls: (b.epg_urls ?? []).filter(Boolean).map(maskUrl), detected_epg_url: null, refresh_interval: b.refresh_interval ?? null,
-        user_agent: b.user_agent ?? null,
-      };
-      guides(s);
+        last_error: null, epg_urls: (b.epg_urls ?? []).filter(Boolean).map(maskUrl), detected_epg_url: null, refresh_interval: b.refresh_interval ?? null,
+        user_agent: b.user_agent ?? null, vod_movie_count: 0, vod_series_count: 0,
+      });
       sources.push(s);
       setTimeout(() => {
         s.refreshing = false;
@@ -448,7 +450,7 @@ export function createMockIptv(): IptvApi {
       if (b.url) s.url = maskUrl(b.url);
       if (b.epg_urls) s.epg_urls = b.epg_urls.map((u) => maskUrl(u.trim())).filter((u, i, l) => u && l.indexOf(u) === i);
       if (password) s.password_set = true;
-      guides(s);
+      Object.assign(s, guides(s));
       return { ...s };
     },
     async deleteSource(id) {
@@ -481,11 +483,11 @@ export function createMockIptv(): IptvApi {
         (s.epg_urls ?? []).forEach((u, i) => {
           const cur = guideStats.get(u);
           if (cur) guideStats.set(u, { ...cur, last_at: nowS() });
-          else guideStats.set(u, { channels: 120 + i * 37, programmes: 3000 + i * 811, matched: 40 + i * 13, last_error: null, last_at: nowS() });
+          else guideStats.set(u, { channels: 120 + i * 37, programmes: 3000 + i * 811, matched: 40 + i * 13, available: 40 + i * 13, last_error: null, last_at: nowS() });
         });
         s.refreshing = false;
         s.last_epg_at = nowS();
-        guides(s);
+        Object.assign(s, guides(s));
       }, 4500);
     },
     async testSource(id) {

@@ -94,6 +94,11 @@ impl Scanner {
         self
     }
 
+    /// The metadata hook, to refresh one item outside a scan (e.g. after Fix match).
+    pub fn metadata(&self) -> Option<Arc<dyn MetadataProvider>> {
+        self.metadata.clone()
+    }
+
     pub fn with_ffprobe_path(mut self, p: impl Into<String>) -> Self {
         self.ffprobe = p.into();
         self
@@ -681,14 +686,17 @@ async fn load_existing(pool: &SqlitePool, lib: i64) -> Result<HashMap<String, Ex
         .collect())
 }
 
-/// Remove items left without files (or children). `keep` items are spared (pending renames).
+/// Remove items left without files (or children). `keep` items are spared (pending renames), and so
+/// are items whose file is being replaced through the Arr (#144) so watch state survives.
 async fn cleanup_orphans(pool: &SqlitePool, lib: i64, keep: &[i64]) -> Result<()> {
     let keep = serde_json::to_string(keep).unwrap_or_else(|_| "[]".into());
     for sql in [
         "DELETE FROM media_items WHERE library_id = ?1 AND kind IN ('movie','episode') \
          AND NOT EXISTS (SELECT 1 FROM media_files f WHERE f.item_id = media_items.id) \
          AND NOT EXISTS (SELECT 1 FROM media_file_links l WHERE l.item_id = media_items.id) \
-         AND id NOT IN (SELECT value FROM json_each(?2))",
+         AND id NOT IN (SELECT value FROM json_each(?2)) \
+         AND NOT EXISTS (SELECT 1 FROM item_reports r WHERE r.item_id = media_items.id \
+                         AND r.status IN ('replacing','failed'))",
         "DELETE FROM media_items WHERE library_id = ?1 AND kind = 'season' \
          AND NOT EXISTS (SELECT 1 FROM media_items c WHERE c.parent_id = media_items.id)",
         "DELETE FROM media_items WHERE library_id = ?1 AND kind = 'show' \

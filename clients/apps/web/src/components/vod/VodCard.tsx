@@ -1,7 +1,9 @@
 import { Show, type JSX } from "solid-js";
 import { Icon, Img } from "@reel/ui";
 import type { VodCard as Card } from "../../api/vod";
+import { cardRating } from "../../lib/vodRatings";
 import { vodHref } from "./links";
+import { isMyListKey, toggleMyList } from "../../lib/mylist";
 import "../../styles/vod.css";
 
 /**
@@ -13,6 +15,8 @@ export function VodCard(props: {
   /** "IPTV" source badge — on where titles from different sources mix (search); off inside the IPTV browser. */
   badge?: boolean;
   subtitle?: string;
+  href?: string;
+  focusId?: string;
   autofocus?: boolean;
   onFocus?: (c: Card) => void;
 }): JSX.Element {
@@ -21,7 +25,7 @@ export function VodCard(props: {
     const p = c().progress;
     return p && p > 0.005 && p < 0.995 ? p : 0;
   };
-  const rating = () => (c().rating && c().rating! > 0 ? c().rating!.toFixed(1) : "");
+  const rating = () => cardRating(c());
   // "Series" only matters where films and series mix (search); the Shows page already says so.
   const sub = () => props.subtitle ?? [c().year ?? "", c().kind === "series" && props.badge !== false ? "Series" : ""].filter(Boolean).join(" · ");
   const inLib = () => !!c().library_item_id;
@@ -29,11 +33,16 @@ export function VodCard(props: {
     <a
       class="card card--poster vcard"
       classList={{ "vcard--lib": inLib() }}
-      href={vodHref(c())}
-      data-fid={`v:${c().kind}:${c().id}`}
+      href={props.href ?? vodHref(c())}
+      data-fid={props.focusId ?? `v:${c().kind}:${c().id}`}
       data-autofocus={props.autofocus ? "" : undefined}
       onFocus={() => props.onFocus?.(c())}
-      aria-label={`${c().title}${sub() ? ", " + sub() : ""}${rating() ? ", rated " + rating() : ""}${inLib() ? ", also in your library" : ", on IPTV"}`}
+      onKeyDown={(e) => {
+        if (!isMyListKey(e)) return;
+        e.preventDefault();
+        void toggleMyList({ type: c().kind === "series" ? "series" : "movie", vod_id: c().id }, c().title);
+      }}
+      aria-label={`${c().title}${sub() ? ", " + sub() : ""}${rating() ? ", " + rating() : ""}${inLib() ? ", also in your library" : ", on IPTV"}`}
     >
       <div class="card__frame">
         <Img

@@ -7,11 +7,12 @@ export function itemHref(it: Pick<ItemSummary, "id" | "kind" | "parent_id">): st
 
 export function playHref(
   it: Pick<ItemSummary, "id">,
-  opts: { file?: number; fromStart?: boolean; audio?: number | null; sub?: number | null; cast?: string } = {},
+  opts: { file?: number; at?: number | null; fromStart?: boolean; audio?: number | null; sub?: number | null; cast?: string } = {},
 ): string {
   const q: string[] = [];
   if (opts.file != null) q.push(`file=${opts.file}`);
   if (opts.fromStart) q.push("start=0");
+  else if (opts.at && opts.at > 0) q.push(`t=${opts.at}`);
   // Track choices made on the detail page travel with the link (-1 = subtitles off).
   if (opts.audio != null) q.push(`audio=${opts.audio}`);
   if (opts.sub != null) q.push(`sub=${opts.sub}`);
