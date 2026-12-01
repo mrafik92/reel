@@ -302,15 +302,16 @@ async fn process_next(st: &AppState) -> Result<bool, sqlx::Error> {
          LEFT JOIN skip_detection_seasons s ON s.season_id = c.season
          WHERE s.signature IS NULL OR s.signature != c.signature ORDER BY c.season LIMIT 1"
     );
-    let Some((season, signature)) = sqlx::query_as::<_, (i64, String)>(&candidate)
-        .fetch_optional(&st.db)
-        .await?
+    let Some((season, signature)) =
+        sqlx::query_as::<_, (i64, String)>(sqlx::AssertSqlSafe(candidate))
+            .fetch_optional(&st.db)
+            .await?
     else {
         return Ok(false);
     };
-    let files: Vec<EpisodeFile> = sqlx::query_as(&format!(
+    let files: Vec<EpisodeFile> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT * FROM ({SEASON_FILES}) WHERE season = ? ORDER BY id"
-    ))
+    )))
     .bind(season)
     .fetch_all(&st.db)
     .await?;
@@ -367,10 +368,10 @@ async fn process_next(st: &AppState) -> Result<bool, sqlx::Error> {
     }
     let mut tx = st.db.begin_with("BEGIN IMMEDIATE").await?;
     // A rescan during analysis invalidates these results. Try the season again on a later pass.
-    let current = sqlx::query_scalar::<_, String>(&format!(
+    let current = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
         "SELECT group_concat(id || ':' || item || ':' || size || ':' || mtime, ',')
          FROM (SELECT * FROM ({SEASON_FILES}) WHERE season = ? ORDER BY id LIMIT -1)"
-    ))
+    )))
     .bind(season)
     .fetch_one(&mut *tx)
     .await?;

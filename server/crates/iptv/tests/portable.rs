@@ -90,7 +90,7 @@ async fn add_source(pool: &SqlitePool, name: &str, url: &str) -> i64 {
     .unwrap()
 }
 
-async fn id_of(pool: &SqlitePool, sql: &str, source: i64) -> i64 {
+async fn id_of(pool: &SqlitePool, sql: &'static str, source: i64) -> i64 {
     sqlx::query_scalar(sql)
         .bind(source)
         .fetch_one(pool)
@@ -99,21 +99,21 @@ async fn id_of(pool: &SqlitePool, sql: &str, source: i64) -> i64 {
 }
 
 async fn movie_id(pool: &SqlitePool, source: i64, title: &str) -> i64 {
-    id_of(
-        pool,
-        &format!("SELECT id FROM vod_movies WHERE source_id = ? AND title = '{title}'"),
-        source,
-    )
-    .await
+    sqlx::query_scalar("SELECT id FROM vod_movies WHERE source_id = ? AND title = ?")
+        .bind(source)
+        .bind(title)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 async fn channel_id(pool: &SqlitePool, source: i64, ext: &str) -> i64 {
-    id_of(
-        pool,
-        &format!("SELECT id FROM channels WHERE source_id = ? AND ext_id = '{ext}'"),
-        source,
-    )
-    .await
+    sqlx::query_scalar("SELECT id FROM channels WHERE source_id = ? AND ext_id = ?")
+        .bind(source)
+        .bind(ext)
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]

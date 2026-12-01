@@ -111,10 +111,10 @@ pub async fn refresh(pool: &SqlitePool) -> Result<GroupReport> {
             Option<String>,
             i64,
         );
-        let rows: Vec<Row> = sqlx::query_as(&format!(
+        let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT id, COALESCE(name_raw, title), year, tmdb_id, poster IS NOT NULL, group_key, group_rank \
              FROM {table} WHERE missing = 0 AND duplicate = 0"
-        ))
+        )))
         .fetch_all(pool)
         .await?;
         let entries: Vec<Entry> = rows
@@ -136,9 +136,9 @@ pub async fn refresh(pool: &SqlitePool) -> Result<GroupReport> {
             if row.5.as_deref() == Some(key.as_str()) && row.6 == rank {
                 continue;
             }
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE {table} SET group_key = ?, group_rank = ? WHERE id = ?"
-            ))
+            )))
             .bind(&key)
             .bind(rank)
             .bind(row.0)

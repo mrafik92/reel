@@ -319,7 +319,7 @@ impl AuthService {
             return Err(AuthError::Unauthorized);
         }
         // A revocation transaction can commit just before its task updates the epoch cache.
-        let row = sqlx::query(&format!("{USER_SELECT} WHERE u.id = ?"))
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("{USER_SELECT} WHERE u.id = ?")))
             .bind(user_id)
             .fetch_optional(&self.pool)
             .await?;

@@ -32,7 +32,7 @@ async fn get(app: &Router, uri: &str) -> (StatusCode, Value) {
     send(app, "GET", uri, None).await
 }
 
-async fn exec(db: &SqlitePool, sql: &str) {
+async fn exec(db: &SqlitePool, sql: &'static str) {
     sqlx::raw_sql(sql).execute(db).await.unwrap();
 }
 

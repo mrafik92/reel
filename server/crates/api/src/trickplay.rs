@@ -56,11 +56,13 @@ async fn ready(st: &AppState, file_id: i64) -> ApiResult<Generation> {
     if !enabled(&st.db).await? {
         return Err(ApiError::NotFound);
     }
-    sqlx::query_as(&format!("SELECT t.* {CURRENT} AND t.file_id = ?"))
-        .bind(file_id)
-        .fetch_optional(&st.db)
-        .await?
-        .ok_or(ApiError::NotFound)
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT t.* {CURRENT} AND t.file_id = ?"
+    )))
+    .bind(file_id)
+    .fetch_optional(&st.db)
+    .await?
+    .ok_or(ApiError::NotFound)
 }
 
 #[derive(Serialize, ToSchema)]

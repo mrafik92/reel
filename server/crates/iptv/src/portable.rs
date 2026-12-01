@@ -68,11 +68,13 @@ pub async fn stamp_watch(pool: &SqlitePool, user_id: i64, kind: &str, item_id: i
     } else {
         FILL_EPISODES
     };
-    sqlx::query(&format!("{fill} AND user_id = ? AND item_id = ?"))
-        .bind(user_id)
-        .bind(item_id)
-        .execute(pool)
-        .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{fill} AND user_id = ? AND item_id = ?"
+    )))
+    .bind(user_id)
+    .bind(item_id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -110,24 +112,24 @@ pub async fn reattach(pool: &SqlitePool) -> Result<ReattachReport> {
         ("movie", MOVIE_LIVE, movie_target),
         ("episode", EPISODE_LIVE, episode_target),
     ] {
-        let moves: Vec<(i64, i64, i64)> = sqlx::query_as(&format!(
+        let moves: Vec<(i64, i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT user_id, item_id, target FROM \
                (SELECT w.user_id, w.item_id, {target} AS target FROM vod_watch w \
                 WHERE w.kind = ?1 AND w.title_norm IS NOT NULL AND NOT EXISTS ({live})) \
              WHERE target IS NOT NULL AND target <> item_id"
-        ))
+        )))
         .bind(kind)
         .fetch_all(&mut *tx)
         .await?;
         for (user, from, to) in moves {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO vod_watch (user_id, kind, item_id, position_s, duration_s, played, \
                    last_played_at, tmdb_id, title, title_norm, year, season_no, episode_no) \
                  SELECT user_id, kind, ?4, position_s, duration_s, played, last_played_at, \
                    tmdb_id, title, title_norm, year, season_no, episode_no \
                  FROM vod_watch WHERE user_id = ?1 AND kind = ?2 AND item_id = ?3 \
                  {WATCH_UPSERT}"
-            ))
+            )))
             .bind(user)
             .bind(kind)
             .bind(from)

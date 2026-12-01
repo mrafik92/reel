@@ -75,12 +75,13 @@ impl AppState {
 /// replacement or deletion. Cleanup and publication run on the same worker.
 async fn cleanup(st: &AppState, root: &Path) -> Result<()> {
     fs::create_dir_all(root).await?;
-    let keep: HashSet<_> = sqlx::query_as::<_, Generation>(&format!("SELECT t.* {CURRENT}"))
-        .fetch_all(&st.db)
-        .await?
-        .into_iter()
-        .map(Generation::directory)
-        .collect();
+    let keep: HashSet<_> =
+        sqlx::query_as::<_, Generation>(sqlx::AssertSqlSafe(format!("SELECT t.* {CURRENT}")))
+            .fetch_all(&st.db)
+            .await?
+            .into_iter()
+            .map(Generation::directory)
+            .collect();
     let mut entries = fs::read_dir(root).await?;
     while let Some(entry) = entries.next_entry().await? {
         if entry.file_type().await?.is_dir()

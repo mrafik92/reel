@@ -209,11 +209,13 @@ fn report_dto(row: &sqlx::sqlite::SqliteRow, viewer: &User) -> ReportDto {
 }
 
 async fn load_report(st: &AppState, id: i64, viewer: &User) -> ApiResult<ReportDto> {
-    let row = sqlx::query(&format!("{REPORT_SELECT} WHERE r.id = ?"))
-        .bind(id)
-        .fetch_optional(&st.db)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{REPORT_SELECT} WHERE r.id = ?"
+    )))
+    .bind(id)
+    .fetch_optional(&st.db)
+    .await?
+    .ok_or(ApiError::NotFound)?;
     Ok(report_dto(&row, viewer))
 }
 
@@ -336,10 +338,10 @@ pub async fn create_report(
     }
 
     // One open report per title and reason.
-    let open: Option<i64> = sqlx::query_scalar(&format!(
+    let open: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT id FROM item_reports WHERE item_id = ? AND reason = ? AND status IN ({ACTIVE}) \
          ORDER BY id DESC LIMIT 1"
-    ))
+    )))
     .bind(id)
     .bind(b.reason.as_str())
     .fetch_optional(&st.db)
@@ -617,9 +619,9 @@ pub async fn item_reports(
         .ok_or(ApiError::NotFound)?;
     st.require_library(&auth.user, lib).await?;
     settle_reports(&st.db).await?;
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{REPORT_SELECT} WHERE r.item_id = ? AND r.status IN ({ACTIVE}) ORDER BY r.id DESC"
-    ))
+    )))
     .bind(id)
     .fetch_all(&st.db)
     .await?;
@@ -643,17 +645,19 @@ pub async fn list_reports(
     settle_reports(&st.db).await?;
     let rows = match q.status.as_deref().filter(|s| !s.is_empty()) {
         Some(s) => {
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "{REPORT_SELECT} WHERE r.status = ? ORDER BY r.id DESC LIMIT 500"
-            ))
+            )))
             .bind(ReportStatus::parse(s).as_str())
             .fetch_all(&st.db)
             .await?
         }
         None => {
-            sqlx::query(&format!("{REPORT_SELECT} ORDER BY r.id DESC LIMIT 500"))
-                .fetch_all(&st.db)
-                .await?
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{REPORT_SELECT} ORDER BY r.id DESC LIMIT 500"
+            )))
+            .fetch_all(&st.db)
+            .await?
         }
     };
     Ok(Json(rows.iter().map(|r| report_dto(r, &a.user)).collect()))
