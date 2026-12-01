@@ -553,6 +553,27 @@ impl TmdbClient {
         )
     }
 
+    /// This week's trending movies (`tv = false`) or shows, first page, cached 24 h.
+    pub async fn trending_week_cached(&self, tv: bool) -> Result<Paged<SearchResult>> {
+        let kind = if tv { "tv" } else { "movie" };
+        self.get_cached_for(
+            &format!("/trending/{kind}/week"),
+            &[("page", "1".into())],
+            Duration::from_secs(86_400),
+        )
+        .await
+    }
+
+    /// [`Self::trending_week_cached`] if it is cached; never sends a request.
+    pub fn trending_week_if_cached(&self, tv: bool) -> Option<Paged<SearchResult>> {
+        let kind = if tv { "tv" } else { "movie" };
+        self.peek(
+            &format!("/trending/{kind}/week"),
+            &[("page", "1".into())],
+            Duration::from_secs(86_400),
+        )
+    }
+
     /// Person with biography, external ids and combined credits (cached 1 h).
     pub async fn person(&self, id: i64) -> Result<PersonDetails> {
         self.get_cached(

@@ -13,6 +13,7 @@
 //! Titles carry ids, not paths: `item_id` / `vod_id` + `kind` for the title page and a
 //! [`FeedPlay`] for the player, the same ids the web client's link builders already take.
 
+pub(crate) mod badges;
 pub(crate) mod catalog;
 pub(crate) mod categories;
 
@@ -394,23 +395,41 @@ impl FeedCache {
         Ok(plan)
     }
 
-    /// Fetch TMDB recommendations in the background, so a later feed has them.
-    fn warm_recommendations(self: &Arc<Self>, tmdb: &reel_metadata::TmdbClient, tv: bool, id: i64) {
+    /// Run a TMDB lookup in the background, so a later feed finds it in the client's cache.
+    /// `key` dedupes lookups already running: `(tv, tmdb id)`, or `(tv, 0)` for trending.
+    fn warm<F>(self: &Arc<Self>, key: (bool, i64), lookup: F)
+    where
+        F: std::future::Future<Output = reel_metadata::Result<()>> + Send + 'static,
+    {
         {
             let mut w = self.warming.lock().unwrap_or_else(|e| e.into_inner());
-            if w.len() >= MAX_WARMING || !w.insert((tv, id)) {
+            if w.len() >= MAX_WARMING || !w.insert(key) {
                 return;
             }
         }
-        let (me, tmdb) = (self.clone(), tmdb.clone());
+        let me = self.clone();
         tokio::spawn(async move {
-            if let Err(e) = tmdb.recommendations(tv, id).await {
-                tracing::debug!("feed: TMDB recommendations for {id} unavailable: {e}");
+            if let Err(e) = lookup.await {
+                tracing::debug!("feed: TMDB lookup {key:?} unavailable: {e}");
             }
             me.warming
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .remove(&(tv, id));
+                .remove(&key);
+        });
+    }
+
+    fn warm_recommendations(self: &Arc<Self>, tmdb: &reel_metadata::TmdbClient, tv: bool, id: i64) {
+        let tmdb = tmdb.clone();
+        self.warm((tv, id), async move {
+            tmdb.recommendations(tv, id).await.map(drop)
+        });
+    }
+
+    fn warm_trending(self: &Arc<Self>, tmdb: &reel_metadata::TmdbClient, tv: bool) {
+        let tmdb = tmdb.clone();
+        self.warm((tv, 0), async move {
+            tmdb.trending_week_cached(tv).await.map(drop)
         });
     }
 }
@@ -443,7 +462,12 @@ impl Access {
     }
 
     fn sees(&self, t: &CatTitle) -> bool {
-        self.kind.is_none_or(|k| k == t.kind) && (self.item(t).is_some() || self.vod(t).is_some())
+        self.kind.is_none_or(|k| k == t.kind) && self.sees_any_kind(t)
+    }
+
+    /// [`Self::sees`] without the feed's type filter (Top 10 ranks are per kind).
+    fn sees_any_kind(&self, t: &CatTitle) -> bool {
+        self.item(t).is_some() || self.vod(t).is_some()
     }
 }
 
@@ -473,6 +497,12 @@ pub(crate) struct Plan {
     in_list: HashSet<u32>,
     /// Films the user finished (they sink in category rows).
     watched: HashSet<u32>,
+    /// Top 10 position per title, in its kind's list (#352).
+    ranks: HashMap<u32, (usize, TitleKind)>,
+    /// Titles recommended because of a finished title: that title's name.
+    because_of: HashMap<u32, String>,
+    /// When the user last watched each title they watched.
+    last_seen: HashMap<u32, i64>,
 }
 
 /// A title the user played or started, and the latest activity.
@@ -540,6 +570,7 @@ async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan
     }
 
     // Because you watched … (TMDB recommendations, from the cache only)
+    let mut because_of: HashMap<u32, String> = HashMap::new();
     if let Some(tmdb) = &st.tmdb {
         let mut seeds: Vec<(u32, Seen)> = seen
             .iter()
@@ -576,6 +607,7 @@ async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan
                 picked.truncate(ROW_ITEMS);
                 for i in &picked {
                     *used.entry(*i).or_default() += 1;
+                    because_of.entry(*i).or_insert_with(|| t.title.clone());
                 }
                 rows.push(PlanRow {
                     id: format!("because-{}", title_key(t)),
@@ -587,6 +619,71 @@ async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan
                 because += 1;
             }
         }
+    }
+
+    // Top 10 this week (#352): per kind for the rank badges; the row follows the feed's type.
+    let activity = badges::weekly_activity(&st.db, &cat).await?;
+    let trending = |tv: bool, kind: TitleKind| -> Vec<u32> {
+        let Some(tmdb) = &st.tmdb else {
+            return Vec::new();
+        };
+        match tmdb.trending_week_if_cached(tv) {
+            Some(p) => p
+                .results
+                .iter()
+                .filter_map(|r| cat.by_tmdb(kind, r.id))
+                .collect(),
+            None => {
+                st.feed.warm_trending(tmdb, tv);
+                Vec::new()
+            }
+        }
+    };
+    let (trend_movies, trend_shows) = (
+        trending(false, TitleKind::Movie),
+        trending(true, TitleKind::Series),
+    );
+    let (catr, accr) = (&*cat, &access);
+    let of_kind = |k: TitleKind| {
+        move |i: u32| {
+            let t = &catr.titles[i as usize];
+            t.kind == k && accr.sees_any_kind(t)
+        }
+    };
+    let top_movies = badges::rank(&activity, &trend_movies, of_kind(TitleKind::Movie));
+    let top_shows = badges::rank(&activity, &trend_shows, of_kind(TitleKind::Series));
+    let mut ranks: HashMap<u32, (usize, TitleKind)> = HashMap::new();
+    for (list, kind) in [
+        (&top_movies, TitleKind::Movie),
+        (&top_shows, TitleKind::Series),
+    ] {
+        for (n, i) in list.iter().enumerate() {
+            ranks.insert(*i, (n + 1, kind));
+        }
+    }
+    let (top, top_title) = match ft {
+        FeedType::Movie => (top_movies.clone(), "Top 10 movies on Reel this week"),
+        FeedType::Show => (top_shows.clone(), "Top 10 shows on Reel this week"),
+        FeedType::All => (
+            badges::rank(
+                &activity,
+                &badges::interleave(&trend_movies, &trend_shows),
+                |i| access.sees_any_kind(&cat.titles[i as usize]),
+            ),
+            "Top 10 on Reel this week",
+        ),
+    };
+    if top.len() >= MIN_ROW {
+        for i in &top {
+            *used.entry(*i).or_default() += 1;
+        }
+        rows.push(PlanRow {
+            id: "top10".into(),
+            kind: FeedRowKind::Top10,
+            title: top_title.into(),
+            items: top,
+            see_all: None,
+        });
     }
 
     let visible_ids: Vec<u32> = (0..cat.titles.len() as u32).filter(|&i| sees(i)).collect();
@@ -709,6 +806,9 @@ async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan
         cont: cont.into_iter().collect(),
         in_list: list.into_iter().collect(),
         watched,
+        ranks,
+        because_of,
+        last_seen: seen.iter().map(|(i, s)| (*i, s.last)).collect(),
     })
 }
 
@@ -1194,6 +1294,22 @@ async fn hydrate(st: &AppState, u: &AuthUser, plan: &Plan, want: &[u32]) -> ApiR
         })
         .collect();
     let arts = artwork(st, &sg, &tmdb_titles).await?;
+    // New episodes (#352): library shows and IPTV series on this page.
+    let (mut lib_shows, mut vod_series) = (Vec::new(), Vec::new());
+    for &i in want {
+        let t = &cat.titles[i as usize];
+        if t.kind == TitleKind::Series {
+            if let Some(item) = plan.access.item(t) {
+                lib_shows.push(item);
+            }
+            if let (Some(v), Some(last)) = (plan.access.vod(t), plan.last_seen.get(&i)) {
+                vod_series.push((v, *last));
+            }
+        }
+    }
+    let new_lib = badges::library_new_episodes(&st.db, u.id(), &lib_shows).await?;
+    let new_vod = badges::vod_new_episodes(&st.db, &vod_series).await?;
+    let recent_after = now_s() - badges::RECENT_DAYS * 86_400;
     let none = CopyRow::default();
     let mut titles: HashMap<u32, (FeedTitle, Option<Backdrop>)> = HashMap::new();
     for &i in want {
@@ -1295,7 +1411,16 @@ async fn hydrate(st: &AppState, u: &AuthUser, plan: &Plan, want: &[u32]) -> ApiR
             progress,
             remaining_s,
             in_list: plan.in_list.contains(&i),
-            badges: Vec::new(),
+            badges: badges::badges(&badges::Facts {
+                rank: plan.ranks.get(&i).copied(),
+                recently_added: t.added_at >= recent_after,
+                because: plan.because_of.get(&i).cloned(),
+                top_rated: categories::is_top_rated(t),
+                rating: t.rating.map(|r| (r, t.rating_tmdb)),
+                new_episodes: t.kind == TitleKind::Series
+                    && (item.is_some_and(|id| new_lib.contains(&id))
+                        || vod_id.is_some_and(|id| new_vod.contains(&id))),
+            }),
             play,
             alt_play,
         };
