@@ -199,6 +199,9 @@ Settings → Live TV → Providers → Guides: ordered list, per-guide stats, "S
 **qBittorrent**
 URL must be `http://10.10.10.122:8200` (the CT 113 firewall allows only that). qBittorrent 5 cookies (`QBT_SID_*`) are supported.
 
+**Needs manual import on Downloads or Requests**
+Open the Arr instance named on the Reel row, then **Activity → Queue → Manual Import**. Review the reason shown in Reel and select the correct file and episode or movie in Arr. A season pack is shown as one download with the affected episodes listed. For TV, if Sonarr leaves a season-style filename in the library, rename it through Sonarr so the episode has an `SxxEyy` tag Reel can scan.
+
 **Torrent search finds nothing / requests end in `not_found`** (analysis: #66)
 All read-only. Run from the Mac: `ssh minix-local` → `pct exec 105 -- …`. Never print API keys; read them inside
 the container (`sed -n 's:.*<ApiKey>\(.*\)</ApiKey>.*:\1:p' /config/config.xml`).
