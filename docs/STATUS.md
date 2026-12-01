@@ -246,7 +246,7 @@ proposal are in [#102](https://github.com/mrafik92/reel/issues/102#issuecomment-
 | Library | Episodes of a multi-episode file all start at 0:00 (no per-episode offsets) |
 | Downloads | "Common Side Effects" is stuck in Sonarr ("episodes not imported"). That's a Sonarr-side import problem, not Reel |
 | Requests | **Torrent searches fail in bursts, outside Reel** (#66). Root cause: gluetun's DNS-over-TLS to Cloudflare (1.1.1.1:853) times out or gets reset. Prowlarr runs inside gluetun, so every indexer fails at the same moment (`EAI_AGAIN`: 119 of 165 indexer errors from 2026-10-30 to 11-10). The same DoT path feeds gluetun's health check, which caused VPN reconnect loops of 4 h (11-03) and 3 h (11-05). Prowlarr's backoff then reaches Radarr/Sonarr as HTTP 429, and they escalate their own backoff up to 12 h. Requests made in that window search with **0 active indexers**, and Reel marks them `not_found`. There are no Cloudflare/VPN-IP blocks, and Prowlarr↔Arr sync is fine. Fix awaiting owner approval (CT 105): switch gluetun to Proton's in-tunnel DNS, then Retry the 8 `not_found` requests (releases exist for them). Surfacing this in Reel is covered by #67 |
-| Toolchain | Rust 1.100.1 is pinned locally, in CI and for Docker builds (#27). Reel still uses sqlx 0.8 and its bundled SQLite advisory (RUSTSEC-2026-0459, #80) is open. #16 ruled it not reachable from outside and acceptable for go-live (see Security posture) |
+| Toolchain | Rust 1.100.1 is pinned locally, in CI and for Docker builds (#27). sqlx is on 0.9 (#80, 🧪 built): its bundled SQLite (`libsqlite3-sys` 0.40) closes RUSTSEC-2026-0459, and `cargo audit` has no exceptions left (see Security posture) |
 
 ## Security posture
 
@@ -293,16 +293,16 @@ server-wide. That gap is in #128, item 1.
 | Medium | #127 | Admin powers aren't LAN-only. An admin can sign in from the internet with a password alone, and some admin-only routes are outside `/api/v1/admin` (`POST /libraries`, `/libraries/{id}/scan`, `/requests/{id}/approve` and `/decline`, takeover, session kill) |
 | Low | #128 | Bundle of hardening items: Discover availability/progress, signed URLs surviving single logout, no default stream cap, WS ticket map flush, invite codes in debug path logs, library paths shown to users, cast URL and image-scope gating, TMDB fetch concurrency, a stale `?token=` doc string |
 
-**Dependencies** (2026-11-15):
-- `cargo audit`: one vulnerability, RUSTSEC-2026-0459 (#80). One unsound warning, RUSTSEC-2026-0486 (`rustix`
-  1.1.5 xattr functions, via `tempfile`; Reel never calls them, fixed in 1.1.6). The unmaintained `paste`.
-  The existing `rsa` ignore.
+**Dependencies** (2026-12-01, with #27 and #80):
+- `cargo audit`: no vulnerabilities and no ignores. Two warnings remain: RUSTSEC-2026-0486 (`rustix` 1.1.5 xattr
+  functions, only through dev-dependencies, not in the server binary) and the unmaintained `paste` (a proc macro
+  used by `utoipa-axum` at build time).
 - `bun audit`: 9 advisories (1 high, 7 moderate, 1 low), all in `vite`, `esbuild` and `launch-editor`. Those are
   dev-server and build tools only. The image serves prebuilt static files, so none of them reach production.
 - **#80 ruling: accept, not a blocker.** The CVE needs a crafted `reel.db` plus `-wal` pair with mismatched page
   sizes, opened by Reel. Reel opens only its own database in the `0700` data dir. Writing there already means
-  full compromise. Nothing on the network reaches it. #80 stays open for the sqlx 0.9 move (the toolchain allows it since #27), and an
-  ignore entry with this reason may go into `server/.cargo/audit.toml`.
+  full compromise. Nothing on the network reaches it. The sqlx 0.9 move (#80) now removes the
+  advisory: `libsqlite3-sys` 0.40 bundles a fixed SQLite.
 
 **Verdict: GO with conditions** for the Cloudflare DNS-only exposure (#32). All of these must hold before the
 public A record and the `:8443` site go live:
@@ -344,7 +344,7 @@ A three-reviewer council ran on 2026-11-03 (a general reviewer, plus Sonnet and 
 
 **The 2026-11-03 items** (all fixed; re-reviewed by #16 above):
 
-1. ~~Upgrade `quick-xml` to ≥ 0.41; sqlx with sqlite only~~ Fixed (#7, ✅ live): `quick-xml` 0.42 (RUSTSEC-2026-0194/-0195 gone) in the XMLTV and DLNA parsers. sqlx was already built SQLite-only; every crate now uses the one workspace entry and CI fails if `sqlx-mysql`, `sqlx-postgres` or `rsa` enter the build graph. `rsa` (RUSTSEC-2023-0071) stays listed in `Cargo.lock` only, because cargo records disabled optional deps, and is ignored with that reason in `server/.cargo/audit.toml`. Verified on `65bd851` (2026-11-11): guide refresh OK, `&` and accents correct, migrations clean. DLNA discovery on the real TV still to check. A fresh `cargo audit` also found RUSTSEC-2026-0459 (bundled SQLite in `libsqlite3-sys` 0.30), tracked in #80: the fix needs sqlx 0.9, which needs rustc 1.94.
+1. ~~Upgrade `quick-xml` to ≥ 0.41; sqlx with sqlite only~~ Fixed (#7, ✅ live): `quick-xml` 0.42 (RUSTSEC-2026-0194/-0195 gone) in the XMLTV and DLNA parsers. sqlx was already built SQLite-only; every crate now uses the one workspace entry and CI fails if `sqlx-mysql`, `sqlx-postgres` or `rsa` enter the build graph. `rsa` (RUSTSEC-2023-0071) stays listed in `Cargo.lock` only, because cargo records disabled optional deps, and was ignored with that reason in `server/.cargo/audit.toml` until sqlx 0.9 removed it (#80). Verified on `65bd851` (2026-11-11): guide refresh OK, `&` and accents correct, migrations clean. DLNA discovery on the real TV still to check. A fresh `cargo audit` also found RUSTSEC-2026-0459 (bundled SQLite in `libsqlite3-sys` 0.30), tracked in #80: the fix needs sqlx 0.9, which needs rustc 1.94.
 2. ~~IPTV/EPG ingestion budgets: bytes, gzip expansion, line/token sizes, record counts, deadlines~~ Fixed (#8, ✅ live): playlist, guide and Xtream API downloads have byte caps and deadlines, gunzipped guides an expanded-size cap, M3U lines and XML events/attributes/texts length caps, channel/programme/VOD/category lists count caps, and downloaded guides are deleted on every exit path. Limits in `server/crates/iptv/src/limits.rs` (ARCHITECTURE A21). Verified on `65bd851` (2026-11-11): a full refresh succeeds (11,950 channels, 41,338 movies, 15,147 series, ~54k programmes), no limit errors, no leftover temp files.
 3. ~~Logo/TMDB image fetches: streaming size cutoff, single-flight, cache size budget~~ Fixed (#9, 🧪 deployed in `1a39b38`): bodies are cut off at a byte cap (TMDB 32 MiB, logos/VOD 2 MiB) or deadline (30 s / 10 s) while streaming, concurrent fetches of one image share a single download (the lock map is emptied as fetches finish), failures are remembered briefly, and the TMDB and IPTV image caches have disk budgets with LRU eviction (`REEL_IMAGE_CACHE_MAX_MB`, `REEL_IPTV_IMAGE_CACHE_MAX_MB`; ARCHITECTURE A33). Owner check on the live build pending.
 4. ~~Local artwork: canonicalize under the library roots + magic-byte sniff~~ Fixed (#10, 🧪 deployed in `1a39b38`): the image route resolves symlinks, requires a library root, caps size and sniffs magic bytes. Owner check on the real library pending.

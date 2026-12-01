@@ -104,9 +104,9 @@ pub async fn refresh(pool: &SqlitePool) -> Result<DedupReport> {
     let mut rep = DedupReport::default();
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     for (table, _) in TABLES {
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET duplicate = 0 WHERE duplicate = 1"
-        ))
+        )))
         .execute(&mut *tx)
         .await?;
     }
@@ -115,12 +115,12 @@ pub async fn refresh(pool: &SqlitePool) -> Result<DedupReport> {
         for i in 1..ids.len() {
             let earlier = serde_json::to_string(&ids[..i]).unwrap_or_default();
             for (n, (table, key)) in TABLES.iter().enumerate() {
-                let flagged = sqlx::query(&format!(
+                let flagged = sqlx::query(sqlx::AssertSqlSafe(format!(
                     "UPDATE {table} SET duplicate = 1 WHERE source_id = ?1 AND {key} IS NOT NULL \
                      AND EXISTS (SELECT 1 FROM {table} o \
                        WHERE o.source_id IN (SELECT value FROM json_each(?2)) \
                        AND o.{key} = {table}.{key} AND o.missing = 0)"
-                ))
+                )))
                 .bind(ids[i])
                 .bind(&earlier)
                 .execute(&mut *tx)
@@ -159,21 +159,21 @@ async fn move_user_state(tx: &mut sqlx::SqliteConnection, group: &str) -> Result
     const IN_GROUP: &str = "IN (SELECT value FROM json_each(?1))";
     let mut moved = 0;
     // movies
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO vod_watch (user_id, kind, item_id, position_s, duration_s, played, last_played_at) \
          SELECT w.user_id, 'movie', v.id, w.position_s, w.duration_s, w.played, w.last_played_at \
          FROM vod_watch w JOIN vod_movies d ON d.id = w.item_id \
          JOIN vod_movies v ON v.stream_id = d.stream_id AND v.duplicate = 0 AND v.missing = 0 \
          WHERE w.kind = 'movie' AND d.duplicate = 1 AND d.source_id {IN_GROUP} \
            AND v.source_id {IN_GROUP} {WATCH_UPSERT}"
-    ))
+    )))
     .bind(group)
     .execute(&mut *tx)
     .await?;
-    moved += sqlx::query(&format!(
+    moved += sqlx::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM vod_watch WHERE kind = 'movie' AND item_id IN \
          (SELECT id FROM vod_movies WHERE duplicate = 1 AND source_id {IN_GROUP})"
-    ))
+    )))
     .bind(group)
     .execute(&mut *tx)
     .await?
@@ -186,38 +186,38 @@ async fn move_user_state(tx: &mut sqlx::SqliteConnection, group: &str) -> Result
          JOIN vod_episodes ve ON ve.series_pk = vs.id AND ve.ext_id = de.ext_id \
          WHERE ds.duplicate = 1 AND ds.source_id {IN_GROUP} AND vs.source_id {IN_GROUP}"
     );
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO vod_watch (user_id, kind, item_id, position_s, duration_s, played, last_played_at) \
          SELECT w.user_id, 'episode', ve.id, w.position_s, w.duration_s, w.played, w.last_played_at \
          FROM vod_watch w JOIN vod_episodes de ON de.id = w.item_id AND w.kind = 'episode' \
          {episode_map} {WATCH_UPSERT}"
-    ))
+    )))
     .bind(group)
     .execute(&mut *tx)
     .await?;
-    moved += sqlx::query(&format!(
+    moved += sqlx::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM vod_watch WHERE kind = 'episode' AND item_id IN \
          (SELECT de.id FROM vod_episodes de {episode_map})"
-    ))
+    )))
     .bind(group)
     .execute(&mut *tx)
     .await?
     .rows_affected();
     // channel favourites
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT OR IGNORE INTO user_channel_favorites (user_id, channel_id, rank, added_at) \
          SELECT f.user_id, v.id, f.rank, f.added_at FROM user_channel_favorites f \
          JOIN channels d ON d.id = f.channel_id \
          JOIN channels v ON v.ext_id = d.ext_id AND v.duplicate = 0 AND v.missing = 0 \
          WHERE d.duplicate = 1 AND d.source_id {IN_GROUP} AND v.source_id {IN_GROUP}"
-    ))
+    )))
     .bind(group)
     .execute(&mut *tx)
     .await?;
-    moved += sqlx::query(&format!(
+    moved += sqlx::query(sqlx::AssertSqlSafe(format!(
         "DELETE FROM user_channel_favorites WHERE channel_id IN \
          (SELECT id FROM channels WHERE duplicate = 1 AND source_id {IN_GROUP})"
-    ))
+    )))
     .bind(group)
     .execute(&mut *tx)
     .await?

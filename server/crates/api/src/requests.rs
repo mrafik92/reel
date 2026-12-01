@@ -897,7 +897,7 @@ pub async fn list_arr_servers(
     State(st): State<AppState>,
     _a: AdminUser,
 ) -> ApiResult<Json<Vec<ArrServerDto>>> {
-    let rows = sqlx::query(&format!("{ARR_SELECT} ORDER BY id"))
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("{ARR_SELECT} ORDER BY id")))
         .fetch_all(&st.db)
         .await?;
     Ok(Json(rows.iter().map(arr_dto).collect()))
@@ -957,7 +957,7 @@ pub async fn create_arr_server(
         json!({"name": b.name, "kind": b.kind}),
     )
     .await;
-    let row = sqlx::query(&format!("{ARR_SELECT} WHERE id = ?"))
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{ARR_SELECT} WHERE id = ?")))
         .bind(id)
         .fetch_one(&st.db)
         .await?;
@@ -989,7 +989,7 @@ pub async fn update_arr_server(
     Path(id): Path<i64>,
     Json(b): Json<UpdateArrServer>,
 ) -> ApiResult<Json<ArrServerDto>> {
-    let cur = sqlx::query(&format!("{ARR_SELECT} WHERE id = ?"))
+    let cur = sqlx::query(sqlx::AssertSqlSafe(format!("{ARR_SELECT} WHERE id = ?")))
         .bind(id)
         .fetch_optional(&st.db)
         .await?
@@ -1030,7 +1030,7 @@ pub async fn update_arr_server(
         Value::Null,
     )
     .await;
-    let row = sqlx::query(&format!("{ARR_SELECT} WHERE id = ?"))
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{ARR_SELECT} WHERE id = ?")))
         .bind(id)
         .fetch_one(&st.db)
         .await?;
@@ -1062,11 +1062,13 @@ pub async fn delete_arr_server(
 
 async fn delete_row(st: &AppState, table: &str, id: i64) -> ApiResult<StatusCode> {
     // `table` is always a literal from this module.
-    let n = sqlx::query(&format!("DELETE FROM {table} WHERE id = ?"))
-        .bind(id)
-        .execute(&st.db)
-        .await?
-        .rows_affected();
+    let n = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM {table} WHERE id = ?"
+    )))
+    .bind(id)
+    .execute(&st.db)
+    .await?
+    .rows_affected();
     if n > 0 {
         Ok(StatusCode::NO_CONTENT)
     } else {
@@ -1167,7 +1169,7 @@ pub async fn list_download_clients(
     State(st): State<AppState>,
     _a: AdminUser,
 ) -> ApiResult<Json<Vec<DownloadClientDto>>> {
-    let rows = sqlx::query(&format!("{CLIENT_SELECT} ORDER BY id"))
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("{CLIENT_SELECT} ORDER BY id")))
         .fetch_all(&st.db)
         .await?;
     Ok(Json(rows.iter().map(client_dto).collect()))
@@ -1221,7 +1223,7 @@ pub async fn create_download_client(
         json!({"kind": b.kind}),
     )
     .await;
-    let row = sqlx::query(&format!("{CLIENT_SELECT} WHERE id = ?"))
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{CLIENT_SELECT} WHERE id = ?")))
         .bind(id)
         .fetch_one(&st.db)
         .await?;
@@ -1320,7 +1322,7 @@ pub async fn list_notifications(
     State(st): State<AppState>,
     _a: AdminUser,
 ) -> ApiResult<Json<Vec<NotificationDto>>> {
-    let rows = sqlx::query(&format!("{NOTIFY_SELECT} ORDER BY id"))
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!("{NOTIFY_SELECT} ORDER BY id")))
         .fetch_all(&st.db)
         .await?;
     Ok(Json(rows.iter().map(notification_dto).collect()))
@@ -1396,7 +1398,7 @@ pub async fn create_notification(
         json!({"kind": b.kind}),
     )
     .await;
-    let row = sqlx::query(&format!("{NOTIFY_SELECT} WHERE id = ?"))
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!("{NOTIFY_SELECT} WHERE id = ?")))
         .bind(id)
         .fetch_one(&st.db)
         .await?;
@@ -1438,7 +1440,7 @@ pub async fn test_notification(
     _a: AdminUser,
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
-    let t: Target = sqlx::query_as(&format!("{NOTIFY_SELECT} WHERE id = ?"))
+    let t: Target = sqlx::query_as(sqlx::AssertSqlSafe(format!("{NOTIFY_SELECT} WHERE id = ?")))
         .bind(id)
         .fetch_optional(&st.db)
         .await?

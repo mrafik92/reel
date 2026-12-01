@@ -151,7 +151,7 @@ impl RequestsService {
             sql.push_str(" AND user_id = ?");
         }
         sql.push_str(" ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?");
-        let mut q = sqlx::query_as::<_, RequestRow>(&sql);
+        let mut q = sqlx::query_as::<_, RequestRow>(sqlx::AssertSqlSafe(&*sql));
         if let Some(s) = f.status {
             q = q.bind(state_str(s));
         }
@@ -168,9 +168,9 @@ impl RequestsService {
 
     /// Snapshot for `GET /requests/active`: every unfinished request with its latest progress.
     pub async fn active_snapshot(&self) -> Result<Vec<Progress>> {
-        let rows: Vec<RequestRecord> = sqlx::query_as::<_, RequestRow>(&format!(
+        let rows: Vec<RequestRecord> = sqlx::query_as::<_, RequestRow>(sqlx::AssertSqlSafe(format!(
             "SELECT {REQUEST_COLS} FROM requests WHERE status NOT IN ('available','declined') ORDER BY id"
-        ))
+        )))
         .fetch_all(&self.s.pool)
         .await?
         .into_iter()
@@ -243,17 +243,18 @@ impl RequestsService {
         if media_type == MediaType::Movie && s.library_has(media_type, tmdb_id).await? {
             return Err(Error::Conflict("already available in the library".into()));
         }
-        let existing: Vec<RequestRecord> = sqlx::query_as::<_, RequestRow>(&format!(
-            "SELECT {REQUEST_COLS} FROM requests WHERE media_type = ? AND tmdb_id = ?
+        let existing: Vec<RequestRecord> =
+            sqlx::query_as::<_, RequestRow>(sqlx::AssertSqlSafe(format!(
+                "SELECT {REQUEST_COLS} FROM requests WHERE media_type = ? AND tmdb_id = ?
              AND status NOT IN ('declined','failed','not_found')"
-        ))
-        .bind(media_type.as_str())
-        .bind(tmdb_id)
-        .fetch_all(&s.pool)
-        .await?
-        .into_iter()
-        .map(Into::into)
-        .collect();
+            )))
+            .bind(media_type.as_str())
+            .bind(tmdb_id)
+            .fetch_all(&s.pool)
+            .await?
+            .into_iter()
+            .map(Into::into)
+            .collect();
         let covered = existing.iter().any(|e| match (&e.seasons, &seasons) {
             (None, _) => true,
             (Some(_), None) => false,
@@ -477,10 +478,10 @@ impl RequestsService {
     /// requests `available` (TV only from `importing`) and notifies the requester.
     /// Returns the ids that flipped.
     pub async fn mark_available_by_tmdb(&self, tmdb_id: i64) -> Result<Vec<i64>> {
-        let rows: Vec<RequestRecord> = sqlx::query_as::<_, RequestRow>(&format!(
+        let rows: Vec<RequestRecord> = sqlx::query_as::<_, RequestRow>(sqlx::AssertSqlSafe(format!(
             "SELECT {REQUEST_COLS} FROM requests WHERE tmdb_id = ?
              AND status IN ('approved','searching','not_found','queued','downloading','stalled','importing','failed')"
-        ))
+        )))
         .bind(tmdb_id)
         .fetch_all(&self.s.pool)
         .await?
@@ -581,22 +582,23 @@ impl RequestsService {
             crate::ArrKind::Radarr => MediaType::Movie,
             crate::ArrKind::Sonarr => MediaType::Tv,
         };
-        let reqs: Vec<RequestRecord> = sqlx::query_as::<_, RequestRow>(&format!(
-            "SELECT {REQUEST_COLS} FROM requests
+        let reqs: Vec<RequestRecord> =
+            sqlx::query_as::<_, RequestRow>(sqlx::AssertSqlSafe(format!(
+                "SELECT {REQUEST_COLS} FROM requests
              WHERE status NOT IN ('declined','requested')
                AND ((media_type = ?1 AND tmdb_id = ?2) OR (arr_kind = ?3 AND arr_item_id = ?4))
                AND (?5 IS NULL OR arr_id = ?5)"
-        ))
-        .bind(media_type.as_str())
-        .bind(ev.tmdb_id)
-        .bind(source.as_str())
-        .bind(ev.arr_item_id)
-        .bind(server_id)
-        .fetch_all(&s.pool)
-        .await?
-        .into_iter()
-        .map(Into::into)
-        .collect();
+            )))
+            .bind(media_type.as_str())
+            .bind(ev.tmdb_id)
+            .bind(source.as_str())
+            .bind(ev.arr_item_id)
+            .bind(server_id)
+            .fetch_all(&s.pool)
+            .await?
+            .into_iter()
+            .map(Into::into)
+            .collect();
 
         use RequestState::*;
         for req in reqs {

@@ -113,8 +113,8 @@ jobs:
           restore-keys: reel-fixtures-
       - run: cargo fmt --check
       - name: sqlx builds SQLite only (no MySQL/Postgres driver, no rsa)
-        # sqlx-mysql and rsa stay in Cargo.lock (cargo lists disabled optional deps), so cargo-audit
-        # still names RUSTSEC-2023-0071; this proves they are not compiled. See server/.cargo/audit.toml.
+        # sqlx-mysql and sqlx-postgres stay in Cargo.lock (cargo lists disabled optional deps); this proves
+        # they are not compiled. See ARCHITECTURE A22.
         run: |
           for c in sqlx-mysql sqlx-postgres rsa; do
             out=$(cargo tree --locked --workspace --target all -e normal,build -i "$c" 2>/dev/null)

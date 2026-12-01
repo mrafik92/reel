@@ -37,7 +37,10 @@ pub async fn add_library(pool: &SqlitePool, kind: &str, root: &Path) -> i64 {
 }
 
 pub async fn count(pool: &SqlitePool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(pool).await.unwrap()
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 pub fn skip() -> bool {

@@ -173,10 +173,10 @@ pub async fn list_libraries(
     u: AuthUser,
 ) -> ApiResult<Json<Vec<Library>>> {
     let vis = vis_json(&st.visible(&u.user).await?);
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{LIBRARY_SELECT} WHERE {} ORDER BY l.id",
         vis_clause("l.id")
-    ))
+    )))
     .bind(&vis)
     .bind(&vis)
     .fetch_all(&st.db)
@@ -207,10 +207,12 @@ pub async fn create_library(
         serde_json::json!({"name": body.name}),
     )
     .await;
-    let row = sqlx::query(&format!("{LIBRARY_SELECT} WHERE l.id = ?"))
-        .bind(id)
-        .fetch_one(&st.db)
-        .await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{LIBRARY_SELECT} WHERE l.id = ?"
+    )))
+    .bind(id)
+    .fetch_one(&st.db)
+    .await?;
     Ok((StatusCode::CREATED, Json(library_from_row(&row))))
 }
 
@@ -359,7 +361,7 @@ pub async fn library_items(
         sql.push_str(&format!(" AND ({key} {cmp} ? OR ({key} = ? AND i.id > ?))"));
     }
     sql.push_str(&format!(" ORDER BY {key} {dir}, i.id ASC LIMIT ?"));
-    let mut query = sqlx::query(&sql).bind(id);
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(&*sql)).bind(id);
     query = crate::browse::bind_all(query, &fbinds);
     if let Some(c) = &cursor {
         query = if let Some(s) = c.k.as_str() {
@@ -412,11 +414,11 @@ pub async fn get_item(
         summary_from(u.id()),
         st.signer(u.id()),
     );
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{sel}, i.overview, i.runtime_s, i.rating, i.content_rating, i.tmdb_id, \
          i.trailer_youtube_id, (SELECT count(*) FROM media_items c WHERE c.parent_id = i.id) AS children_count \
          {frm} WHERE i.id = ?"
-    ))
+    )))
     .bind(id)
     .fetch_optional(&st.db)
     .await?
@@ -574,10 +576,10 @@ pub async fn item_children(
         summary_from(u.id()),
         st.signer(u.id()),
     );
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{sel}{frm} WHERE i.parent_id = ? \
          ORDER BY COALESCE(i.season_no, 0), COALESCE(i.episode_no, 0), i.id"
-    ))
+    )))
     .bind(id)
     .fetch_all(&st.db)
     .await?;
@@ -601,7 +603,7 @@ async fn recent_in(
         sql.push_str(" AND i.library_id = ?");
     }
     sql.push_str(" ORDER BY i.added_at DESC, i.id DESC LIMIT ?");
-    let mut q = sqlx::query(&sql).bind(vis).bind(vis);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(&*sql)).bind(vis).bind(vis);
     if let Some(l) = library {
         q = q.bind(l);
     }
@@ -664,7 +666,7 @@ pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Hom
     // One entry per title: every film, and the most recently played in-progress episode of each
     // series. The partition key is the show's id for episodes and a negated item id otherwise, so
     // films and episodes without a parent never group with anything.
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "WITH latest AS (SELECT m.id AS item_id, ROW_NUMBER() OVER (PARTITION BY \
             CASE WHEN m.kind = 'episode' AND p.id IS NOT NULL \
                 THEN CASE WHEN p.kind = 'season' THEN COALESCE(p.parent_id, p.id) ELSE p.id END \
@@ -677,7 +679,7 @@ pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Hom
          {sel}{frm} JOIN latest l ON l.item_id = i.id AND l.rn = 1 \
          ORDER BY COALESCE(w.last_played_at, 0) DESC, i.id DESC LIMIT ?",
         vis_clause("m.library_id")
-    ))
+    )))
     .bind(u.id())
     .bind(&vis)
     .bind(&vis)
@@ -686,10 +688,10 @@ pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Hom
     .await?;
     let mut continue_watching = summaries(&st, &rows, &sg).await?;
     attach_series(&st, &mut continue_watching, &sg).await?;
-    let libs: Vec<(i64, String)> = sqlx::query_as(&format!(
+    let libs: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, name FROM libraries WHERE {} ORDER BY id",
         vis_clause("id")
-    ))
+    )))
     .bind(&vis)
     .bind(&vis)
     .fetch_all(&st.db)
@@ -747,13 +749,13 @@ pub async fn search(
         summary_from(u.id()),
         st.signer(u.id()),
     );
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{sel}{frm} WHERE i.kind IN ('movie','show') \
          AND lower(i.title) LIKE ? ESCAPE '\\' AND {} \
          ORDER BY CASE WHEN lower(i.title) LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, \
          COALESCE(i.sort_title, lower(i.title)), i.id LIMIT ?",
         vis_clause("i.library_id")
-    ))
+    )))
     .bind(format!("%{esc}%"))
     .bind(&vis)
     .bind(&vis)

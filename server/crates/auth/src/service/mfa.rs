@@ -360,10 +360,12 @@ impl AuthService {
         let key = format!("passkeylogin:{}", ip_bucket(dev.ip.as_deref()));
         self.limiter.reserve(&key, 10).map_err(AuthError::Locked)?;
         let name: String = username.trim().chars().take(32).collect();
-        let row = sqlx::query(&format!("{USER_SELECT} WHERE u.username = ?"))
-            .bind(&name)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{USER_SELECT} WHERE u.username = ?"
+        )))
+        .bind(&name)
+        .fetch_optional(&self.pool)
+        .await?;
         let user = row
             .map(|r| user_from_row(&r))
             .filter(|u| !u.disabled)
@@ -914,10 +916,12 @@ impl AuthService {
         self.get_user(user_id).await?.ok_or(AuthError::NotFound)?;
         let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         for table in ["user_totp", "user_passkeys", "user_recovery_codes"] {
-            sqlx::query(&format!("DELETE FROM {table} WHERE user_id = ?"))
-                .bind(user_id)
-                .execute(&mut *tx)
-                .await?;
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DELETE FROM {table} WHERE user_id = ?"
+            )))
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
         self.drop_pending_logins(user_id);

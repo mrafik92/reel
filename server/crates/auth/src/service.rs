@@ -509,10 +509,12 @@ impl AuthService {
             ))
             .await;
         }
-        let row = sqlx::query(&format!("{USER_SELECT} WHERE u.username = ?"))
-            .bind(name.as_str())
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{USER_SELECT} WHERE u.username = ?"
+        )))
+        .bind(name.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
         let (user, phc) = match &row {
             Some(r) => (
                 Some(user_from_row(r)),
@@ -707,18 +709,20 @@ impl AuthService {
     // ───────────── users ─────────────
 
     pub async fn get_user(&self, id: i64) -> AuthResult<Option<User>> {
-        Ok(sqlx::query(&format!("{USER_SELECT} WHERE u.id = ?"))
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?
-            .map(|r| user_from_row(&r)))
+        Ok(
+            sqlx::query(sqlx::AssertSqlSafe(format!("{USER_SELECT} WHERE u.id = ?")))
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?
+                .map(|r| user_from_row(&r)),
+        )
     }
 
     /// Accounts that can sign in (excludes the unclaimed seeded admin).
     pub async fn list_users(&self) -> AuthResult<Vec<User>> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{USER_SELECT} WHERE u.password_hash != '!' ORDER BY u.id"
-        ))
+        )))
         .fetch_all(&self.pool)
         .await?;
         Ok(rows.iter().map(user_from_row).collect())

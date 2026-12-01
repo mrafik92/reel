@@ -28,9 +28,9 @@ impl Shared {
         {
             return Ok(s);
         }
-        let row: Option<ArrServerRow> = sqlx::query_as(&format!(
+        let row: Option<ArrServerRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {ARR_COLS} FROM arr_servers WHERE kind = ? ORDER BY is_4k, id LIMIT 1"
-        ))
+        )))
         .bind(kind.as_str())
         .fetch_optional(&self.pool)
         .await?;

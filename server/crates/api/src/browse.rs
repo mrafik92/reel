@@ -32,9 +32,9 @@ pub(crate) enum Bind {
 }
 
 pub(crate) fn bind_all<'q>(
-    mut q: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>>,
+    mut q: sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>,
     binds: &[Bind],
-) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'q>> {
+) -> sqlx::query::Query<'q, sqlx::Sqlite, sqlx::sqlite::SqliteArguments> {
     for b in binds {
         q = match b {
             Bind::I(i) => q.bind(*i),
@@ -267,7 +267,9 @@ pub async fn pick(
     }
     sql.push_str(&fsql);
     sql.push_str(" ORDER BY RANDOM() LIMIT 1");
-    let mut q = sqlx::query(&sql).bind(&vis).bind(&vis);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(&*sql))
+        .bind(&vis)
+        .bind(&vis);
     if let Some(l) = library {
         q = q.bind(l);
     }
@@ -388,10 +390,10 @@ pub async fn browse_lanes(
             l
         }
         None => {
-            let first: Option<i64> = sqlx::query_scalar(&format!(
+            let first: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT id FROM libraries WHERE {} ORDER BY id LIMIT 1",
                 vis_clause("id")
-            ))
+            )))
             .bind(&vis)
             .bind(&vis)
             .fetch_optional(&st.db)
@@ -407,10 +409,10 @@ pub async fn browse_lanes(
         summary_from(u.id()),
         st.signer(u.id()),
     );
-    let rows: Vec<SqliteRow> = sqlx::query(&format!(
+    let rows: Vec<SqliteRow> = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{sel}, i.tmdb_id AS tmdb, w.last_played_at AS lpa{frm} \
          WHERE i.library_id = ? AND i.kind IN ('movie','show')"
-    ))
+    )))
     .bind(lib)
     .fetch_all(&st.db)
     .await?;
@@ -588,7 +590,7 @@ async fn recent_seeds(
     uid: i64,
     vis: &Option<String>,
 ) -> ApiResult<Vec<(i64, String, i64, bool)>> {
-    let rows: Vec<(i64, String, i64, String)> = sqlx::query_as(&format!(
+    let rows: Vec<(i64, String, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT t.id, t.title, t.tmdb_id, t.kind FROM ( \
            SELECT CASE WHEN i.kind = 'episode' THEN COALESCE( \
                     (SELECT p.parent_id FROM media_items p WHERE p.id = i.parent_id AND p.kind = 'season'), \
@@ -599,7 +601,7 @@ async fn recent_seeds(
          JOIN media_items t ON t.id = s.top \
          WHERE t.kind IN ('movie','show') AND t.tmdb_id IS NOT NULL ORDER BY s.lp DESC LIMIT 8",
         vis_clause("i.library_id")
-    ))
+    )))
     .bind(uid)
     .bind(vis)
     .bind(vis)
@@ -681,11 +683,11 @@ pub async fn search_all(
     let sg = st.signer(u.id());
 
     // ── library: titles + cast/crew names ──
-    let titles: Vec<(i64, String, f64)> = sqlx::query_as(&format!(
+    let titles: Vec<(i64, String, f64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT i.id, i.title, CAST(COALESCE(i.rating, 0) AS REAL) FROM media_items i \
          WHERE i.kind IN ('movie','show') AND {}",
         vis_clause("i.library_id")
-    ))
+    )))
     .bind(&vis)
     .bind(&vis)
     .fetch_all(&st.db)
@@ -715,13 +717,13 @@ pub async fn search_all(
     }
     if !matched.is_empty() {
         let ids = serde_json::to_string(&matched.keys().collect::<Vec<_>>()).unwrap_or_default();
-        let credits: Vec<(i64, i64)> = sqlx::query_as(&format!(
+        let credits: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT DISTINCT c.person_id, c.item_id FROM credits c \
              JOIN media_items i ON i.id = c.item_id \
              WHERE c.person_id IN (SELECT value FROM json_each(?)) \
              AND i.kind IN ('movie','show') AND {}",
             vis_clause("i.library_id")
-        ))
+        )))
         .bind(ids)
         .bind(&vis)
         .bind(&vis)
@@ -750,9 +752,9 @@ pub async fn search_all(
     } else {
         let ids = serde_json::to_string(&order.iter().map(|o| o.0).collect::<Vec<_>>())
             .unwrap_or_default();
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{sel}{frm} WHERE i.id IN (SELECT value FROM json_each(?))"
-        ))
+        )))
         .bind(ids)
         .fetch_all(&st.db)
         .await?;
@@ -772,12 +774,12 @@ pub async fn search_all(
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "{sel}{frm} WHERE i.kind = 'episode' AND lower(i.title) LIKE ? ESCAPE '\\' AND {} \
          ORDER BY CASE WHEN lower(i.title) LIKE ? ESCAPE '\\' THEN 0 ELSE 1 END, \
          COALESCE(i.sort_title, lower(i.title)), i.id LIMIT 10",
         vis_clause("i.library_id")
-    ))
+    )))
     .bind(&like)
     .bind(&vis)
     .bind(&vis)
@@ -816,13 +818,13 @@ pub async fn search_all(
     if !person_rows.is_empty() {
         let ids =
             serde_json::to_string(&person_rows.keys().collect::<Vec<_>>()).unwrap_or_default();
-        let rows: Vec<(i64, i64)> = sqlx::query_as(&format!(
+        let rows: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT DISTINCT c.person_id, c.item_id FROM credits c \
              JOIN media_items i ON i.id = c.item_id \
              WHERE c.person_id IN (SELECT value FROM json_each(?)) \
              AND i.kind IN ('movie','show') AND {}",
             vis_clause("i.library_id")
-        ))
+        )))
         .bind(ids)
         .bind(&vis)
         .bind(&vis)

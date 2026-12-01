@@ -123,14 +123,15 @@ impl Tracker {
 
     /// One polling pass. Returns whether any request is still in flight.
     pub async fn tick(&mut self) -> Result<bool> {
-        let active: Vec<RequestRecord> = sqlx::query_as::<_, RequestRow>(&format!(
-            "SELECT {REQUEST_COLS} FROM requests WHERE status IN ({TRACKED_STATES}) ORDER BY id"
-        ))
-        .fetch_all(&self.s.pool)
-        .await?
-        .into_iter()
-        .map(Into::into)
-        .collect();
+        let active: Vec<RequestRecord> =
+            sqlx::query_as::<_, RequestRow>(sqlx::AssertSqlSafe(format!(
+                "SELECT {REQUEST_COLS} FROM requests WHERE status IN ({TRACKED_STATES}) ORDER BY id"
+            )))
+            .fetch_all(&self.s.pool)
+            .await?
+            .into_iter()
+            .map(Into::into)
+            .collect();
         if active.is_empty() {
             self.mem.clear();
             return Ok(false);
