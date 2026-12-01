@@ -63,6 +63,22 @@ function mockMedia(): Plugin {
         res.setHeader("Content-Type", "text/vtt");
         res.end(body);
       });
+      server.middlewares.use("/mock-media/trickplay.jpg", (_req, res) => {
+        const sprite = resolve(dirname(file), "trickplay.jpg");
+        if (!existsSync(sprite) && ensure()) {
+          spawnSync("ffmpeg", [
+            "-v", "error", "-y", "-i", file, "-an", "-vf",
+            "fps=1/10,scale=240:136,tile=3x3", "-frames:v", "1", sprite,
+          ]);
+        }
+        if (!existsSync(sprite)) {
+          res.statusCode = 404;
+          res.end("mock sprite unavailable");
+          return;
+        }
+        res.setHeader("Content-Type", "image/jpeg");
+        createReadStream(sprite).pipe(res);
+      });
       server.middlewares.use("/mock-media/sample.webm", (req, res) => {
         if (!ensure()) {
           res.statusCode = 404;
@@ -134,6 +150,7 @@ export default defineConfig({
     // REEL_PROXY_TARGET=https://reel.example.com bun run dev → develop against a remote server.
     proxy: { "/api": { target: process.env.REEL_PROXY_TARGET || "http://localhost:8420", changeOrigin: true, ws: true, secure: true } },
   },
+  // The TV floor is Chromium 68 (webOS 5). Browser API polyfills load in the entry module.
   // hls.js is lazy-loaded only for HLS sources, so its size doesn't hit first paint.
-  build: { target: "es2019", cssTarget: "chrome68", chunkSizeWarningLimit: 700 },
+  build: { target: ["chrome68", "firefox67", "safari12"], cssTarget: "chrome68", chunkSizeWarningLimit: 700 },
 });

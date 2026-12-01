@@ -1,6 +1,6 @@
 export type RequestState =
   | "requested" | "approved" | "searching" | "not_found" | "queued"
-  | "downloading" | "stalled" | "importing" | "available" | "failed" | "declined";
+  | "downloading" | "stalled" | "importing" | "import_blocked" | "available" | "failed" | "declined";
 
 export interface RequestProgressEvent {
   type: "request_progress";

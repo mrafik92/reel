@@ -340,6 +340,53 @@ impl RequestsService {
         }
     }
 
+    /// Replace a library file through Radarr/Sonarr (#144): blocklist its release, delete it and
+    /// search again. `out` records each step, also when a later one fails.
+    pub async fn replace_file(
+        &self,
+        t: &crate::replace::ReplaceTarget,
+        out: &mut crate::replace::ReplaceOutcome,
+    ) -> Result<()> {
+        self.s.replace_file(t, out).await
+    }
+
+    /// Follow a replacement download like a request (#144): it shows in Requests and Downloads
+    /// and becomes `available` when the new file is imported.
+    pub async fn track_replacement(
+        &self,
+        user_id: i64,
+        t: &crate::replace::ReplaceTarget,
+        out: &crate::replace::ReplaceOutcome,
+        note: &str,
+    ) -> Result<RequestRecord> {
+        let s = &self.s;
+        let (title, poster) = self.tmdb_title(t.media_type, t.tmdb_id).await;
+        let seasons_json = t.season.map(|n| format!("[{n}]"));
+        let (id,): (i64,) = sqlx::query_as(
+            "INSERT INTO requests (user_id, media_type, tmdb_id, seasons_json, status, arr_kind, arr_id,
+                                   arr_item_id, approved_by, title, poster, note)
+             VALUES (?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        )
+        .bind(user_id)
+        .bind(t.media_type.as_str())
+        .bind(t.tmdb_id)
+        .bind(seasons_json)
+        .bind(t.media_type.arr_kind().as_str())
+        .bind(out.server_id)
+        .bind(out.arr_item_id)
+        .bind(user_id)
+        .bind(title)
+        .bind(poster)
+        .bind(note)
+        .fetch_one(&s.pool)
+        .await?;
+        let req = s.get_request(id).await?;
+        s.transition(&req, Progress::basic(&req, RequestState::Searching))
+            .await?;
+        s.wake.notify_one();
+        s.get_request(id).await
+    }
+
     /// Approve (or re-push) a request and send it to the Arr. If the Arr call fails the
     /// request stays `approved` with `note` holding the error (use [`Self::retry`]).
     pub async fn approve(&self, request_id: i64, approver_id: i64) -> Result<RequestRecord> {
@@ -479,7 +526,7 @@ impl RequestsService {
     pub async fn mark_available_by_tmdb(&self, tmdb_id: i64) -> Result<Vec<i64>> {
         let rows: Vec<RequestRecord> = sqlx::query_as::<_, RequestRow>(&format!(
             "SELECT {REQUEST_COLS} FROM requests WHERE tmdb_id = ?
-             AND status IN ('approved','searching','not_found','queued','downloading','stalled','importing','failed')"
+             AND status IN ('approved','searching','not_found','queued','downloading','stalled','importing','import_blocked','failed')"
         ))
         .bind(tmdb_id)
         .fetch_all(&self.s.pool)

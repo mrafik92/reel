@@ -25,11 +25,13 @@ mod episode_segments;
 mod playback;
 pub mod prefs;
 pub mod remote_images;
+pub mod reports;
 mod requests;
 mod routes;
 mod skip_audio;
 mod skip_markers;
 mod stream;
+mod trickplay;
 pub mod vod;
 pub mod vod_genres;
 pub mod ws;
@@ -286,11 +288,15 @@ impl AppState {
         });
     }
 
-    /// Reconcile libraries periodically, including changes the watcher misses on network mounts.
+    /// Prune audit history and periodically reconcile changes the library watcher misses.
     pub fn spawn_library_reconciliation(&self) {
-        let (scanner, db) = (self.scanner.clone(), self.db.clone());
+        let (scanner, db, auth) = (self.scanner.clone(), self.db.clone(), self.auth.clone());
+        let retention_days = self.config.audit_retention_days;
         tokio::spawn(async move {
             loop {
+                if let Err(e) = auth.prune_audit(retention_days).await {
+                    tracing::warn!("audit log pruning failed: {e}");
+                }
                 tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
                 match sqlx::query_scalar::<_, i64>("SELECT id FROM libraries ORDER BY id")
                     .fetch_all(&db)
@@ -626,7 +632,7 @@ async fn forward_events(
                     }
                 }
                 let Ok(items) = st.requests.downloads().await else { continue };
-                let dtos = extras::downloads_for(&st, &user, &items).await;
+                let dtos = extras::downloads_for(&st, &user, session_id, &items).await;
                 dl_active = !dtos.is_empty();
                 let Ok(items_json) = serde_json::to_string(&dtos) else { continue };
                 if items_json != dl_last {
@@ -736,6 +742,11 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(routes::library_items))
         .routes(routes!(routes::get_item))
         .routes(routes!(routes::item_children))
+        .routes(routes!(reports::item_reports, reports::create_report))
+        .routes(routes!(reports::list_reports))
+        .routes(routes!(reports::replace_report))
+        .routes(routes!(reports::close_report))
+        .routes(routes!(reports::fix_match))
         .routes(routes!(routes::home))
         .routes(routes!(routes::search))
         .routes(routes!(routes::image))
@@ -755,6 +766,9 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(playback::admin_sessions))
         .routes(routes!(playback::admin_kill_session))
         .routes(routes!(playback::admin_hwaccel))
+        .routes(routes!(trickplay::settings, trickplay::update_settings))
+        .routes(routes!(trickplay::index))
+        .routes(routes!(trickplay::sprite))
         .routes(routes!(playback::mark_played, playback::mark_unplayed))
         .routes(routes!(routes::image_tmdb))
         .routes(routes!(requests::discover_search))
@@ -840,7 +854,8 @@ pub fn app(state: AppState) -> Router {
             let index: PathBuf = dir.join("index.html");
             let web = axum::Router::new()
                 .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
-                .layer(axum::middleware::from_fn(web_cache_headers));
+                .layer(axum::middleware::from_fn(web_cache_headers))
+                .layer(axum::middleware::from_fn(api_not_found));
             router.fallback_service(web)
         }
         None => router,
@@ -859,7 +874,7 @@ pub fn app(state: AppState) -> Router {
         // spans carry the path only: query strings hold signatures, tokens and tickets
         .layer(
             TraceLayer::new_for_http().make_span_with(|req: &axum::http::Request<_>| {
-                tracing::info_span!("request", method = %req.method(), path = %req.uri().path())
+                tracing::info_span!("request", method = %req.method(), path = %log_path(req.uri().path()))
             }),
         )
         .layer(playlist_compression())
@@ -878,6 +893,22 @@ pub fn app(state: AppState) -> Router {
         ))
         .layer(tower::util::option_layer(cors))
         .layer(axum::middleware::from_fn(media_cors))
+}
+
+/// The request path as logged: path segments that are secrets themselves (an invite code) are
+/// masked, because the default filter logs every request at debug (#128).
+pub fn log_path(path: &str) -> std::borrow::Cow<'_, str> {
+    const SECRET_AFTER: &[&str] = &["/auth/invite/"];
+    for prefix in SECRET_AFTER {
+        if let Some(i) = path.find(prefix) {
+            let start = i + prefix.len();
+            let end = path[start..].find('/').map_or(path.len(), |j| start + j);
+            if end > start {
+                return format!("{}***{}", &path[..start], &path[end..]).into();
+            }
+        }
+    }
+    path.into()
 }
 
 /// gzip/br for HLS playlists only (#112): a VOD media playlist has one line per 4 s segment
@@ -962,6 +993,19 @@ async fn media_cors(req: axum::extract::Request, next: axum::middleware::Next) -
     res
 }
 
+/// An unknown `/api/...` path is a JSON 404, not the web app's `index.html` with a 200 (#128):
+/// clients and scanners shouldn't mistake a missing endpoint for a working one.
+async fn api_not_found(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let p = req.uri().path();
+    if p == "/api" || p.starts_with("/api/") {
+        return axum::response::IntoResponse::into_response(error::ApiError::NotFound);
+    }
+    next.run(req).await
+}
+
 /// Same-origin by default; with `cors_origins` set, those origins may call the API.
 /// Cache policy for the bundled web client: Vite's hashed `/assets/*` are immutable; everything else
 /// (index.html and the SPA fallback for deep links) must be revalidated so a deploy is picked up
@@ -1016,6 +1060,20 @@ mod tests {
     use http_body_util::BodyExt;
     use tower::ServiceExt;
 
+    #[test]
+    fn logged_paths_hide_invite_codes() {
+        assert_eq!(
+            log_path("/api/v1/auth/invite/S3cr3tC0de"),
+            "/api/v1/auth/invite/***"
+        );
+        assert_eq!(
+            log_path("/api/v1/auth/invite/S3cr3tC0de/accept"),
+            "/api/v1/auth/invite/***/accept"
+        );
+        assert_eq!(log_path("/api/v1/items/12"), "/api/v1/items/12");
+        assert_eq!(log_path("/api/v1/admin/invites"), "/api/v1/admin/invites");
+    }
+
     #[tokio::test]
     async fn health_ok() {
         let db = reel_core::db::connect_url("sqlite::memory:").await.unwrap();
@@ -1037,6 +1095,65 @@ mod tests {
         assert!(v.get("version").is_none());
         assert!(v.get("git_sha").is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn unknown_api_paths_are_404_not_the_web_app() {
+        let db = reel_core::db::connect_url("sqlite::memory:").await.unwrap();
+        let dir = std::env::temp_dir().join(format!("reel-spa-{}", std::process::id()));
+        let web = dir.join("web");
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::write(web.join("index.html"), "<!doctype html>reel").unwrap();
+        let cfg = reel_core::Config {
+            data_dir: dir.clone(),
+            web_dir: Some(web),
+            ..Default::default()
+        };
+        let app = app(AppState::new(db, cfg));
+        let call = |uri: &'static str| {
+            let app = app.clone();
+            async move {
+                let res = app
+                    .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap();
+                let status = res.status();
+                let body = res.into_body().collect().await.unwrap().to_bytes();
+                (status, String::from_utf8_lossy(&body).into_owned())
+            }
+        };
+        for uri in ["/api/v1/no-such-endpoint", "/api/v2/items", "/api"] {
+            let (s, body) = call(uri).await;
+            assert_eq!(s, 404, "{uri}");
+            assert!(body.contains("\"error\""), "{uri}: {body}");
+        }
+        // deep links of the web app still get index.html
+        for uri in ["/", "/movies/12", "/apiary"] {
+            let (s, body) = call(uri).await;
+            assert_eq!(s, 200, "{uri}");
+            assert!(body.contains("reel"), "{uri}: {body}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arr_error_pages_stay_in_the_log() {
+        let e: error::ApiError = reel_requests::Error::Remote {
+            status: 500,
+            body: "System.Exception at /opt/radarr/Radarr.dll, ApiKey=abc".into(),
+        }
+        .into();
+        match e {
+            error::ApiError::Status(code, msg) => {
+                assert_eq!(code, 502);
+                assert!(msg.contains("HTTP 500"), "{msg}");
+                assert!(
+                    !msg.contains("radarr/Radarr.dll") && !msg.contains("ApiKey"),
+                    "{msg}"
+                );
+            }
+            _ => panic!("unexpected mapping"),
+        }
     }
 
     #[test]

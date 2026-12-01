@@ -68,6 +68,7 @@ pub fn state_str(s: RequestState) -> &'static str {
         RequestState::Downloading => "downloading",
         RequestState::Stalled => "stalled",
         RequestState::Importing => "importing",
+        RequestState::ImportBlocked => "import_blocked",
         RequestState::Available => "available",
         RequestState::Failed => "failed",
         RequestState::Declined => "declined",
@@ -85,6 +86,7 @@ pub fn parse_state(s: &str) -> Option<RequestState> {
         "downloading" => RequestState::Downloading,
         "stalled" => RequestState::Stalled,
         "importing" => RequestState::Importing,
+        "import_blocked" => RequestState::ImportBlocked,
         "available" => RequestState::Available,
         "failed" => RequestState::Failed,
         "declined" => RequestState::Declined,
@@ -93,7 +95,8 @@ pub fn parse_state(s: &str) -> Option<RequestState> {
 }
 
 /// States the download tracker polls for.
-pub const TRACKED_STATES: &str = "'searching','queued','downloading','stalled','importing'";
+pub const TRACKED_STATES: &str =
+    "'searching','queued','downloading','stalled','importing','import_blocked'";
 
 /// A request row.
 #[derive(Debug, Clone, PartialEq, Serialize)]

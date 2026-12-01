@@ -19,7 +19,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     AppState,
-    auth::{AdminUser, AuthUser, SignedQuery},
+    auth::{AdminUser, AuthUser, Peer, SignedQuery, direct_live_allowed},
     error::{ApiError, ApiResult, ErrorBody},
 };
 
@@ -99,7 +99,7 @@ pub async fn list_channels(
         },
     )
     .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     Ok(Json(rows.iter().map(|c| channel_dto(c, &sg)).collect()))
 }
 
@@ -421,6 +421,7 @@ fn snake<T: Serialize>(v: &T) -> String {
     request_body = TuneBody,
     responses(
         (status = 200, body = TuneResponse),
+        (status = 403, description = "Direct playback is unavailable for this client", body = ErrorBody),
         (status = 404, body = ErrorBody),
         (status = 429, description = "Provider connection limit, user stream limit, or user/server transcode limit reached", body = ErrorBody),
         (status = 503, description = "Channel did not deliver a stream", body = ErrorBody)
@@ -429,11 +430,26 @@ fn snake<T: Serialize>(v: &T) -> String {
 pub async fn tune(
     State(st): State<AppState>,
     u: AuthUser,
+    Peer(peer): Peer,
+    headers: HeaderMap,
     sender: crate::prefs::CastSender,
     Path(id): Path<i64>,
     body: Option<Json<TuneBody>>,
 ) -> ApiResult<Json<TuneResponse>> {
     let b = body.map(|b| b.0).unwrap_or_default();
+    let mode: LiveMode = b.mode.unwrap_or(LiveModeDto::Hls).into();
+    if mode == LiveMode::Direct {
+        if !direct_live_allowed(&st.config, &u.user, peer, &headers) {
+            return Err(ApiError::Forbidden(
+                "Direct Live TV requires server opt-in, IPTV access and a LAN or Tailscale connection".into(),
+            ));
+        }
+        if b.for_cast.unwrap_or(false) {
+            return Err(ApiError::BadRequest(
+                "direct playback can't be combined with for_cast".into(),
+            ));
+        }
+    }
     if let Some(max) = u.user.limits.max_streams {
         let playing = st
             .playback
@@ -453,7 +469,7 @@ pub async fn tune(
             )));
         }
     }
-    let cast = crate::prefs::cast_ctx(&st, b.for_cast.unwrap_or(false), sender.0)?;
+    let cast = crate::prefs::cast_ctx(&st, &u.user, b.for_cast.unwrap_or(false), sender.0)?;
     let profile = match (b.profile, b.preset.as_deref()) {
         (Some(p), _) => Some(crate::prefs::sanitize_profile(&u.user, p)),
         (None, Some(name)) => Some(DeviceProfile::preset(name).ok_or_else(|| {
@@ -469,19 +485,6 @@ pub async fn tune(
         video_copy: p.video.iter().map(|v| v.codec.clone()).collect(),
         audio_copy: p.audio.iter().map(|a| a.codec.clone()).collect(),
     });
-    let mode: LiveMode = b.mode.unwrap_or(LiveModeDto::Hls).into();
-    if mode == LiveMode::Direct {
-        if !st.config.allow_direct_live {
-            return Err(ApiError::Forbidden(
-                "Direct Live TV is not enabled on this server (REEL_ALLOW_DIRECT_LIVE)".into(),
-            ));
-        }
-        if cast.is_some() {
-            return Err(ApiError::BadRequest(
-                "direct playback can't be combined with for_cast".into(),
-            ));
-        }
-    }
     let takeover = u.is_admin() && b.takeover.unwrap_or(false);
     // a live HLS session that re-encodes video is a transcode like a playback one (#13)
     let (user_max, global_max) = st.playback.transcode_caps(
@@ -538,7 +541,7 @@ pub async fn tune(
                 LiveMode::Hls => "index.m3u8",
                 _ => "stream.ts",
             };
-            let url = st.signer(u.id()).url(
+            let url = st.signer(&u).url(
                 &format!("/api/v1/iptv/live/{}/{file}", s.id),
                 &format!("live:{}", s.id),
                 if cast.is_some() {
@@ -699,14 +702,11 @@ pub async fn live_file(
         .await
         .map_err(|_| ApiError::NotFound)?;
     let playlist = file.ends_with(".m3u8");
-    let body: Body = match (playlist, sq.exp, sq.u, sq.sig.as_deref()) {
+    let body: Body = match (playlist, sq.as_query()) {
         // signed playlists: propagate the signature to every relative URI
-        (true, Some(exp), Some(u), Some(sig)) if crate::auth::bearer(&headers).is_none() => {
-            Body::from(crate::stream::sign_playlist(
-                &String::from_utf8_lossy(&bytes),
-                &format!("exp={exp}&u={u}&sig={sig}"),
-            ))
-        }
+        (true, Some(q)) if crate::auth::bearer(&headers).is_none() => Body::from(
+            crate::stream::sign_playlist(&String::from_utf8_lossy(&bytes), &q),
+        ),
         _ => Body::from(bytes),
     };
     let mut res = body.into_response();

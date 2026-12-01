@@ -9,7 +9,9 @@ import type {
   NotificationTarget, PatchUser, ProgressDto, RequestDto, RequestState, SetupStatus, UpdateArrServer, UserDto,
   DiscoverDetailWithCast, PersonDetail, Reviews, DownloadItem, GenreCount, LibraryFilters, BrowseLane, SearchAll,
   CreateOidcProvider, LinkedIdentity, LoginOptions, OidcProviderAdmin, OidcProviderPublic, PatchOidcProvider,
+  TrickplayIndex, TrickplaySettings,
   AccountSecurity, DeviceLinkInfo, DevicePairing, DeviceSession, MfaChallenge, MfaLogin, RecoveryCodes, TotpEnrollment,
+  CreateReport, ReportCreated, ReportDto, ReportStatus,
 } from "./types";
 
 export { ApiError, isAborted, getToken, setToken, onUnauthorized } from "./http";
@@ -99,9 +101,14 @@ export interface Api {
   /** Library search — movies + shows only, plain array. */
   search(q: string, limit?: number): Promise<ItemSummary[]>;
   setPlayed(id: Id, played: boolean): Promise<void>;
+  /** "Report a problem" on a movie or episode (#144). */
+  reportProblem(id: Id, b: CreateReport): Promise<ReportCreated>;
+  /** Open and in-progress reports on one title. */
+  itemReports(id: Id): Promise<ReportDto[]>;
 
   // Playback
   decide(fileId: Id, body: DecideRequest): Promise<DecideResponse>;
+  trickplay(fileId: Id, signal?: AbortSignal): Promise<TrickplayIndex>;
   progress(sessionId: string, body: { position_s: number; paused?: boolean }, keepalive?: boolean): Promise<void>;
   stopPlayback(sessionId: string, keepalive?: boolean): Promise<void>;
 
@@ -140,12 +147,20 @@ export interface Api {
   createDownloadClient(b: CreateDownloadClient): Promise<DownloadClient>;
   deleteDownloadClient(id: number): Promise<void>;
   notifications(): Promise<NotificationTarget[]>;
+  reports(status?: ReportStatus): Promise<ReportDto[]>;
+  /** Blocklist the release, delete the file, search again. */
+  replaceReport(id: number): Promise<ReportDto>;
+  closeReport(id: number, status: "resolved" | "dismissed", note?: string): Promise<ReportDto>;
+  /** Point a movie (or an episode's show) at another TMDB entry. */
+  fixMatch(id: Id, tmdbId: number): Promise<void>;
   createNotification(b: CreateNotification): Promise<NotificationTarget>;
   deleteNotification(id: number): Promise<void>;
   testNotification(id: number): Promise<void>;
   sessions(): Promise<AdminSession[]>;
   killSession(id: string): Promise<void>;
   hwaccel(): Promise<HwAccelStatus>;
+  trickplaySettings(): Promise<TrickplaySettings>;
+  setTrickplaySettings(settings: TrickplaySettings): Promise<TrickplaySettings>;
 }
 
 // Media URLs are server-relative and pre-signed; only the origin is prefixed (TV builds run from file://).
@@ -227,8 +242,11 @@ const httpApi: Api = {
   home: () => http.get("/home"),
   search: (q, limit = 60) => http.get("/search", { q, limit }),
   setPlayed: (id, played) => (played ? http.post(`/items/${id}/played`) : http.del(`/items/${id}/played`)),
+  reportProblem: (id, b) => http.post(`/items/${id}/reports`, b),
+  itemReports: (id) => http.get(`/items/${id}/reports`),
 
   decide: (fileId, body) => http.post(`/playback/${fileId}/decide`, body),
+  trickplay: (id, signal) => http.get(`/playback/${id}/trickplay`, undefined, { signal }),
   progress: (sid, body, keepalive) => http.post(`/playback/${encodeURIComponent(sid)}/progress`, body, { keepalive }),
   stopPlayback: (sid, keepalive) => http.del(`/playback/${encodeURIComponent(sid)}`, { keepalive }),
 
@@ -262,12 +280,18 @@ const httpApi: Api = {
   createDownloadClient: (b) => http.post("/admin/download-clients", b),
   deleteDownloadClient: (id) => http.del(`/admin/download-clients/${id}`),
   notifications: () => http.get("/admin/notifications"),
+  reports: (status) => http.get("/admin/reports", { status }),
+  replaceReport: (id) => http.post(`/admin/reports/${id}/replace`),
+  closeReport: (id, status, note) => http.post(`/admin/reports/${id}/close`, { status, note: note ?? null }),
+  fixMatch: (id, tmdbId) => http.post(`/admin/items/${id}/match`, { tmdb_id: tmdbId }),
   createNotification: (b) => http.post("/admin/notifications", b),
   deleteNotification: (id) => http.del(`/admin/notifications/${id}`),
   testNotification: (id) => http.post(`/admin/notifications/${id}/test`),
   sessions: () => http.get("/admin/sessions"),
   killSession: (id) => http.del(`/admin/sessions/${encodeURIComponent(id)}`),
   hwaccel: () => http.get("/admin/hwaccel"),
+  trickplaySettings: () => http.get("/admin/trickplay"),
+  setTrickplaySettings: (settings) => http.patch("/admin/trickplay", settings),
 };
 
 let impl: Promise<Api> | undefined;
@@ -299,7 +323,7 @@ const READS: Partial<Record<keyof Api, number>> = {
   libraries: TTL, libraryItems: TTL, item: TTL, children: TTL, home: TTL, search: TTL,
   genres: 5 * 60_000, browseLanes: 60_000, searchAll: 60_000,
   discover: 5 * 60_000, discoverDetail: 5 * 60_000, discoverSearch: 60_000,
-  person: 10 * 60_000, reviews: 30 * 60_000,
+  person: 10 * 60_000, reviews: 30 * 60_000, itemReports: 10_000,
 };
 
 function wrap(): Api {

@@ -148,6 +148,7 @@ export function createQueue(db: Db): { tick(): void; list(): DownloadItem[] } {
   const shows = db.byLibrary.get(2)!.map((i) => db.byId.get(i)!);
   const films = db.byLibrary.get(1)!.map((i) => db.byId.get(i)!);
   const harbour = shows[0]!;
+  const blockedShow = shows[1]!;
   const film = films[8]!;
   let nid = 9000;
   const mk = (p: Partial<DownloadItem> & Pick<DownloadItem, "title" | "media_type" | "state">, rate: number, hold = 0): QueueSim => ({
@@ -163,6 +164,12 @@ export function createQueue(db: Db): { tick(): void; list(): DownloadItem[] } {
       season: 3, episode: 10, episode_title: "Breakwater", state: "queued", size_bytes: 2.3e9, release_title: "Harbour.Lights.S03E10.1080p.WEB.H264-NTb" }, 0.015, 8),
     mk({ media_type: "movie", title: film.summary.title, tmdb_id: film.tmdb_id, library_item_id: film.summary.id, poster_url: film.summary.poster_url,
       state: "downloading", progress: 0.71, size_bytes: 18.4e9, release_title: `${film.summary.title.replace(/\s+/g, ".")}.${film.summary.year}.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.7.1-FGT` }, 0.004),
+    ...[1, 2].map((episode) => mk({
+      media_type: "tv", title: blockedShow.summary.title, tmdb_id: blockedShow.tmdb_id, library_item_id: blockedShow.summary.id,
+      poster_url: blockedShow.summary.poster_url, season: 2, episode, download_id: "mock-blocked-pack", state: "import_blocked",
+      progress: 1, size_bytes: 8e9, release_title: `${blockedShow.summary.title.replace(/\s+/g, ".")}.S02.1080p.WEB`,
+      status_text: episode === 1 ? "Single episode file contains all episodes in seasons. Review file name or manually import" : "Already imported",
+    }, 0)),
     mk({ media_type: "movie", title: "The Weather Thief", tmdb_id: 700023, state: "stalled", progress: 0.18, size_bytes: 6.2e9,
       release_title: "The.Weather.Thief.2025.1080p.BluRay.x264-SPARKS", error: "No connections to peers for 14 minutes" }, 0),
     mk({ media_type: "movie", title: "Low Tide Hotel", tmdb_id: 700024, state: "failed", progress: 0.93, size_bytes: 4.4e9,

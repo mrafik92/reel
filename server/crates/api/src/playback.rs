@@ -237,6 +237,30 @@ pub(crate) fn single_variant(
     }]
 }
 
+/// Refuse a new playback session past the user's `max_streams` or the server-wide
+/// `max_sessions` (#128): every live library/VOD session counts, transcoded or not. Returns the
+/// user's live sessions.
+pub(crate) async fn check_stream_caps(
+    st: &AppState,
+    user: &reel_auth::User,
+) -> ApiResult<Vec<reel_playback::session::SessionInfo>> {
+    let all = st.playback.list().await;
+    if let Some(max) = user.limits.max_streams {
+        if all.iter().filter(|s| s.user_id == user.id).count() as i64 >= max {
+            return Err(ApiError::TooManyRequests(format!(
+                "You reached your limit of {max} concurrent stream(s); stop another stream first"
+            )));
+        }
+    }
+    let cap = st.config.max_sessions;
+    if cap > 0 && all.len() >= cap {
+        return Err(ApiError::TooManyRequests(format!(
+            "The server is playing its maximum of {cap} streams; try again when one ends"
+        )));
+    }
+    Ok(all.into_iter().filter(|s| s.user_id == user.id).collect())
+}
+
 /// Re-deciding for the same file on the same device (quality switch, resume position) replaces
 /// the previous session: it neither counts against stream/transcode limits nor lingers.
 pub(crate) async fn replace_previous(
@@ -265,6 +289,7 @@ pub(crate) async fn replace_previous(
     responses(
         (status = 200, body = DecideResponse),
         (status = 400, body = ErrorBody),
+        (status = 403, description = "`for_cast` without the casting permission", body = ErrorBody),
         (status = 404, body = ErrorBody),
         (status = 429, description = "Transcode limit reached", body = ErrorBody)
     )
@@ -276,7 +301,7 @@ pub async fn decide_playback(
     Path(file_id): Path<i64>,
     Json(req): Json<DecideRequest>,
 ) -> ApiResult<Json<DecideResponse>> {
-    let cast = crate::prefs::cast_ctx(&st, req.for_cast.unwrap_or(false), sender.0)?;
+    let cast = crate::prefs::cast_ctx(&st, &u.user, req.for_cast.unwrap_or(false), sender.0)?;
     let profile = match (req.profile, req.preset.as_deref()) {
         (Some(p), _) => crate::prefs::sanitize_profile(&u.user, p),
         (None, name) => {
@@ -319,21 +344,7 @@ pub async fn decide_playback(
     replace_previous(&st, u.id(), &req.device_id, file_id).await;
     let limits = &u.user.limits;
     let max_bitrate_kbps = limits.max_bitrate_kbps;
-    // Concurrent-stream limit (every live session of this user counts).
-    let mine: Vec<_> = st
-        .playback
-        .list()
-        .await
-        .into_iter()
-        .filter(|s| s.user_id == u.id())
-        .collect();
-    if let Some(max) = limits.max_streams {
-        if mine.len() as i64 >= max {
-            return Err(ApiError::TooManyRequests(format!(
-                "You reached your limit of {max} concurrent stream(s); stop another stream first"
-            )));
-        }
-    }
+    let mine = check_stream_caps(&st, &u.user).await?;
     // automatic audio/subtitle choice (client indexes override)
     let prefs = crate::prefs::load(&st, u.id()).await;
     let original = if crate::prefs::wants_original(&prefs) {
@@ -494,7 +505,7 @@ pub async fn decide_playback(
             None,
         ),
     };
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let ttl = if cast.is_some() {
         crate::prefs::Cast::ttl(&st)
     } else {
