@@ -24,6 +24,7 @@ pub fn sanitize_profile_for_tests(
 mod playback;
 pub mod prefs;
 pub mod remote_images;
+pub mod reports;
 mod requests;
 mod routes;
 mod stream;
@@ -729,6 +730,11 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(routes::library_items))
         .routes(routes!(routes::get_item))
         .routes(routes!(routes::item_children))
+        .routes(routes!(reports::item_reports, reports::create_report))
+        .routes(routes!(reports::list_reports))
+        .routes(routes!(reports::replace_report))
+        .routes(routes!(reports::close_report))
+        .routes(routes!(reports::fix_match))
         .routes(routes!(routes::home))
         .routes(routes!(routes::search))
         .routes(routes!(routes::image))
