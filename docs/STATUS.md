@@ -1,4 +1,4 @@
-# Status: 2026-11-27
+# Status: 2026-12-01
 
 The repo is public (#268) so GitHub-hosted Actions minutes are free again; private-repo minutes ran out on 2026-11-18, which stopped CI and image builds. The self-hosted deploy runner is gone: unregistered from GitHub, its deploy access removed, container CT 116 destroyed, and the `deploy` workflow removed, because fork PRs could run code on a self-hosted runner of a public repo. Deploys now run from the owner's Mac with `deploy/ct113/deploy.py`, which still moves shipped tickets to Deployed. `ci.yml` runs on PRs again and `image.yml` skips docs-only pushes. A full-history secrets scan found no live secrets, and the repo's unused Actions secrets are deleted. The default `GITHUB_TOKEN` is read-only and fork PR workflows from all external contributors need approval. Still to do: the owner revokes the old `PROJECT_TOKEN` PAT if it still exists. The public face of the repo is refreshed (#295): a README with screenshots from sample data, the About description and topics, a social preview image in `.github/social-preview.png` (uploaded by hand in Settings → General), and a `SECURITY.md` pointing to GitHub's private vulnerability reporting, which is now turned on.
 
@@ -15,6 +15,8 @@ The webOS direct-play audio selection fix (#255) is built: the player applies th
 Library poster transitions and the title entrance (#252) are built for the web app. Desktop and 1920×1080 TV mode checks cover opening and returning to the selected poster, including reduced motion and the fallback without the browser animation API. Real TV verification remains pending.
 
 The Live TV retune after returning from the background (#248) is built: when the first tune gets no answer because the network isn't back yet (Reel Web on Android), the page waits for the network and retries once instead of showing *Can't reach Reel*; server and provider errors still show at once. Unit tests and Playwright (mock mode, and the live server with the network off on return: one failed request, one retry 2 s later, playing) cover it; the Android emulator and a real phone remain to check.
+
+Intro and credits skipping (#23) is built for local episodes. Verify chapter and audio detection on the library, then try Skip with the arrow keys and OK on a TV.
 
 The native Compose Android app (epic #29) was discarded by the owner on 2026-11-19 after comparing it with Reel Web on the phone, and removed in #260 (ARCHITECTURE A71); its tickets (#29, #185–#196, #209–#218) are closed as not planned and the code stays in git history. Reel Web for Android is the only Android client.
 
@@ -367,6 +369,6 @@ A three-reviewer council ran on 2026-11-03 (a general reviewer, plus Sonnet and 
 3. Verify Tizen on a real TV and the webOS fixes #131/#132; DLNA with the TV IPs; AirPlay/Chromecast.
 4. IPTV VOD playback check on the provider (#3, owner); live HLS quality ladder.
 5. OMDb key for IMDb/RT scores.
-6. Trickplay thumbnails (the scrubber already has the slot), intro/credits skip.
+6. Trickplay thumbnails (the scrubber already has the slot).
 7. Android: Reel Web for Android (epic #225, #226–#232), the WebView client for phones and Android TV; the shell (#226), Back/full screen (#227), recovery (#228), web identity (#229), the TV check (#231, emulator) and local release builds with Taildrop and Obtainium (#232) are built, and the owner verified 0.1.1 on their phone (2026-11-19); open: the web-player issues #245–#248 and a real Android TV. The Compose app (epic #29) was dropped for it on 2026-11-19 and removed in #260. iOS later.
 8. Per-episode offsets for multi-episode files.
