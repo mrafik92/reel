@@ -57,6 +57,9 @@ pub struct BuildParams<'a> {
     pub source_video_codec: Option<&'a str>,
     pub source_hdr: Hdr,
     pub burn_in: Option<BurnIn>,
+    /// Decode in software even where the backend could decode in hardware; frames are uploaded
+    /// for the hardware filters and encoder. Set after a hardware decode failed (#316).
+    pub sw_decode: bool,
     pub start_segment: u32,
     pub segment_secs: u32,
     pub out_dir: &'a Path,
@@ -105,6 +108,17 @@ fn hw_decode(hw: &HwAccel, burn: bool, tonemap: bool) -> bool {
     match hw {
         HwAccel::Vaapi { .. } => !burn,
         HwAccel::Qsv { .. } => !burn && !tonemap,
+        _ => false,
+    }
+}
+
+/// Does this run decode the video on the GPU (`-hwaccel …`)? Only encodes do, never with burn-in
+/// or [`BuildParams::sw_decode`].
+pub fn decodes_in_hardware(p: &BuildParams<'_>) -> bool {
+    match &p.decision.video {
+        VideoAction::Encode { tonemap, .. } => {
+            !p.sw_decode && hw_decode(p.hwaccel, p.burn_in.is_some(), *tonemap)
+        }
         _ => false,
     }
 }
@@ -191,9 +205,7 @@ fn build_inner(p: &BuildParams<'_>, plan: Option<&crate::plan::SegmentPlan>) -> 
     // an encode on a plan (source keyframes or the fixed grid): IDR frames only at the plan's
     // boundaries, one file per segment
     let aligned = plan.filter(|_| encode.is_some());
-    let burn = p.burn_in.is_some();
-    let tonemap = encode.is_some_and(|e| e.4);
-    let hwdec = encode.is_some() && hw_decode(p.hwaccel, burn, tonemap);
+    let hwdec = decodes_in_hardware(p);
 
     if encode.is_some() {
         match p.hwaccel {
@@ -573,6 +585,7 @@ mod tests {
             source_video_codec: Some("h264"),
             source_hdr: Hdr::None,
             burn_in: None,
+            sw_decode: false,
             start_segment: start,
             segment_secs: 4,
             out_dir: Path::new("/tmp/o"),
@@ -647,6 +660,26 @@ mod tests {
             "{HEAD} -init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi -copyts"
         )));
         assert!(got.contains("-vf tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709,scale_vaapi=w=1280:h=720:format=nv12 -c:v h264_vaapi -profile:v high -rc_mode VBR -b:v 4000k -maxrate 4800k -bufsize 8000k"));
+    }
+
+    #[test]
+    fn vaapi_software_decode_uploads_frames_for_the_vaapi_encoder() {
+        // #316: a source the GPU can't decode is decoded on the CPU and uploaded
+        let hw = HwAccel::vaapi("/dev/dri/renderD128");
+        let d = dec(enc(true), aac());
+        let mut p = params(&d, &hw, 0);
+        p.sw_decode = true;
+        assert!(!decodes_in_hardware(&p));
+        let got = s(build_args(&p));
+        assert!(got.starts_with(&format!(
+            "{HEAD} -init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -copyts"
+        )));
+        assert!(!got.contains("-hwaccel "), "{got}");
+        assert!(got.contains(&format!(
+            "-vf {SW_TONEMAP},format=nv12,hwupload,scale_vaapi=w=1280:h=720:format=nv12 -c:v h264_vaapi"
+        )));
+        p.sw_decode = false;
+        assert!(decodes_in_hardware(&p));
     }
 
     #[test]

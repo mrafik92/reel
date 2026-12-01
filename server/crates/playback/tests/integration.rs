@@ -668,42 +668,99 @@ async fn copy_mode_playlist_follows_real_keyframes() {
     mgr.shutdown().await;
 }
 
+fn request_for_file(path: &Path, file_id: i64, user: i64) -> StartRequest {
+    let mut r = request(path, full_transcode(), user, 0.0);
+    r.file.id = file_id;
+    r
+}
+
 #[tokio::test]
-async fn failing_hw_backend_falls_back_to_software_and_is_marked_degraded() {
+async fn failing_hw_backend_falls_back_to_software_for_that_file_only() {
     if !have_ffmpeg() {
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
     let src = make_source(tmp.path());
     let bogus = HwAccel::vaapi("/dev/dri/renderD999");
-    let mgr = SessionManager::new(SessionConfig::new(tmp.path()), bogus);
+    let mgr = SessionManager::new(SessionConfig::new(tmp.path()), bogus.clone());
     let info = mgr
-        .create_session(request(&src, full_transcode(), 1, 0.0))
+        .create_session(request_for_file(&src, 1, 1))
         .await
         .unwrap();
     assert_eq!(info.hwaccel, "vaapi");
+    // the bogus device fails the hardware decode, then VAAPI itself; software produces the segment
     let seg = mgr.segment_path(&info.id, "seg_00000.m4s").await.unwrap();
     assert!(std::fs::metadata(seg).unwrap().len() > 0);
     assert_eq!(mgr.session(&info.id).await.unwrap().hwaccel, "software");
-    assert_eq!(mgr.degraded_backends(), vec!["vaapi".to_string()]);
-    assert_eq!(mgr.effective_hwaccel(), HwAccel::Software);
-    // later sessions start in software directly
+    // #316: one file's failure does not move every other file to software
+    assert!(mgr.degraded_backends().is_empty());
+    assert_eq!(mgr.effective_hwaccel(), bogus);
+    assert_eq!(mgr.hwaccel_for_file(1), (HwAccel::Software, false));
+    assert_eq!(mgr.hwaccel_for_file(2), (bogus.clone(), false));
+    // the same file starts in software directly, another one on the GPU
     let again = mgr
-        .create_session(request(&src, full_transcode(), 2, 0.0))
+        .create_session(request_for_file(&src, 1, 2))
         .await
         .unwrap();
     assert_eq!(again.hwaccel, "software");
-    // status overlay
+    let other = mgr
+        .create_session(request_for_file(&src, 2, 3))
+        .await
+        .unwrap();
+    assert_eq!(other.hwaccel, "vaapi");
     let mut detected = reel_playback::HwAccelStatus::software();
-    detected.selected = HwAccel::vaapi("/dev/dri/renderD999");
+    detected.selected = bogus.clone();
     let st = mgr.hwaccel_status(&detected);
-    assert_eq!(st.degraded, vec!["vaapi".to_string()]);
+    assert!(st.degraded.is_empty());
+    assert_eq!(st.selected, bogus);
+    mgr.shutdown().await;
+}
+
+#[tokio::test]
+async fn hw_backend_failing_on_several_files_is_marked_degraded_everywhere() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let src = make_source(tmp.path());
+    let bogus = HwAccel::vaapi("/dev/dri/renderD999");
+    let mut cfg = SessionConfig::new(tmp.path());
+    cfg.hw_degrade_files = 2;
+    let mgr = SessionManager::new(cfg, bogus.clone());
+    for (file, user) in [(1, 1), (2, 2)] {
+        let info = mgr
+            .create_session(request_for_file(&src, file, user))
+            .await
+            .unwrap();
+        let seg = mgr.segment_path(&info.id, "seg_00000.m4s").await.unwrap();
+        assert!(std::fs::metadata(seg).unwrap().len() > 0);
+        assert_eq!(mgr.session(&info.id).await.unwrap().hwaccel, "software");
+    }
+    assert_eq!(
+        mgr.degraded_backends(),
+        vec!["vaapi-decode".to_string(), "vaapi".to_string()]
+    );
+    assert_eq!(mgr.effective_hwaccel(), HwAccel::Software);
+    // a file that never failed now starts in software too
+    let third = mgr
+        .create_session(request_for_file(&src, 3, 3))
+        .await
+        .unwrap();
+    assert_eq!(third.hwaccel, "software");
+    let mut detected = reel_playback::HwAccelStatus::software();
+    detected.selected = bogus;
+    let st = mgr.hwaccel_status(&detected);
+    assert_eq!(
+        st.degraded,
+        vec!["vaapi-decode".to_string(), "vaapi".to_string()]
+    );
     assert_eq!(st.selected, HwAccel::Software);
     mgr.shutdown().await;
 }
 
 #[tokio::test]
-async fn failing_low_power_encoder_steps_down_to_regular_vaapi_then_software() {
+async fn failing_low_power_encoder_steps_down_to_regular_vaapi_then_software_decode_then_software()
+{
     if !have_ffmpeg() {
         return;
     }
@@ -716,14 +773,16 @@ async fn failing_low_power_encoder_steps_down_to_regular_vaapi_then_software() {
             hevc: true,
         },
     };
-    let mgr = SessionManager::new(SessionConfig::new(tmp.path()), lp.clone());
+    let mut cfg = SessionConfig::new(tmp.path());
+    cfg.hw_degrade_files = 1;
+    let mgr = SessionManager::new(cfg, lp.clone());
     let info = mgr
         .create_session(request(&src, full_transcode(), 1, 0.0))
         .await
         .unwrap();
     assert_eq!(info.hwaccel, "vaapi");
     assert_eq!(info.encoder.as_deref(), Some("h264_vaapi (low power)"));
-    // the bogus device fails both VAAPI attempts; software produces the segment
+    // the bogus device fails every VAAPI attempt; software produces the segment
     let seg = mgr.segment_path(&info.id, "seg_00000.m4s").await.unwrap();
     assert!(std::fs::metadata(seg).unwrap().len() > 0);
     let now = mgr.session(&info.id).await.unwrap();
@@ -731,7 +790,11 @@ async fn failing_low_power_encoder_steps_down_to_regular_vaapi_then_software() {
     assert_eq!(now.encoder.as_deref(), Some("libx264"));
     assert_eq!(
         mgr.degraded_backends(),
-        vec!["vaapi-lp".to_string(), "vaapi".to_string()]
+        vec![
+            "vaapi-lp".to_string(),
+            "vaapi-decode".to_string(),
+            "vaapi".to_string()
+        ]
     );
     assert_eq!(mgr.effective_hwaccel(), HwAccel::Software);
     let mut detected = reel_playback::HwAccelStatus::software();
