@@ -1,4 +1,4 @@
-import { detectDeviceProfile } from "../../../packages/ui/src/profile";
+import { detectDeviceProfile, withoutDirectPlay } from "../../../packages/ui/src/profile";
 
 /**
  * Stand-in for the @reel/ui barrel, which pulls in Solid components. Bun shares `mock.module` across
@@ -17,6 +17,7 @@ export const uiMock = () => ({
   deviceNameFor: () => "Web",
   presetFor: () => "web_chrome",
   detectDeviceProfile,
+  withoutDirectPlay,
   isTvUserAgent: () => false,
   getServerUrl: () => "https://reel.test",
   onServerUrlChange: () => undefined,
