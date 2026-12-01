@@ -59,6 +59,8 @@ cargo run -q -p reel-api --bin export-openapi > openapi.json   # after any API c
 
 # clients (bun workspaces; pnpm is not installed)
 cd clients && bun install && bun run typecheck && bun run build
+# Chromium 68 (webOS 5) guard over the build (#304); locally, point REEL_CHROME at an installed Chrome
+cd apps/web && REEL_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" bun run check:chromium68
 # regenerate API types after server API changes:
 #   apps/web: src/api/openapi.d.ts from server/openapi.json (see the package scripts)
 ```
