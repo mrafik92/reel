@@ -19,33 +19,11 @@ export type EpgChannel = S["EpgChannel"];
 export type LiveMode = S["LiveModeDto"];
 export type TuneBody = S["TuneBody"];
 export type TuneResponse = S["TuneResponse"];
-/** Import result of one guide (provider's own first, then `epg_urls` in order). URLs credential-masked. */
-export interface EpgSourceStat {
-  url: string;
-  provider: boolean;
-  channels: number;
-  programmes: number;
-  matched: number;
-  /** Channels with a match in this guide even if an earlier guide supplies them (newer servers). */
-  available?: number | null;
-  last_error?: string | null;
-  last_at?: number | null;
-}
-/** Guide fields added server-side (multiple guide URLs); the generated schema predates them. */
-export interface GuideFields {
-  epg_urls?: string[];
-  epg_sources?: EpgSourceStat[];
-  epg_channel_count?: number;
-  epg_programme_count?: number;
-  epg_matched_channels?: number;
-  /** `xmltv` | `per_channel` | `none` */
-  epg_mode?: string;
-  epg_note?: string | null;
-}
-export type SourceDto = S["SourceDto"] & GuideFields;
+export type EpgSourceStat = S["EpgSourceDto"];
+export type SourceDto = S["SourceDto"];
 /** `epg_url` is deprecated — send `epg_urls` (full list, precedence order). */
-export type SourceBody = Omit<S["SourceBody"], "epg_url"> & { epg_urls?: string[] | null };
-export type SourcePatch = Omit<S["SourcePatch"], "epg_url"> & { epg_urls?: string[] | null };
+export type SourceBody = Omit<S["SourceBody"], "epg_url">;
+export type SourcePatch = Omit<S["SourcePatch"], "epg_url">;
 export type SourceTest = S["SourceTest"];
 export type AccountDto = S["AccountDto"];
 export type AdminChannel = S["AdminChannel"];

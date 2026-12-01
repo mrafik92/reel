@@ -58,6 +58,10 @@ CT 113:  deploy/ct113/deploy.py on the Mac  (ssh minix-local → pct exec 113 �
   and installed with `dpkg -i`, falling back to `apt-get` on a miss or any error. The OpenAPI check runs
   `target/debug/export-openapi`, which the test build already linked (`cargo run` would rebuild with the
   non-test feature set).
+- The `clients` job regenerates both the SDK and web API declarations from the committed
+  `server/openapi.json` and fails if either file differs. After exporting a changed server spec, run
+  `bun run --filter @reel/sdk generate` and `bun run --filter @reel/web gen:api` in `clients/` and
+  commit both outputs with the spec.
 - No sccache: it can only cache the workspace library crates (~25 s of compile; `reel-api`, the biggest,
   changes in most PRs). Test binaries and linking, the other ~95 s, can't be cached, and dependencies
   already come from the Rust cache.
@@ -114,6 +118,7 @@ Backlog → To do → Implementing → Reviewing → **Deployed** (automatic, `d
 |---|---|---|
 | `REEL_DATA_DIR` | `/appdata` | DB, caches, signing key |
 | `REEL_PUBLIC_URL` | `https://reel.rafikii.co` | Invite links; never derive URLs from Host. Also the passkey relying party and the provider redirect URI: **changing the hostname invalidates every passkey** |
+| `REEL_AUDIT_RETENTION_DAYS` | unset (`90`) | Audit rows older than this many days are deleted at startup and roughly every six hours. Values below one day use one day. SQLite reuses freed pages for future writes |
 | `REEL_REQUIRE_ADMIN_2FA` | unset (on) | An admin needs a passkey or authenticator app for admin actions (#146). `false`/`0` is the recovery lever if an admin can't enroll; it doesn't remove a factor from login |
 | `REEL_CAST_BASE_URL` | `http://10.10.10.207:8420` | Absolute LAN URLs for DLNA TVs, and for Chromecast/AirPlay when the sender is on the home LAN. Senders anywhere else get their cast URLs on `REEL_PUBLIC_URL`, because their TV is on their network, not the server's (#309) |
 | `REEL_CAST_LAN_NETWORKS` | `10.10.10.0/24,!10.10.10.1` (in `/root/reel/.env`) | Which senders count as "on the home LAN" for cast URLs (#309). CIDRs, comma-separated; `!` excludes. `10.10.10.1` is excluded because Tailscale clients arrive routed through OPNsense with that address, and their TV is wherever they are. Unset = any private address except Tailscale's |

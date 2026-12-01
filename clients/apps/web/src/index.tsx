@@ -1,3 +1,4 @@
+import "./lib/tvPolyfills";
 import "./lib/startupTiming";
 import { rememberPoster } from "./lib/posterMotion";
 import { render } from "solid-js/web";
