@@ -9,7 +9,7 @@ use std::{
 use axum::{
     Router,
     body::Body,
-    extract::State,
+    extract::{ConnectInfo, State},
     http::{Request, Response, StatusCode, header},
     response::IntoResponse,
     routing::get as route_get,
@@ -1598,7 +1598,14 @@ async fn direct_live_is_opt_in_holds_the_provider_slot_and_needs_a_heartbeat() {
     assert_eq!(me["direct_live"], false);
     off.state.iptv.shutdown().await;
 
-    let e = env(|c| c.allow_direct_live = true).await;
+    let mut e = env(|c| c.allow_direct_live = true).await;
+    // the same account from an internet address (#126)
+    let public = e.admin.clone().layer(axum::Extension(ConnectInfo(
+        "203.0.113.8:1234".parse::<std::net::SocketAddr>().unwrap(),
+    )));
+    e.admin = e.admin.layer(axum::Extension(ConnectInfo(
+        "192.168.1.20:1234".parse::<std::net::SocketAddr>().unwrap(),
+    )));
     add_source(&e, &prov, Some(1)).await;
     let (news, sport) = (
         channel_id(&e, "UK News HD").await,
@@ -1606,6 +1613,27 @@ async fn direct_live_is_opt_in_holds_the_provider_slot_and_needs_a_heartbeat() {
     );
     let (_, me) = get(&e.admin, "/api/v1/me").await;
     assert_eq!(me["direct_live"], true);
+    // from the internet it is neither offered nor honoured, and no provider slot is taken (#126)
+    let (_, me) = get(&public, "/api/v1/me").await;
+    assert_eq!(me["direct_live"], false);
+    let (s, v) = send(
+        &public,
+        "POST",
+        &format!("/api/v1/iptv/channels/{news}/tune"),
+        Some(json!({"mode":"direct"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    assert!(!v.to_string().contains("/live/"), "{v}");
+    assert_eq!(
+        e.state
+            .iptv
+            .hub()
+            .connections_by_source()
+            .values()
+            .sum::<usize>(),
+        0
+    );
     let (bob, _) = user_app(&e, "bob").await;
     let tune = |app: &Router, id: i64, body: Value| {
         let app = app.clone();

@@ -8,7 +8,7 @@
 | Piece | Where | Notes |
 |---|---|---|
 | Reel container | Proxmox `minix` → **CT 113** (`plex`, 10.10.10.207) | `/root/reel/docker-compose.yml` + `.env` (root-only). Shares the iGPU (`/dev/dri`) and the read-only media mount with Plex |
-| Data | CT 113 `/opt/appdata/reel` → container `/appdata` | `reel.db` (SQLite WAL), `signing.key`, image/transcode caches. Owned by uid 1000 (the container's `reel` user); Reel keeps the dir `0700` and the key and DB files `0600` (tightened at startup, #14), so other readers need uid 1000 or root |
+| Data | CT 113 `/opt/appdata/reel` → container `/appdata` | `reel.db` (SQLite WAL), `signing.key`, image/transcode caches, seek-preview sprites in `trickplay/` (a few MB per film; safe to delete, the worker rebuilds them after the matching `trickplay_files` rows are removed). Owned by uid 1000 (the container's `reel` user); Reel keeps the dir `0700` and the key and DB files `0600` (tightened at startup, #14), so other readers need uid 1000 or root |
 | Media | `/mnt/media/media` → container `/data` (ro) | Same paths as Radarr/Sonarr (`/data/media/...`), so webhooks need no path mapping |
 | TLS / name | Caddy **CT 107** (10.10.10.73, Caddy 2.11.7 + `dns.providers.cloudflare` only), LAN block `*.rafikii.co` on :443 → `@reel host reel.rafikii.co` → `10.10.10.207:8420` (`flush_interval -1`, `Alt-Svc: clear`) | LAN only. Backups: `/etc/caddy/Caddyfile.pre-reel-*` (h3 change: `Caddyfile.pre-reel-h3-20261115T034930Z`). CT 107 also has a **public listener :8443** (WAN TCP/443 is DNATed there) for immich, ha and plex, with h3 off (`servers :8443 { protocols h1 h2 }`); Reel has no site on it yet. Unit: drop-in `/etc/systemd/system/caddy.service.d/no-environ.conf` replaces the packaged `caddy run --environ` (it printed the Cloudflare token to the journal) with plain `caddy run`; `override.conf` loads `/etc/caddy/cloudflare.env`. Ready-to-apply Reel edge: [`deploy/ct107/reel.caddy`](../deploy/ct107/reel.caddy), runbook [below](#public-edge-caddy-ct-107) |
 | DNS | Technitium `10.10.10.2` zone `reel.rafikii.co` → A `10.10.10.73` | API token at `/root/.technitium-token` on minix |
@@ -58,6 +58,10 @@ CT 113:  deploy/ct113/deploy.py on the Mac  (ssh minix-local → pct exec 113 �
   and installed with `dpkg -i`, falling back to `apt-get` on a miss or any error. The OpenAPI check runs
   `target/debug/export-openapi`, which the test build already linked (`cargo run` would rebuild with the
   non-test feature set).
+- The `clients` job regenerates both the SDK and web API declarations from the committed
+  `server/openapi.json` and fails if either file differs. After exporting a changed server spec, run
+  `bun run --filter @reel/sdk generate` and `bun run --filter @reel/web gen:api` in `clients/` and
+  commit both outputs with the spec.
 - No sccache: it can only cache the workspace library crates (~25 s of compile; `reel-api`, the biggest,
   changes in most PRs). Test binaries and linking, the other ~95 s, can't be cached, and dependencies
   already come from the Rust cache.
@@ -114,11 +118,13 @@ Backlog → To do → Implementing → Reviewing → **Deployed** (automatic, `d
 |---|---|---|
 | `REEL_DATA_DIR` | `/appdata` | DB, caches, signing key |
 | `REEL_PUBLIC_URL` | `https://reel.rafikii.co` | Invite links; never derive URLs from Host. Also the passkey relying party and the provider redirect URI: **changing the hostname invalidates every passkey** |
+| `REEL_AUDIT_RETENTION_DAYS` | unset (`90`) | Audit rows older than this many days are deleted at startup and roughly every six hours. Values below one day use one day. SQLite reuses freed pages for future writes |
 | `REEL_REQUIRE_ADMIN_2FA` | unset (on) | An admin needs a passkey or authenticator app for admin actions (#146). `false`/`0` is the recovery lever if an admin can't enroll; it doesn't remove a factor from login |
 | `REEL_CAST_BASE_URL` | `http://10.10.10.207:8420` | Absolute LAN URLs for DLNA TVs, and for Chromecast/AirPlay when the sender is on the home LAN. Senders anywhere else get their cast URLs on `REEL_PUBLIC_URL`, because their TV is on their network, not the server's (#309) |
 | `REEL_CAST_LAN_NETWORKS` | `10.10.10.0/24,!10.10.10.1` (in `/root/reel/.env`) | Which senders count as "on the home LAN" for cast URLs (#309). CIDRs, comma-separated; `!` excludes. `10.10.10.1` is excluded because Tailscale clients arrive routed through OPNsense with that address, and their TV is wherever they are. Unset = any private address except Tailscale's |
-| `REEL_ALLOW_DIRECT_LIVE` | unset (`false`) | Lets devices play Live TV straight from the provider (opt-in per device). Turning it on sends the provider login (it is part of the stream URL) to those devices. On CT 113 it goes in `/root/reel/.env` (the compose loads it with `env_file`) |
+| `REEL_ALLOW_DIRECT_LIVE` | `true` on CT 113 (server default `false`) | Lets LAN and Tailscale clients with IPTV access opt in per device to play Live TV straight from the provider (#126). Direct playback sends the provider login in the stream URL. Set the value in `/root/reel/.env` on CT 113 (compose loads it via `env_file`) |
 | `REEL_MAX_TRANSCODES` / `REEL_MAX_USER_TRANSCODES` | `3` / `2` | Transcode caps, shared by playback and live TV: a live channel whose video is re-encoded counts once per viewer for the user and once per channel server-wide |
+| `REEL_MAX_SESSIONS` | unset (`32`) | Library and VOD playback sessions at once, server-wide, transcoded or not (#128). `0` = no cap. Live TV is bounded by the provider's connections instead |
 | `REEL_TRUST_PROXY_HEADERS` | `true` | Deprecated: believes `X-Forwarded-For` from **any** private-range peer, so any LAN host can choose its client IP. Logs a warning at startup. **Not set on CT 113** since 2026-11-15 (replaced by `REEL_TRUSTED_PROXIES`) |
 | `REEL_TRUSTED_PROXIES` | `10.10.10.73` | Proxies whose `X-Forwarded-For` is believed (comma-separated for more): Caddy CT 107 only. The client is the right-most XFF entry that isn't a trusted proxy. Startup logs `client IP taken from X-Forwarded-For of these proxies proxies=["10.10.10.73"]`. Set since 2026-11-15 (build `1a39b38`; older builds only took `[10.10.10.73]`). Compose backup: `/root/reel/docker-compose.yml.pre-trusted-proxies-20261115T034742Z` |
 | `REEL_MAX_TRANSCODES` / `REEL_MAX_USER_TRANSCODES` | `3` / `2` | Transcode caps |
@@ -196,8 +202,21 @@ A single-connection plan means only one stream at a time; your own newest stream
 Settings → Live TV → Providers → Guides: ordered list, per-guide stats, "Suggested guides" (epgshare01). Use
 **Refresh guide** after changes. A per-channel EPG override is in the channel manager.
 
+**Reports (Settings → Reports)** (#144)
+Problems people report on movies and episodes. **Replace** (or an admin's own wrong-file/broken report) calls
+Radarr/Sonarr: `POST /api/v3/history/failed/{grab}` (blocklists the release), `DELETE /api/v3/moviefile|episodefile/{id}`,
+then a `MoviesSearch`/`EpisodeSearch`. Nothing in the Arr's settings changes. Each step is in the audit log
+(`arr_blocklist`, `arr_file_delete`, `arr_search`) and the report shows what happened. The new download is a request
+noted "Replacing (report #N)". If the report says *failed*, read its outcome: an Arr error (retry with **Try again**),
+"no TMDB match" (use **Fix match** first) or "the new search found nothing" (retry the request in Requests, or
+**Dismiss** the report so the empty library item is cleaned up on the next scan). Subtitle and "other" reports only
+notify (a notification target gets them unless its event list leaves out `issue`).
+
 **qBittorrent**
 URL must be `http://10.10.10.122:8200` (the CT 113 firewall allows only that). qBittorrent 5 cookies (`QBT_SID_*`) are supported.
+
+**Needs manual import on Downloads or Requests**
+Open the Arr instance named on the Reel row, then **Activity → Queue → Manual Import**. Review the reason shown in Reel and select the correct file and episode or movie in Arr. A season pack is shown as one download with the affected episodes listed. For TV, if Sonarr leaves a season-style filename in the library, rename it through Sonarr so the episode has an `SxxEyy` tag Reel can scan.
 
 **Torrent search finds nothing / requests end in `not_found`** (analysis: #66)
 All read-only. Run from the Mac: `ssh minix-local` → `pct exec 105 -- …`. Never print API keys; read them inside
@@ -283,6 +302,8 @@ LAN / Tailscale ──► Technitium: reel.rafikii.co = 10.10.10.73 ──► Ca
   setup, and a spoofed prefix doesn't escape the login lockout.
 - **Headers:** HSTS, CSP (**report-only** first), Permissions-Policy (only features Reel never uses),
   no `Server`, `Alt-Svc: clear`. Reel adds `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`.
+  The trailer iframe alone overrides the referrer policy with `strict-origin-when-cross-origin`: YouTube
+  rejects embeds that arrive without a referrer (error 153), and this sends only `https://reel.rafikii.co/`.
 - **HTTP/3 (#108):** off on `:8443` (`servers :8443 { protocols h1 h2 }`; UDP 8443 is not forwarded
   anyway). On the LAN `:443`, Caddy can't turn h3 off per site, so Reel's handler sends `Alt-Svc: clear`
   instead of `h3=":443"`, which also clears the 30-day h3 entry browsers cached.

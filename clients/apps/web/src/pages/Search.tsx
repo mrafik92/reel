@@ -10,7 +10,7 @@ import { EmptyState, ErrorState } from "../components/States";
 import { DiscoverTile, useDiscoverSheet } from "../components/Discover";
 import { clearRecent, forgetRecent, recentSearches, rememberSearch } from "../lib/recent";
 import { VodCard } from "../components/vod/VodCard";
-import type { SearchAllVod, VodCard as VodHit } from "../api/vod";
+import type { VodCard as VodHit } from "../api/vod";
 import { cardPreview } from "../lib/preview";
 
 const MOCK_SUGGESTIONS = ["Lantern", "Harbour", "Night", "Comet", "Glass", "Kingfisher"];
@@ -102,7 +102,7 @@ export default function Search(): JSX.Element {
         },
       ),
     ]);
-    return { t, legacy: true, r: { library, episodes: [], people: [], discover: tm } };
+    return { t, legacy: true, r: { library, episodes: [], people: [], discover: tm, vod: [] } };
   };
 
   const onInput = (v: string) => {
@@ -150,9 +150,11 @@ export default function Search(): JSX.Element {
   const disc = () => full()?.r.discover ?? [];
   /** IPTV on-demand hits; titles already shown as library results are left out. */
   const vodHits = (): VodHit[] => {
-    const all = (full()?.r as SearchAllVod | undefined)?.vod ?? [];
+    const all = full()?.r.vod ?? [];
     const shown = new Set(lib().map((x) => x.id));
-    return all.filter((v) => !v.library_item_id || !shown.has(v.library_item_id));
+    return all
+      .filter((v): v is VodHit => v.kind === "movie" || v.kind === "series")
+      .filter((v) => !v.library_item_id || !shown.has(v.library_item_id));
   };
   const peopleFirst = () => people().some((p) => p.in_library_count > 0);
   const peopleRow = () => (

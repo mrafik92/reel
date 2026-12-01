@@ -6,7 +6,7 @@ import { TitleSheet } from "../TitleSheet";
 import "../../styles/vod.css";
 
 /** "IPTV · Film · AR | Egyptian Movies" — where this title comes from. */
-export function VodEyebrow(props: { kind: VodKind; categoryId: VodId }): JSX.Element {
+export function VodEyebrow(props: { kind: VodKind; categoryId?: VodId | null }): JSX.Element {
   const [cats] = createResource(() => props.kind, (k) => vod.categories(k).catch(() => []));
   const cat = () => (cats() ?? []).find((c) => String(c.id) === String(props.categoryId));
   return (

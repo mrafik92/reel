@@ -6,6 +6,7 @@ import { afterLogin, authStatus, bootError, bootstrap, currentUser, finishedSign
 import { safeNext } from "../pages/Auth";
 import { connectEvents, disconnectEvents, downloads, queueSummary } from "../lib/downloads";
 import { Toaster } from "../components/Toaster";
+import { ColorKeyLegend } from "../components/ColorKeyLegend";
 import { TopBar } from "../components/TopBar";
 import { PreviewLayer } from "../components/PreviewCard";
 import { api, invalidate } from "../api";
@@ -324,6 +325,9 @@ export function Shell(props: ParentProps): JSX.Element {
         </Match>
       </Switch>
       <Toaster />
+      <Show when={TV}>
+        <ColorKeyLegend />
+      </Show>
     </div>
   );
 }
