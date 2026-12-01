@@ -78,7 +78,7 @@ const logo = logoArt(T.title, seed);
 function playerTop(o: { tv?: boolean; legend?: boolean } = {}): string {
   const roomPill = `<span class="roompill">${MEMBERS.map((m) => av(m)).join("")}<span class="roompill__n">4 watching</span></span>`;
   const legend = o.legend
-    ? `<span class="keys"><span class="key"><i class="kdot kdot--y"></i>React</span><span class="key"><i class="kdot kdot--b"></i>Chat</span></span>`
+    ? `<span class="keys"><span class="key"><i class="kdot kdot--b"></i>Room</span></span>`
     : "";
   return `<header class="ptop">
     <span class="ptop__back">${icon("back")}</span>
@@ -105,42 +105,28 @@ function playerBottom(o: { paused?: boolean; pos?: number; focus?: string; tv?: 
 
 const frame = (inner: string, cls = "") => `<div class="video ${cls}" style="background-image:url('${bd}')"><div class="grad grad--top"></div><div class="grad grad--bot"></div>${inner}</div>`;
 
-// ---------- chat ----------
-interface Msg { who?: string; text: string; sys?: boolean; t?: string }
-const CHAT: Msg[] = [
-  { sys: true, text: "Lina joined" },
-  { sys: true, text: "Sam started the room at 0:00" },
-  { who: "Sam", text: "popcorn ready 🍿" },
-  { who: "Omar", text: "first time watching this one" },
-  { who: "Lina", text: "the score in this bit is unreal" },
-  { sys: true, text: "Lina skipped the intro" },
-  { who: "You", text: "wait for the terminator line scene" },
-  { sys: true, text: "Sam paused at 1:01:50" },
-  { sys: true, text: "Sam resumed" },
-  { who: "Sam", text: "had to grab a blanket, carry on" },
-  { who: "Omar", text: "that sunrise 😮" },
-];
+// ---------- room panel (no chat: members, invite, code, activity) ----------
 const member = (n: string) => MEMBERS.find((m) => m.name === n)!;
-function msg(m: Msg): string {
-  if (m.sys) return `<p class="msg msg--sys">${esc(m.text)}</p>`;
-  const mm = member(m.who!);
-  return `<div class="msg${mm.you ? " msg--you" : ""}">${av({ ...mm, status: "sync" }, "av--s nodot")}<div><b style="color:${mm.color === "#e50914" ? "var(--accent-hi)" : mm.color}">${esc(mm.you ? "You" : mm.name)}</b><p>${esc(m.text)}</p></div></div>`;
-}
-const REACTS = ["😂", "😮", "❤️", "👏", "😢", "🔥"];
+const ACTIVITY = [
+  ["Sam", "resumed", "1:02:01"],
+  ["Sam", "paused", "1:01:50"],
+  ["Lina", "skipped the intro", "0:01:32"],
+  ["Lina", "joined", "0:00"],
+];
+const POS: Record<string, string> = { You: "1:02:14", Sam: "1:02:14", Lina: "1:02:13", Omar: "1:02:14" };
 
-function chatPanel(members: M[]): string {
-  return `<aside class="panel">
-    <header class="panel__head"><span><b>Watch together</b><span class="code">Code <b>K7Q-4MD</b> ${icon("copy")}</span></span><span class="cbtn cbtn--s">${icon("settings")}</span><span class="cbtn cbtn--s">${icon("close")}</span></header>
-    <ul class="members">${members.map((m) => `<li>${av(m)}<span class="members__name">${m.you ? "You" : m.name}${m.host ? ` <span class="host">${icon("crown")}host</span>` : ""}<small>${m.device}</small></span><span class="members__st st--${m.status}">${statusText[m.status]}</span></li>`).join("")}
-      <li class="members__invite">${icon("plus")}Invite someone</li></ul>
-    <div class="chat">${CHAT.map(msg).join("")}</div>
-    <div class="reacts">${REACTS.map((r) => `<span>${r}</span>`).join("")}</div>
-    <div class="compose"><span class="compose__in">Message the room…</span><span class="cbtn cbtn--s">${icon("send")}</span></div>
+function roomPanel(members: M[], o: { focus?: string; tv?: boolean } = {}): string {
+  const f = (n: string) => (o.focus === n ? " is-focus" : "");
+  return `<aside class="rpanel">
+    <header class="rpanel__head"><span><b>Watch together</b><span class="code">Code <b>K7Q-4MD</b>${o.tv ? "" : icon("copy")}</span></span>${o.tv ? "" : `<span class="cbtn cbtn--s">${icon("close")}</span>`}</header>
+    <ul class="members">${members.map((m) => `<li>${av(m)}<span class="members__name">${m.you ? "You" : m.name}${m.host ? ` <span class="host">${icon("crown")}host</span>` : ""}<small>${m.device}</small></span><span class="members__st st--${m.status}">${statusText[m.status]}<small>${POS[m.name]}</small></span></li>`).join("")}
+      <li class="members__invite${f("invite")}">${icon("plus")}Invite someone</li></ul>
+    <label class="toggle toggle--panel"><span><b>Pause when someone is buffering</b><small>Host setting. On: everyone waits for a slow connection</small></span><span class="sw on"><i></i></span></label>
+    <h4 class="rpanel__h">Activity</h4>
+    <ul class="activity">${ACTIVITY.map(([w, what, at]) => `<li>${av({ ...member(w!), status: "sync" }, "av--s nodot")}<span><b>${w}</b> ${what}</span><small>${at}</small></li>`).join("")}</ul>
+    <div class="rpanel__foot"><span class="btn btn--2 btn--full${f("leave")}">Leave room</span></div>
   </aside>`;
 }
-
-const floats = (items: [string, string, number, number][]) =>
-  items.map(([e, who, x, y]) => `<span class="float" style="left:${x}%;bottom:${y}%"><span class="float__e">${e}</span><span class="float__w" style="background:${member(who).color}">${who[0]}</span></span>`).join("");
 
 // ---------- pages ----------
 interface Page { name: string; cls: string; w: number; h: number; title: string; body: string }
@@ -171,16 +157,15 @@ add({
   </div>`,
 });
 
-// 2. Desktop player, room panel open.
+// 2. Desktop player, room panel open over the picture.
 add({
-  name: "desktop-player", cls: "desk", w: 1440, h: 900, title: "Desktop: player in a room, chat open",
-  body: `<div class="split">${frame(
+  name: "desktop-player", cls: "desk", w: 1440, h: 900, title: "Desktop: player in a room, room panel open",
+  body: frame(
     playerTop() +
       `<div class="toast">${av(member("Lina"), "av--s nodot")}<span><b>Lina</b> skipped the intro</span></div>` +
-      floats([["😮", "Omar", 82, 26], ["🔥", "Sam", 86, 38], ["😮", "Lina", 79, 47]]) +
-      playerBottom({ pos: 43.5 }),
-    "video--split",
-  )}${chatPanel(MEMBERS)}</div>`,
+      roomPanel(MEMBERS) +
+      playerBottom({ pos: 43.5, focus: "room" }),
+  ),
 });
 
 // 3. Desktop player, waiting for a buffering member.
@@ -214,14 +199,13 @@ add({
   });
 }
 
-// 5. TV player in a room: reactions tray up, chat bubbles.
+// 5. TV player in a room: Blue opened the room panel.
 add({
-  name: "tv-player", cls: "tv", w: 1920, h: 1080, title: "TV: player in a room, reactions open",
+  name: "tv-player", cls: "tv", w: 1920, h: 1080, title: "TV: player in a room, room panel open",
   body: frame(
     playerTop({ tv: true, legend: true }) +
-      `<div class="tvchat">${CHAT.slice(-3).map(msg).join("")}</div>` +
-      floats([["😮", "Omar", 88, 40], ["🔥", "Lina", 91, 52]]) +
-      `<div class="tray">${REACTS.map((r, i) => `<span class="${i === 2 ? "is-focus" : ""}">${r}</span>`).join("")}<span class="tray__hint">OK sends · Back closes</span></div>` +
+      `<div class="toast">${av(member("Sam"), "av--s nodot")}<span><b>Sam</b> resumed</span></div>` +
+      roomPanel(withStatus({ Omar: "behind" }), { tv: true, focus: "invite" }) +
       playerBottom({ pos: 43.5 }),
   ),
 });
@@ -231,11 +215,9 @@ add({
   name: "phone-room", cls: "phone", w: 1000, h: 960, title: "Phone: room, portrait",
   body: `<div class="phboard"><div class="phframe"><div class="ph">
     ${frame(`<span class="ph__back">${icon("back")}</span><span class="ph__full">${icon("full")}</span><span class="ph__play">${icon("pause")}</span>
-      <div class="ph__scrub"><div class="scrub"><div class="scrub__fill" style="width:43.5%"></div><div class="scrub__knob" style="left:43.5%"></div></div><div class="times"><span>1:02:14</span><span>−1:20:46</span></div></div>`, "video--ph")}
-    <div class="ph__title"><span><b>${T.title}</b><small>Code K7Q-4MD · 4 watching</small></span><span class="ph__avs">${MEMBERS.map((m) => av(m, "av--s")).join("")}</span></div>
-    <div class="chat chat--ph">${CHAT.slice(2).map(msg).join("")}</div>
-    <div class="reacts reacts--ph">${REACTS.map((r) => `<span>${r}</span>`).join("")}</div>
-    <div class="compose compose--ph"><span class="compose__in">Message the room…</span><span class="cbtn cbtn--s">${icon("send")}</span></div>
+      <div class="ph__scrub"><div class="scrub"><div class="scrub__fill" style="width:43.5%"></div><div class="scrub__knob" style="left:43.5%"></div>${MEMBERS.filter((m) => !m.you).map((m, i) => `<span class="scrub__peer" style="left:${43.5 + [0, 0.4, -0.3][i]!}%;background:${m.color}"></span>`).join("")}</div><div class="times"><span>1:02:14</span><span>−1:20:46</span></div></div>`, "video--ph")}
+    <div class="ph__title"><span><b>${T.title}</b><small>Watching together · 4 people</small></span><span class="btn btn--ghost btn--sm">${icon("copy")}K7Q-4MD</span></div>
+    <div class="ph__body">${roomPanel(withStatus({ Lina: "behind" }))}</div>
   </div></div></div>`,
 });
 

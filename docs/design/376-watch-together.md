@@ -1,27 +1,29 @@
 # Design: Watch together (#376)
 
-> **Status (2026-12-02).** Draft with mockups, waiting for the owner's review. Nothing is built. Sub-issues
-> are filed once the mockups are approved (§10).
+> **Status (2026-12-02).** Draft with mockups, revised after the owner's first review (no chat, D2). Nothing is
+> built. Sub-issues are filed once the mockups are approved (§10).
 
 Epic #376.
 
 ## 1. Goals
 
 People with accounts on this server watch the same library movie or episode at the same moment, each on
-their own device (the LG TV, a laptop, a phone), with shared controls and a chat.
+their own device (the LG TV, a laptop, a phone), with shared controls.
 
 The owner's decisions (2026-12-02):
 
 | # | Decision |
 |---|---|
 | D1 | **Everyone controls.** Anyone in the room who plays, pauses, seeks, skips the intro or credits, or moves to the next episode does it for everyone. |
-| D2 | **Chat is in:** emoji reactions and text chat. TVs show the chat and send reactions with the remote. Typing is for web and phone. |
+| D2 | **No chat**, on any client: no text chat and no reactions. People talk on a call or in the same room. The room shows who is in it and what they did ("Sam paused"), nothing more. |
 | D3 | **Library only** in version 1. No IPTV VOD and no Live TV (§9). |
 | D4 | **Waiting for buffering can be switched off.** On by default; the host switches it for the room. |
 | D5 | **Only accounts on this server**, over LAN and Tailscale. No guest links while Reel is private (milestone *M2 – Security gate*). |
+| D6 | **The invite list shows everyone who can open the title**, online or not, with online people first. |
+| D7 | **Watched and resume points stay per person.** Each member's own player reports progress as today; the room never marks anything for others. |
 
-Not in version 1: casting a room to a Chromecast or AirPlay device, voice or video, rooms that outlive a
-server restart, and a chat history kept after the room ends.
+Not in version 1: casting a room to a Chromecast or AirPlay device, chat, reactions, voice or video, and
+rooms that outlive a server restart.
 
 ## 2. What exists today
 
@@ -33,7 +35,7 @@ server restart, and a chat history kept after the room ends.
 | WebSocket tickets (`api/src/ws.rs`, A38) | Single-use, 60 s, 8 sockets per user | Reused for the room socket |
 | `PlayerAdapter` (`packages/ui/src/player.ts`) | `play`, `pause`, `seek`, events | Gains an optional `setRate?` |
 | Skip intro / credits, Next episode | Local seeks and item changes | Become room commands |
-| Colour-key legend (`lib/colorKeys.ts`) | Shows which remote colour keys do something | Yellow: react, Blue: chat |
+| Colour-key legend (`lib/colorKeys.ts`) | Shows which remote colour keys do something | Blue: Room panel |
 
 ## 3. How sync works
 
@@ -99,7 +101,7 @@ Members report `buffering` when their player stalls and `ready` when it can play
 
 ### 3.5 Other room commands
 
-- **Skip intro / Skip credits** are seeks with a reason, so the chat says "Lina skipped the intro".
+- **Skip intro / Skip credits** are seeks with a reason, so the toast says "Lina skipped the intro".
 - **Next episode** (button or credits skip): the room moves to the next episode at 0 s; every member's
   player opens a new session for it. A member who has no access to it (§6) stays on a "This episode isn't
   available to you" card.
@@ -114,21 +116,21 @@ Members report `buffering` when their player stalls and `ready` when it can play
 
 - `reel_playback::room`: the state machine (§3), with no I/O. Pure functions over `Room` and a clock, so the
   sync and buffering rules have unit tests with a fake clock.
-- `api/src/watch.rs`: REST routes, the room socket, the in-memory room registry (`WatchHub` in `AppState`)
-  and chat.
+- `api/src/watch.rs`: REST routes, the room socket and the in-memory room registry (`WatchHub` in
+  `AppState`).
 
 ### 4.2 REST
 
 | Route | Does |
 |---|---|
 | `POST /watch/rooms` `{file_id, invite: [user_id], wait_for_buffering}` | Creates a room; the caller is host. Returns room id, code, ticket |
-| `GET /watch/rooms/{id}` | Room state, members, recent chat |
+| `GET /watch/rooms/{id}` | Room state, members, recent activity |
 | `POST /watch/rooms/join` `{code}` or `{room_id}` | Joins after the access checks (§6) |
 | `POST /watch/rooms/{id}/invite` `{user_ids}` | Any member invites more people |
 | `POST /watch/rooms/{id}/kick` `{user_id}` | Host only |
 | `PATCH /watch/rooms/{id}` `{wait_for_buffering}` | Host only |
 | `DELETE /watch/rooms/{id}/me` | Leave |
-| `GET /watch/invitable` | Users who could join this room's title: display name, online or last seen |
+| `GET /watch/invitable?file_id=` | Everyone who can open that title (D6): display name, online or last seen |
 | `POST /watch/rooms/{id}/ticket` | Ticket for the room socket |
 
 ### 4.3 Room socket: `/watch/rooms/{id}/socket?ticket=…`
@@ -140,9 +142,7 @@ JSON messages, `t` is the type.
 | `ping{c}` | `pong{c, s}` |
 | `play`, `pause`, `seek{pos}`, `skip{pos, kind}`, `next` | `state{room}` (full state, with `rev`) |
 | `status{pos, buffering, ready}` every 2 s or on change | `members{…}` (status, position, device) |
-| `chat{text}` | `chat{id, from, text, at}` |
-| `react{emoji}` | `react{from, emoji}` |
-| | `toast{text}` for "Sam paused at 1:01:50" (also kept in the chat as a system line) |
+| | `activity{from, kind, pos}` for "Sam paused at 1:01:50" (a toast, and a line in the Room panel) |
 | | `ended{reason}` (kicked, room closed, access lost) |
 
 A separate socket instead of new messages on `/events`: `/events` only sends today, the room needs a
@@ -158,10 +158,8 @@ the existing 8 sockets per user.
 - At most 8 members per room, 2 rooms per user (as host), 50 rooms per server.
 - Room id: 128-bit random. Code: 6 characters from an alphabet without look-alikes (`K7Q-4MD`), valid while
   the room lives. Join attempts by code: 10 a minute per user, then 429.
-- Commands: 10 a second per member, then dropped. Chat: 500 characters, 1 message a second with a burst of 5.
-  Reactions: 3 a second.
-- Chat: the last 200 messages in memory, sent on join, deleted with the room. Never written to the database
-  or the log.
+- Commands: 10 a second per member, then dropped.
+- Activity: the last 50 entries in memory, sent on join, deleted with the room.
 
 ### 4.5 Invites
 
@@ -191,13 +189,13 @@ waiting switch, and *Start*. Starting opens the player.
 ![Start a room](376-watch-together/desktop-start.jpg)
 
 **Player in a room (desktop).** A room pill top right shows the members with a status dot (green in sync,
-yellow buffering, grey paused, orange catching up). **Room** in the control row opens the side panel:
-members with their device, the host, *Invite someone*, the chat, six reactions and the message box. Other
-members' positions are small dots over the scrubber. Actions show as a toast at the top ("Lina skipped the
-intro") and as a system line in the chat. Reactions float up the right side of the picture with the
-sender's initial.
+yellow buffering, grey paused, orange catching up). **Room** in the control row opens a panel over the
+picture, like the Audio & subtitles panel: the room code, members with their device, status and position, the
+host, *Invite someone*, the waiting switch (host only; others see it greyed), recent activity and
+*Leave room*. Other members' positions are small dots over the scrubber. Actions show as a toast at the top
+("Lina skipped the intro") for 3 s.
 
-![Player with the room panel](376-watch-together/desktop-player.jpg)
+![Player with the Room panel](376-watch-together/desktop-player.jpg)
 
 **Waiting.** The picture dims; the card shows who is buffering and how far, with *Play without Lina*.
 
@@ -208,15 +206,14 @@ dismisses it. Home also gets a *Join with code* entry in the account menu for co
 
 ![TV invite](376-watch-together/tv-invite.jpg)
 
-**TV: player.** The last three chat messages show bottom left and fade with the controls; new ones appear
-for 8 s even when the controls are hidden. **Yellow** opens the reaction tray (left/right, OK sends, Back
-closes). **Blue** opens the full Room panel (read only: members, chat). The colour-key legend shows both.
+**TV: player.** Toasts as on desktop. **Blue** (or **Room** in the control row) opens the Room panel:
+members, *Invite someone*, the waiting switch and *Leave room*, without the activity list. The colour-key
+legend shows Blue.
 
-![TV player with reactions](376-watch-together/tv-player.jpg)
+![TV player with the Room panel](376-watch-together/tv-player.jpg)
 
-**Phone.** Upright: the picture on top, the room and chat under it, reactions and the message box at the
-bottom. On its side: the picture full screen, the chat as fading lines as on TV, and a chat button that
-opens the panel over the picture.
+**Phone.** Upright: the picture on top, the room code to copy, then the Room panel's content under it. On its
+side: the picture full screen, toasts, and the room pill opens the panel over the picture.
 
 ![Phone](376-watch-together/phone-room.jpg)
 
@@ -230,11 +227,10 @@ Production CSS keeps to Chromium 68 (A7): no flex `gap` or `inset` as in the moc
 - **Limits:** each member's own session counts against their own stream and transcode limits; a refusal shows
   by name in that member's player ("Reel is busy converting other videos, try again shortly") and the room
   carries on.
-- **What others see:** the invite list shows display names of users who can open that title, and whether
-  they're online (have an `/events` socket). Members see each other's device names (the session's device
-  name). Nothing more about other users.
-- **Chat text** is shown as text, never HTML. No links are made clickable in version 1.
-- **Audit:** room created, joined, kicked and ended go to the audit log. Chat does not.
+- **What others see:** the invite list shows display names of everyone who can open that title (D6), and
+  whether they're online (have an `/events` socket) or when they were last seen. Members see each other's
+  device names (the session's device name) and positions. Nothing more about other users.
+- **Audit:** room created, joined, kicked and ended go to the audit log.
 - No public exposure (D5): a room link is `https://<server>/watch/K7Q-4MD`, which opens the sign-in page for
   anyone not signed in.
 
@@ -252,7 +248,7 @@ later optimisation, not version 1.
   timeout, host hand-over, waiting off.
 - API tests: access checks on join and on next episode, kick, limits and rate limits, ticket reuse.
 - Client: `RoomSync` with a fake adapter and clock (drift steps, seek suppression, offset maths).
-- Playwright: two browser contexts on one room in mock mode (play/pause/seek mirror, chat, waiting card),
+- Playwright: two browser contexts on one room in mock mode (play/pause/seek mirror, toasts, waiting card),
   desktop and 1920×1080 TV mode with the arrow keys.
 - On the real setup: the LG TV and a laptop over Tailscale for a whole film, measuring drift every minute
   (target < 0.5 s), plus a phone.
@@ -275,13 +271,10 @@ Sub-issues, filed after the mockups are approved:
 | 1 | `PlayerAdapter.setRate?` in the hls.js, webOS and Tizen adapters |
 | 2 | API: REST, room socket, invite event, limits, audit, OpenAPI and SDK |
 | 2 | `RoomSync` client controller |
-| 3 | Web UI: start sheet, room pill and panel, toasts, reactions, waiting card, phone layout |
-| 3 | TV UI: invite card, Join with code, chat lines, Yellow/Blue keys |
+| 3 | Web UI: start sheet, room pill and Room panel, toasts, waiting card, phone layout |
+| 3 | TV UI: invite card, Join with code, Room panel on Blue |
 | 4 | Real-setup check (LG TV + laptop over Tailscale + phone), docs to 🧪 → ✅ |
 
 ## 11. Open questions
 
-1. Should the invite list show everyone who can open the title, or only people who are online?
-2. Typing on the TV: never, or an on-screen keyboard later?
-3. Should the room remember each member's resume point separately (as now), or should "watched" be marked
-   for everyone in the room when the film ends? (Today's plan: separately, from each member's own player.)
+None. The owner answered the first round on 2026-12-02 (D6, D7, and D2 revised to no chat).

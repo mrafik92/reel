@@ -185,3 +185,29 @@ small { display: block; color: var(--ink-3); font-size: 0.78em; font-weight: 500
 .chat--ph { padding: 0.8rem 1rem; }
 .reacts--ph { padding: 0.35rem 1rem; }
 .compose--ph { margin: 0 0.8rem 1.8rem; }
+
+/* ---------- room panel (replaces the chat panel) ---------- */
+.rpanel { position: absolute; z-index: 5; top: 5.6rem; right: 2rem; bottom: 8.6rem; width: 23rem; display: flex; flex-direction: column; border-radius: 0.9rem; background: var(--glass-strong); border: 1px solid var(--glass-line); box-shadow: 0 1rem 3rem rgba(0,0,0,.5); overflow: hidden; }
+.rpanel__head { display: flex; align-items: center; padding: 1rem 0.75rem 0.6rem 1.1rem; }
+.rpanel__head > span:first-child { flex: 1; display: flex; flex-direction: column; gap: 0.25rem; }
+.members__st { text-align: right; }
+.members__st small { font-weight: 500; font-variant-numeric: tabular-nums; }
+.members li.is-focus { background: #fff; color: #000; box-shadow: none !important; }
+.toggle--panel { margin: 0; padding: 0.8rem 1.1rem; border-bottom: 1px solid var(--line); font-size: 0.85rem; }
+.rpanel__h { margin: 0; padding: 0.8rem 1.1rem 0.3rem; font-size: 0.72rem; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }
+.activity { flex: 1; overflow: hidden; padding: 0 1.1rem; }
+.activity li { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0; font-size: 0.82rem; color: var(--ink-2); }
+.activity li > span:not(.av) { flex: 1; }
+.activity li b { color: var(--ink); }
+.activity small { font-variant-numeric: tabular-nums; }
+.rpanel__foot { padding: 0.8rem 1.1rem 1rem; }
+.btn--full { width: 100%; justify-content: center; height: 2.5rem; }
+.btn--sm { height: 2rem; padding: 0 0.8rem; font-size: 0.8rem; letter-spacing: 0.06em; }
+.btn--sm .icon { width: 1rem; height: 1rem; }
+html.tv .rpanel { width: 24rem; top: 6rem; bottom: 10rem; }
+.ph__body { flex: 1; position: relative; }
+.ph__body .rpanel { position: absolute; inset: 0; width: auto; border-radius: 0; border: 0; box-shadow: none; background: var(--bg); }
+.ph__body .rpanel__head { display: none; }
+.ph__body .rpanel__foot { padding-bottom: 1.8rem; }
+html.tv .rpanel__h, html.tv .activity { display: none; }
+html.tv .rpanel__foot { margin-top: auto; }
