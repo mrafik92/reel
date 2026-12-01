@@ -119,4 +119,4 @@ gaps are listed in [STATUS.md](STATUS.md).
 | Signed media URLs | ✅ | HMAC with a per-user `sign_epoch` (revocable). Works in native players without auth headers |
 | Admin settings | ✅ | Libraries, users & invites, Radarr/Sonarr, download clients, notifications, Live TV (providers, guides, channels, live hub), now playing, transcoding, **About** (server + web app versions) |
 | Settings layout for everyone | 🧪 | One **Settings** page: section nav on the left, the section in the pane. **Playback** (`/settings/playback`) opens in the pane like the server sections and is highlighted in the nav; links from the player and item sheets land there. Every user gets the Settings entry in the rail and a nav with Playback, Account (🧪 #146) and About; admins also get the server sections. On TV, left/right move between the nav and the pane (#88) |
-| Audit log | ✅ | Admin actions, login failures (sampled), IPTV takeovers |
+| Audit log | ✅ | Admin actions, sampled login failures, IPTV takeovers. 🧪 #125 samples lockouts by IP bucket and expires old entries (90 days by default) |

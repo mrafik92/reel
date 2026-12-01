@@ -288,7 +288,7 @@ server-wide. That gap is in #128, item 1.
 
 | Severity | Ticket | Finding |
 |---|---|---|
-| Medium | #125 | A locked-out client's every login attempt writes an `audit_log` row (no sampling), and the table is never pruned: unauthenticated database growth |
+| Medium | #125 | 🧪 Lockout audits are sampled once per minute per IP bucket. Audit rows age out after 90 days by default. Both changes need a deploy and verification |
 | Medium | #126 | `REEL_ALLOW_DIRECT_LIVE=true` on CT 113 hands the provider URL with its login to any IPTV user, and would do so from the internet |
 | Medium | #127 | Admin powers aren't LAN-only. An admin can sign in from the internet with a password alone, and some admin-only routes are outside `/api/v1/admin` (`POST /libraries`, `/libraries/{id}/scan`, `/requests/{id}/approve` and `/decline`, takeover, session kill) |
 | Low | #128 | Bundle of hardening items: Discover availability/progress, signed URLs surviving single logout, no default stream cap, WS ticket map flush, invite codes in debug path logs, library paths shown to users, cast URL and image-scope gating, TMDB fetch concurrency, a stale `?token=` doc string |
