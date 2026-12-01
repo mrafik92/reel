@@ -6,11 +6,12 @@ import {
 } from "../src/lib/rowGeometry";
 
 // 1920×1080 TV: 24 px per rem, so the screen is 80 × 45 rem and the stage under the 4.25 rem bar is 40.75.
-const M = TV_METRICS;
+// TV_METRICS has the landscape focus card and its detail slot (#355); M is the same page with a
+// poster-wide first slot and no detail slot, to check the formulas both ways.
+const WIDE: TvRowMetrics = TV_METRICS;
+const M: TvRowMetrics = { ...TV_METRICS, cardW: TV_METRICS.posterW, detailH: 0 };
 const VIEW_W = 80;
 const VIEW_H = 45 - 4.25;
-// The landscape focus card and its detail slot (#355), to check the formulas with a wider first slot.
-const WIDE: TvRowMetrics = { ...M, cardW: 32, detailH: 8.6 };
 const ROWS: StopKind[] = ["row", "row", "row", "row", "row", "row"];
 
 describe("cards in a row (cardX)", () => {

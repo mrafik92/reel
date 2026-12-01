@@ -1,14 +1,22 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type Accessor, type JSX, type Signal } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { focusElement, moveFocus, onBack, onMediaKey } from "@reel/ui";
-import type { FeedRow, FeedStop, FeedTitle } from "../../lib/feed";
+import { myListRefOf, type FeedRow, type FeedStop, type FeedTitle } from "../../lib/feed";
 import {
   TV_METRICS, cardLocalX, cardWindow, clampIndex, createStepLimiter, pageY, recallIndex, step, stopLocalY, stopWindow,
   trackX, translate, type StopKind, type TvRowMetrics,
 } from "../../lib/rowGeometry";
 import { SNAP_MS, STEP_MS, forgetGlide, glide } from "../../lib/glide";
+
+/** Focus must rest this long before the focus card requests artwork (design doc §4). */
+const REST_MS = 150;
+/** A key that went down and never came up (a dropped keyup) counts as released after this. */
+const LOST_KEYUP_MS = 1000;
 import { toPath } from "../../lib/links";
+import { isMyListKey, toggleMyList } from "../../lib/mylist";
+import { useColorKeys } from "../../lib/colorKeys";
 import { PosterArt, PosterMarks, ProgressEdge, SeeAllArt } from "./parts";
+import { FocusCard, FocusDetail } from "./FocusCard";
 
 /**
  * The TV row engine (#354, design doc §4): every row takes the screen. A page is a list of stops; Up /
@@ -59,8 +67,6 @@ function viewport(): { w: number; h: number } {
 export interface TvRowsProps {
   stops: FeedStop[];
   metrics?: TvRowMetrics;
-  /** The focused title changed (#355 draws the focus card from it). */
-  children?: (current: Accessor<Slot | null>, inside: Accessor<boolean>, moving: Accessor<boolean>) => JSX.Element;
 }
 
 export function TvRows(props: TvRowsProps): JSX.Element {
@@ -92,13 +98,32 @@ export function TvRows(props: TvRowsProps): JSX.Element {
     return row ? slotAt(row, indexSignal(row)[0]()) : null;
   });
 
-  // Moving: a step happened in the last 150 ms. The focus card shows no artwork while it is.
+  // Moving: an arrow is down, or focus moved less than REST_MS ago. The focus card loads no artwork
+  // while it is. A held key keeps it moving until the key comes up (a step every 120 ms is too close
+  // to the rest time to tell a hold from a pause); LOST_KEYUP_MS covers a remote that drops the keyup.
   const [moving, setMoving] = createSignal(false);
   let restTimer: ReturnType<typeof setTimeout> | undefined;
+  let held = false;
+  const restAfter = (ms: number) => {
+    if (restTimer) clearTimeout(restTimer);
+    restTimer = setTimeout(() => {
+      held = false;
+      setMoving(false);
+    }, ms);
+  };
   const moved = () => {
     setMoving(true);
-    if (restTimer) clearTimeout(restTimer);
-    restTimer = setTimeout(() => setMoving(false), 150);
+    restAfter(held ? LOST_KEYUP_MS : REST_MS);
+  };
+  const keyDown = () => {
+    held = true;
+    setMoving(true);
+    restAfter(LOST_KEYUP_MS);
+  };
+  const keyUp = () => {
+    if (!held) return;
+    held = false;
+    restAfter(REST_MS);
   };
   onCleanup(() => restTimer && clearTimeout(restTimer));
 
@@ -111,16 +136,41 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   let frame!: HTMLAnchorElement;
   let page!: HTMLDivElement;
 
+  // A snap hides the detail slot until the page has landed; then it fades in.
+  const [landing, setLanding] = createSignal(false);
+  let landTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => landTimer && clearTimeout(landTimer));
+
   const snapTo = (n: number) => {
     setF(n);
     memory.stop = n;
     moved();
+    setLanding(true);
+    if (landTimer) clearTimeout(landTimer);
+    landTimer = setTimeout(() => setLanding(false), SNAP_MS);
   };
 
+  const focusedTitle = (): FeedTitle | null => {
+    const c = current();
+    return c && c.kind === "title" ? c.title : null;
+  };
+  // Yellow: add to or remove from My List (A104), listed in the colour-key legend (A93).
+  useColorKeys([{ key: "yellow", label: "My List", when: () => inside() && !!focusedTitle() && !!myListRefOf(focusedTitle()!) }]);
+
   const onKeyDown = (e: KeyboardEvent) => {
+    if (isMyListKey(e)) {
+      const t = focusedTitle();
+      const ref = t && myListRefOf(t);
+      if (t && ref) {
+        e.preventDefault();
+        void toggleMyList(ref, t.title);
+      }
+      return;
+    }
     const dir = DIRS[e.key] ?? CODES[e.keyCode];
     if (!dir) return;
     e.preventDefault();
+    keyDown();
     if (!limiter(Date.now(), e.repeat)) return;
     if (dir === "up" || dir === "down") {
       const n = step(f(), dir === "up" ? -1 : 1, stops.length);
@@ -207,11 +257,18 @@ export function TvRows(props: TvRowsProps): JSX.Element {
         aria-label={label()}
         data-nav-capture="up down left right"
         onKeyDown={onKeyDown}
+        onKeyUp={keyUp}
         onFocus={() => setInside(true)}
-        onBlur={() => setInside(false)}
+        onBlur={() => {
+          setInside(false);
+          keyUp();
+        }}
       >
-        {props.children?.(current, inside, moving)}
+        <FocusCard slot={current} moving={moving} />
       </a>
+      <Show when={focusedRow()}>
+        <FocusDetail slot={current} landing={landing} />
+      </Show>
     </div>
   );
 }
