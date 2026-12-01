@@ -1,8 +1,9 @@
 # Design: streaming-style TV interface (#349)
 
-> **Status (2026-12-01).** Design and mockups only. Nothing here is built. The owner has to approve the
-> mockups before any UI work starts (§10 lists the decisions still open). When a part ships, FEATURES.md and
-> ARCHITECTURE.md describe it and this note keeps what's still open.
+> **Status (2026-12-01).** The owner approved the mockups on 2026-12-01 ("looks good"). Nothing here is built
+> yet. Implementation starts once the PRs in review that it builds on (#334, #340 and the rest of that batch)
+> are on `main`. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
+> still open.
 
 Epic #349 · sub-issues #350–#360, plus #171, #173 and #175 from the older browse epic (#176).
 
@@ -149,7 +150,7 @@ an "All movies" / "All shows" tile.
 ### 3.8 My Reel (#358)
 
 One personal tab with rows for My List (#139), Continue watching (#135), Requests and Downloads. Each row ends
-in "See all", which opens the existing page. This is a proposal: see open question 1 in §10.
+in "See all", which opens the existing page.
 
 ## 4. Focus model and motion (TV)
 
@@ -332,22 +333,25 @@ From the older browse epic (#176): #171 (billboard), #173 (pop-over) and #175 (f
 #349 and are described here. #172 (preview card) is delivered by #281, #301 and #355. #135 and #139 are in
 review. #278 (Live TV) is separate and unchanged.
 
-## 10. Open questions for the owner
+## 10. Decisions
 
-1. **Tabs.** Proposed: Home · Shows · Movies · Live TV · Discover · My Reel, where My Reel holds My List,
-   Continue watching, Requests and Downloads (#358). Alternative: a My List tab, and Requests and Downloads
-   in the profile menu.
-2. **Billboard on TV.** Proposed: focusing it shows Play / More info / My List buttons (as mocked).
-   Alternative: no buttons, OK plays at once.
-3. **Tabs open on OK**, not when focus passes over them. The reference app switches on focus; on Reel that is a
-   page load per tab.
-4. **The focus card's quote and badge.** Proposed: the TMDB tagline, and a rating or rank badge, because Reel
-   has no awards data and no preview clips. No trailer playback inside browse pages on TV.
-5. **Tile lettering.** CSS lettering in eight styles, no artwork per tile. Which computed tiles to start with:
-   Quick watch, Top rated, New on Reel?
-6. **Continue watching as posters.** The photos show portrait posters; today's row is landscape with episode
-   stills. Proposed: posters everywhere, the series poster for an episode.
-7. **Older tickets.** Close #176 (epic) and #172 (preview card) as superseded by #349 and #355?
+The owner approved the mockups as drawn on 2026-12-01. The points below were open questions; 1 to 6 are what
+the mockups show, so they stand.
+
+1. **Tabs:** Home · Shows · Movies · Live TV · Discover · My Reel. My Reel holds My List, Continue watching,
+   Requests and Downloads (#358).
+2. **Billboard on TV:** focusing it shows Play / More info / My List buttons.
+3. **Tabs open on OK**, not when focus passes over them. A page load per passed tab is too slow on a TV.
+4. **The focus card's quote and badge:** the TMDB tagline, and a rating or rank badge, because Reel has no
+   awards data and no preview clips. No trailer playback inside browse pages on TV.
+5. **Tile lettering:** CSS lettering in eight styles, no artwork per tile. The computed tiles are Quick watch,
+   Top rated and New on Reel.
+6. **Continue watching as posters:** posters in every row, the series poster for an episode.
+
+Still open:
+
+7. **Older tickets.** Close #176 (epic) and #172 (preview card) as superseded by #349 and #355? They stay open
+   until the owner says so.
 
 ## 11. Mockups
 
