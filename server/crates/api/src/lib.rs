@@ -756,6 +756,8 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(reports::fix_match))
         .routes(routes!(routes::home))
         .routes(routes!(feed::home_feed))
+        .routes(routes!(feed::categories::categories))
+        .routes(routes!(feed::categories::category_rows))
         .routes(routes!(routes::search))
         .routes(routes!(routes::image))
         .routes(routes!(routes::direct))

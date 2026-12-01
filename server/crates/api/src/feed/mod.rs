@@ -14,6 +14,7 @@
 //! [`FeedPlay`] for the player, the same ids the web client's link builders already take.
 
 pub(crate) mod catalog;
+pub(crate) mod categories;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -217,6 +218,8 @@ pub enum FeedRowKind {
     Top10,
     New,
     Genre,
+    /// A row of a category page (#351).
+    Category,
 }
 
 /// Where a row's "See all" card leads.
@@ -464,9 +467,12 @@ pub(crate) struct Plan {
     cat: Arc<Catalog>,
     access: Access,
     billboard: Vec<u32>,
+    tiles: Vec<FeedTile>,
     rows: Vec<PlanRow>,
     cont: HashMap<u32, Cont>,
     in_list: HashSet<u32>,
+    /// Films the user finished (they sink in category rows).
+    watched: HashSet<u32>,
 }
 
 /// A title the user played or started, and the latest activity.
@@ -662,6 +668,9 @@ async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan
         }
     }
 
+    let tiles = categories::tiles(&cat, &visible_ids, &affinity);
+    let watched: HashSet<u32> = visible_ids.iter().copied().filter(|&i| played(i)).collect();
+
     // Billboard: fresh and well rated, with artwork; not something already started.
     let fresh_after = now_s() - 30 * 86_400;
     let mut pool: Vec<u32> = visible_ids
@@ -695,9 +704,11 @@ async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan
         cat: cat.clone(),
         access,
         billboard: pool,
+        tiles,
         rows,
         cont: cont.into_iter().collect(),
         in_list: list.into_iter().collect(),
+        watched,
     })
 }
 
@@ -1096,24 +1107,15 @@ fn library_play(kind: TitleKind, id: i64, copy: &CopyRow) -> Option<FeedPlay> {
     })
 }
 
-async fn page(st: &AppState, u: &AuthUser, plan: &Plan, offset: usize) -> ApiResult<Feed> {
-    let first = offset == 0;
-    let end = (offset + PAGE_ROWS).min(plan.rows.len());
-    let rows = &plan.rows[offset.min(end)..end];
-    let mut want: Vec<u32> = Vec::new();
-    for &i in rows
-        .iter()
-        .flat_map(|r| r.items.iter())
-        .chain(plan.billboard.iter().filter(|_| first))
-    {
-        if !want.contains(&i) {
-            want.push(i);
-        }
-    }
+/// Display fields of `want` for this user: the title objects, and each one's backdrop (the
+/// billboard asks for a wider one).
+type Hydrated = HashMap<u32, (FeedTitle, Option<Backdrop>)>;
+
+async fn hydrate(st: &AppState, u: &AuthUser, plan: &Plan, want: &[u32]) -> ApiResult<Hydrated> {
     let cat = &plan.cat;
     let mut lib_ids = Vec::new();
     let mut vod_ids: HashMap<TitleKind, Vec<i64>> = HashMap::new();
-    for &i in &want {
+    for &i in want {
         let t = &cat.titles[i as usize];
         if let Some(item) = plan.access.item(t) {
             lib_ids.push(item);
@@ -1140,7 +1142,7 @@ async fn page(st: &AppState, u: &AuthUser, plan: &Plan, offset: usize) -> ApiRes
     let art = artwork(st, &sg, &tmdb_titles).await?;
     let none = CopyRow::default();
     let mut titles: HashMap<u32, (FeedTitle, Option<Backdrop>)> = HashMap::new();
-    for &i in &want {
+    for &i in want {
         let t = &cat.titles[i as usize];
         let item = plan.access.item(t);
         let vod_id = plan.access.vod(t);
@@ -1239,6 +1241,42 @@ async fn page(st: &AppState, u: &AuthUser, plan: &Plan, offset: usize) -> ApiRes
         };
         titles.insert(i, (title, backdrop));
     }
+    Ok(titles)
+}
+
+/// Rows with their hydrated titles.
+fn rows_out(rows: &[PlanRow], titles: &Hydrated) -> Vec<FeedRow> {
+    rows.iter()
+        .map(|r| FeedRow {
+            id: r.id.clone(),
+            kind: r.kind,
+            title: r.title.clone(),
+            items: r
+                .items
+                .iter()
+                .filter_map(|i| titles.get(i).map(|t| t.0.clone()))
+                .collect(),
+            see_all: r.see_all.clone(),
+        })
+        .collect()
+}
+
+async fn page(st: &AppState, u: &AuthUser, plan: &Plan, offset: usize) -> ApiResult<Feed> {
+    let first = offset == 0;
+    let end = (offset + PAGE_ROWS).min(plan.rows.len());
+    let rows = &plan.rows[offset.min(end)..end];
+    let mut want: Vec<u32> = Vec::new();
+    for &i in rows
+        .iter()
+        .flat_map(|r| r.items.iter())
+        .chain(plan.billboard.iter().filter(|_| first))
+    {
+        if !want.contains(&i) {
+            want.push(i);
+        }
+    }
+    let titles = hydrate(st, u, plan, &want).await?;
+    let sg = st.signer(u);
     let billboard = if first {
         plan.billboard
             .iter()
@@ -1254,23 +1292,26 @@ async fn page(st: &AppState, u: &AuthUser, plan: &Plan, offset: usize) -> ApiRes
     };
     Ok(Feed {
         billboard,
-        tiles: Vec::new(),
-        rows: rows
-            .iter()
-            .map(|r| FeedRow {
-                id: r.id.clone(),
-                kind: r.kind,
-                title: r.title.clone(),
-                items: r
-                    .items
-                    .iter()
-                    .filter_map(|i| titles.get(i).map(|t| t.0.clone()))
-                    .collect(),
-                see_all: r.see_all.clone(),
-            })
-            .collect(),
+        tiles: if first {
+            plan.tiles.clone()
+        } else {
+            Vec::new()
+        },
+        rows: rows_out(rows, &titles),
         next: (end < plan.rows.len()).then(|| end.to_string()),
     })
+}
+
+/// A page cursor: the offset of its first row.
+fn parse_cursor(c: Option<&str>) -> ApiResult<usize> {
+    match c {
+        None | Some("") => Ok(0),
+        Some(c) => c
+            .parse::<usize>()
+            .ok()
+            .filter(|n| *n > 0)
+            .ok_or_else(|| ApiError::BadRequest("invalid cursor".into())),
+    }
 }
 
 /// The Home feed: billboard, category tiles and rows of library and IPTV titles together.
@@ -1289,14 +1330,7 @@ pub async fn home_feed(
     Query(q): Query<FeedQuery>,
 ) -> ApiResult<Response> {
     let ft = FeedType::parse(q.kind.as_deref())?;
-    let offset = match q.cursor.as_deref() {
-        None | Some("") => 0,
-        Some(c) => c
-            .parse::<usize>()
-            .ok()
-            .filter(|n| *n > 0)
-            .ok_or_else(|| ApiError::BadRequest("invalid cursor".into()))?,
-    };
+    let offset = parse_cursor(q.cursor.as_deref())?;
     let plan = st.feed.plan(&st, &u, ft).await?;
     let feed = page(&st, &u, &plan, offset).await?;
     let mut res = Json(feed).into_response();

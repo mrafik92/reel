@@ -1,7 +1,7 @@
 # Design: streaming-style TV interface (#349)
 
 > **Status (2026-12-01).** The owner approved the mockups on 2026-12-01 ("looks good"). The top navigation
-> (§3.1, #353) and the My Reel tab (§3.8, #358) are built, and so is the server feed (§7.2, #175); the rest isn't yet. Implementation starts once the PRs in review that it builds on (#334, #340 and the rest of that batch)
+> (§3.1, #353) and the My Reel tab (§3.8, #358) are built, and so are the server feed (§7.2, #175) and the categories API (§7.3, #351); the rest isn't yet. Implementation starts once the PRs in review that it builds on (#334, #340 and the rest of that batch)
 > are on `main`. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
 > still open.
 

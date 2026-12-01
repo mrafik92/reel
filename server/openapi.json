@@ -3139,6 +3139,136 @@
         }
       }
     },
+    "/api/v1/categories": {
+      "get": {
+        "summary": "Category tiles in order: the genres you watch most, then the biggest, with Quick watch, Top\nrated and New on Reel after the first three. Library and IPTV genres are merged by name.",
+        "operationId": "categories",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`all` (default), `movie` or `show`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next` of the previous page (rows only).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeedTile"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/categories/{slug}/rows": {
+      "get": {
+        "summary": "The rows of a category page: films, series, pairs with other genres (\"Romantic comedies\"),\ntop rated, new and decades, library and IPTV titles together.",
+        "operationId": "category_rows",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Tile slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`all` (default), `movie` or `show`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next` of the previous page (rows only).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/direct/{file_id}": {
       "get": {
         "summary": "Serve the original file with HTTP Range support.",
@@ -9397,6 +9527,40 @@
           }
         }
       },
+      "CategoryPage": {
+        "type": "object",
+        "required": [
+          "slug",
+          "label",
+          "style",
+          "rows"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` for the next rows; absent on the last page."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedRow"
+            },
+            "description": "Four rows per page, each with 6 to 20 titles; a title is in at most two rows of a page."
+          },
+          "slug": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
+          }
+        }
+      },
       "ChannelMetricsDto": {
         "type": "object",
         "required": [
@@ -11067,7 +11231,8 @@
           "because",
           "top10",
           "new",
-          "genre"
+          "genre",
+          "category"
         ]
       },
       "FeedSeeAll": {
