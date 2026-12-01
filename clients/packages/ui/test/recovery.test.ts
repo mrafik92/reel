@@ -245,6 +245,29 @@ describe("HlsJsAdapter keeps a paused video paused (#100)", () => {
 });
 
 describe("HlsJsAdapter stall diagnostics (#96)", () => {
+  test("a VOD master that never starts requesting media reports a startup error (#245)", async () => {
+    jest.useFakeTimers();
+    const v = playableVideo();
+    v.readyState = 0;
+    const a = new HlsJsAdapter(v as unknown as HTMLVideoElement);
+    try {
+      await a.load("http://s/stream/x.mp4");
+      const pipeline = a as unknown as { startup: string; hls: { stopLoad(): void; destroy(): void } };
+      let stopped = 0;
+      pipeline.startup = "manifest";
+      pipeline.hls = { stopLoad: () => { stopped++; }, destroy: () => undefined };
+      const errors: string[] = [];
+      a.on("error", (e) => { if (e.fatal && e.startup) errors.push(e.message); });
+      await a.play(); // No waiting/stalled DOM events.
+      jest.advanceTimersByTime(25_000);
+      expect(errors).toEqual(["The stream opened but the player could not start loading video"]);
+      expect(stopped).toBe(1);
+    } finally {
+      a.destroy();
+      jest.useRealTimers();
+    }
+  });
+
   test("says whether a segment is stuck in flight or none was requested", () => {
     const v = playableVideo();
     v.currentTime = 105.5;

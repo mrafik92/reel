@@ -48,7 +48,7 @@ export interface PlayerEventMap {
   ready: { durationSec: number };
   /** Furthest buffered position ahead of the playhead. */
   buffered: { endSec: number };
-  error: { message: string; fatal: boolean };
+  error: { message: string; fatal: boolean; startup?: boolean };
   /** Audio/text track lists changed (native adapters only). */
   tracks: PlayerTracks;
   /** Current subtitle cue rendered by the app (AVPlay); `null` text clears it. */
@@ -187,6 +187,7 @@ export class HlsJsAdapter implements PlayerAdapter {
   /** A playlist request in flight, and when the current pipeline was built (stall diagnostics). */
   private playlistLoading?: { what: string; at: number };
   private attachedAt = 0;
+  private startup?: "manifest" | "media" | "failed";
   /** Variant ids of the current `hls.levels` and the one playing (multi-variant sessions). */
   private levelIds: (string | undefined)[] = [];
   private levelId?: string;
@@ -266,6 +267,7 @@ export class HlsJsAdapter implements PlayerAdapter {
     this.fragLoadedAt = 0;
     this.playlistLoading = undefined;
     this.attachedAt = Date.now();
+    this.startup = undefined;
     const v = this.video;
     const url = this.url;
     const isHls = /\.m3u8(\?|$)/.test(url);
@@ -286,11 +288,15 @@ export class HlsJsAdapter implements PlayerAdapter {
       });
       this.hls = hls;
       hls.on(Hls.Events.ERROR, (_e, d) => {
-        if (hls !== this.hls) return;
+        if (hls !== this.hls || this.startup === "failed") return;
         if (!d.fatal) {
           // The server refused a variant (transcode cap, process budget): keep ABR off it a while.
           if (variants && d.response?.code === 429 && d.frag?.type === "main") this.refuseLevel(d.frag.level);
           this.ev.emit("error", { message: d.details, fatal: false });
+          return;
+        }
+        if (!this.live && d.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR) {
+          this.failStartup("This browser cannot decode any version of this stream");
           return;
         }
         this.fail(failureKind(d.type), d.details);
@@ -303,6 +309,7 @@ export class HlsJsAdapter implements PlayerAdapter {
       });
       hls.on(Hls.Events.FRAG_LOADING, (_e, d) => {
         if (hls !== this.hls) return;
+        this.startup = "media";
         this.fragLoading = { sn: d.frag.sn, at: Date.now() };
         if (variants && d.frag.type === "main") this.noteFragLoading(d.frag.level, d.frag.sn);
       });
@@ -337,8 +344,17 @@ export class HlsJsAdapter implements PlayerAdapter {
         if (hls === this.hls) this.playlistLoading = what ? { what, at: Date.now() } : undefined;
       };
       hls.on(Hls.Events.MANIFEST_LOADING, playlist("the playlist"));
-      hls.on(Hls.Events.MANIFEST_LOADED, playlist(undefined));
-      hls.on(Hls.Events.LEVEL_LOADING, playlist("the media playlist"));
+      hls.on(Hls.Events.MANIFEST_LOADED, () => {
+        if (hls !== this.hls || this.startup === "failed") return;
+        this.startup ??= "manifest";
+        this.playlistLoading = undefined;
+        if (this.wantPlay) this.armStall();
+      });
+      hls.on(Hls.Events.LEVEL_LOADING, () => {
+        if (hls !== this.hls) return;
+        this.startup = "media";
+        this.playlistLoading = { what: "the media playlist", at: Date.now() };
+      });
       hls.on(Hls.Events.LEVEL_LOADED, playlist(undefined));
       hls.loadSource(url);
       hls.attachMedia(v);
@@ -364,6 +380,7 @@ export class HlsJsAdapter implements PlayerAdapter {
   /** `<video>` error: with hls.js attached it's an MSE/decoder failure we can recover from. */
   private onElementError(): boolean {
     if (this.destroyed || !this.url) return false;
+    if (this.startup === "failed") return true;
     // hls.js already reported this one (bufferAppendError & co.) a moment ago.
     if (this.pending || Date.now() - this.lastActionAt < 1000) return true;
     return this.fail("media", this.video.error?.message || "media error");
@@ -423,15 +440,29 @@ export class HlsJsAdapter implements PlayerAdapter {
     this.ev.emit("recovering", r);
   }
 
+  private failStartup(message: string): void {
+    this.startup = "failed";
+    this.cancelPending();
+    this.clearStall();
+    this.hls?.stopLoad();
+    this.setRecovering(null);
+    this.ev.emit("error", { message, fatal: true, startup: true });
+  }
+
   /** Waiting for data while meant to play: if it lasts, treat it like a network failure. */
   private armStall(): void {
-    if (this.stallTimer || this.destroyed || !this.url) return;
+    if (this.stallTimer || this.destroyed || !this.url || this.startup === "failed") return;
     this.stallTimer = setTimeout(() => {
       this.stallTimer = undefined;
       const v = this.video;
-      if (this.destroyed || v.paused || v.ended) return;
+      if (this.destroyed || !this.wantPlay || v.ended) return;
       // Still no data ahead of the playhead?
       if (v.readyState >= 3) return;
+      if (!this.live && this.startup === "manifest") {
+        this.failStartup("The stream opened but the player could not start loading video");
+        return;
+      }
+      if (v.paused) return;
       const why = this.stallDetails();
       console.warn(`[player] ${why}`);
       this.fail("network", why);
@@ -552,7 +583,14 @@ export class HlsJsAdapter implements PlayerAdapter {
 
   play(): Promise<void> {
     this.wantPlay = true;
-    return this.video.play();
+    if (this.hls) this.armStall();
+    return this.video.play().catch((error) => {
+      if (error?.name === "NotAllowedError") {
+        this.wantPlay = false;
+        this.clearStall();
+      }
+      throw error;
+    });
   }
   pause(): void {
     this.wantPlay = false;

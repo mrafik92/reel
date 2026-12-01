@@ -1,7 +1,8 @@
 import { createEffect, onCleanup, onMount } from "solid-js";
 import { useLocation } from "@solidjs/router";
-import { focusById, focusFirst, isTvMode } from "@reel/ui";
+import { focusById, focusElement, focusFirst, isTvMode } from "@reel/ui";
 
+import { focusLost } from "./landing";
 import { returnPoster } from "./posterMotion";
 
 interface Saved {
@@ -82,4 +83,27 @@ export function usePageFocus(ready: () => boolean, container?: () => HTMLElement
       }),
     );
   });
+}
+
+/**
+ * Put focus back after a re-render removes the focused control (#243): the Movies / Shows header
+ * is rebuilt when the source switches, taking the pressed segment with it. Waits up to `frames`
+ * animation frames for focus to drop and for `find()` to return the replacement. Stops as soon as
+ * the viewer moves focus somewhere else.
+ */
+export function regainFocus(find: () => HTMLElement | null | undefined, frames = 30): void {
+  const origin = document.activeElement;
+  const tick = (left: number) =>
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (!focusLost(a)) {
+        // Still on the original control (not re-rendered yet), or the viewer moved on.
+        if (a === origin && left > 0) tick(left - 1);
+        return;
+      }
+      const el = find();
+      if (el) focusElement(el, { smooth: false });
+      else if (left > 0) tick(left - 1);
+    });
+  tick(frames);
 }

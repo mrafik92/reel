@@ -153,10 +153,22 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - run: bun run --filter @reel/sdk generate
+      - name: Client API types are up to date
+        run: |
+          bun run --filter @reel/sdk generate
+          bun run --filter @reel/web gen:api
+          if ! git diff --exit-code -- packages/sdk/src/schema.d.ts apps/web/src/api/openapi.d.ts; then
+            echo "::error::Regenerate and commit both client API declarations from server/openapi.json"
+            exit 1
+          fi
       - run: bun run typecheck
       - run: bun test
       - run: bun run build
+      - name: Smoke-test the Chromium 68 API baseline
+        working-directory: clients/apps/web
+        run: |
+          bunx --no-install playwright install --with-deps chromium
+          bun run check:chromium68
 
   android-web:
     needs: changes
