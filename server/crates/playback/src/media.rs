@@ -115,6 +115,27 @@ impl MediaCtx {
     }
 }
 
+/// Lower the CPU and I/O priority of a background media process when the tools are installed.
+/// Each wrapper execs the next command, so the child handle still controls the media process.
+pub fn low_priority_command(program: &str) -> tokio::process::Command {
+    let mut args = Vec::new();
+    if which("ionice") {
+        args.extend(["ionice", "-c3"]);
+    }
+    if which("nice") {
+        args.extend(["nice", "-n", "19"]);
+    }
+    args.push(program);
+    let mut cmd = tokio::process::Command::new(args[0]);
+    cmd.args(&args[1..]);
+    cmd
+}
+
+fn which(bin: &str) -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -27,6 +27,7 @@ pub mod remote_images;
 mod requests;
 mod routes;
 mod stream;
+mod trickplay;
 pub mod vod;
 pub mod vod_genres;
 pub mod ws;
@@ -742,6 +743,9 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(playback::admin_sessions))
         .routes(routes!(playback::admin_kill_session))
         .routes(routes!(playback::admin_hwaccel))
+        .routes(routes!(trickplay::settings, trickplay::update_settings))
+        .routes(routes!(trickplay::index))
+        .routes(routes!(trickplay::sprite))
         .routes(routes!(playback::mark_played, playback::mark_unplayed))
         .routes(routes!(routes::image_tmdb))
         .routes(routes!(requests::discover_search))
