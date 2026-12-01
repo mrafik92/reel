@@ -27,10 +27,14 @@ fn fingerprint(pcm: &[u8]) -> Vec<Option<Frame>> {
     let window = std::array::from_fn::<_, FRAME, _>(|i| {
         0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / FRAME as f64).cos()
     });
-    pcm.chunks_exact(FRAME * 2)
+    pcm.as_chunks::<{ FRAME * 2 }>()
+        .0
+        .iter()
         .map(|frame| {
             let samples: Vec<_> = frame
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .zip(&window)
                 .map(|(b, w)| f64::from(i16::from_le_bytes([b[0], b[1]])) * w)
                 .collect();
@@ -162,16 +166,17 @@ pub fn longest(a: &[Option<Frame>], b: &[Option<Frame>], max_s: usize) -> Option
             let (mut start, mut good, mut gap) = (0, 0, 0);
             let mut seen = [false; 256];
             for (k, (left, right)) in a[x..].iter().zip(&b[y..]).enumerate() {
-                if let (Some(left), Some(right)) = (left, right) {
-                    if left.anchor == right.anchor && (left.shape ^ right.shape).count_ones() <= 4 {
-                        if good == 0 {
-                            start = k;
-                        }
-                        good += 1;
-                        gap = 0;
-                        seen[usize::from(left.anchor)] = true;
-                        continue;
+                if let (Some(left), Some(right)) = (left, right)
+                    && left.anchor == right.anchor
+                    && (left.shape ^ right.shape).count_ones() <= 4
+                {
+                    if good == 0 {
+                        start = k;
                     }
+                    good += 1;
+                    gap = 0;
+                    seen[usize::from(left.anchor)] = true;
+                    continue;
                 }
                 gap += 1;
                 if gap == 3 && good > 0 {

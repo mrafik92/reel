@@ -313,10 +313,10 @@ impl AuthService {
         ) {
             return Err(AuthError::Unauthorized);
         }
-        if let Some(sid) = session {
-            if !self.session_valid(sid, user_id).await {
-                return Err(AuthError::Unauthorized);
-            }
+        if let Some(sid) = session
+            && !self.session_valid(sid, user_id).await
+        {
+            return Err(AuthError::Unauthorized);
         }
         // A revocation transaction can commit just before its task updates the epoch cache.
         let row = sqlx::query(&format!("{USER_SELECT} WHERE u.id = ?"))

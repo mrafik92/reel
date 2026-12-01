@@ -82,11 +82,11 @@ fn set_suffix(parsed: &mut VodTitle<'_>, tag: &str, delimited: bool) -> bool {
         "3d" => (&mut parsed.cut, "3D"),
         _ => {
             if delimited {
-                if let Ok(year @ 1888..=2100) = tag.parse::<i32>() {
-                    if tag.len() == 4 {
-                        parsed.year.get_or_insert(year);
-                        return true;
-                    }
+                if let Ok(year @ 1888..=2100) = tag.parse::<i32>()
+                    && tag.len() == 4
+                {
+                    parsed.year.get_or_insert(year);
+                    return true;
                 }
                 if let Some(value) = language(tag) {
                     parsed.language.get_or_insert(value);
@@ -135,11 +135,12 @@ pub fn parse(name: &str) -> VodTitle<'_> {
                 let tail = title.strip_suffix(close)?;
                 tail.rsplit_once(open)
             });
-        if let Some((rest, tag)) = bracketed {
-            if !rest.trim().is_empty() && set_suffix(&mut parsed, tag.trim(), true) {
-                parsed.title = rest.trim_end_matches(['|', ' ', '-']);
-                continue;
-            }
+        if let Some((rest, tag)) = bracketed
+            && !rest.trim().is_empty()
+            && set_suffix(&mut parsed, tag.trim(), true)
+        {
+            parsed.title = rest.trim_end_matches(['|', ' ', '-']);
+            continue;
         }
         // Try multi-word cuts before a single trailing resolution or codec token.
         let mut words = title.rmatch_indices(char::is_whitespace);

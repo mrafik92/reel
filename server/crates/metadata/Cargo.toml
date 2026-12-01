@@ -9,6 +9,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+reel-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
@@ -23,6 +24,5 @@ dashmap = "6"
 sha2 = "0.10"
 
 [dev-dependencies]
-reel-core.workspace = true
 wiremock = "0.6"
 tempfile = "3"

@@ -245,12 +245,12 @@ pub(crate) async fn check_stream_caps(
     user: &reel_auth::User,
 ) -> ApiResult<Vec<reel_playback::session::SessionInfo>> {
     let all = st.playback.list().await;
-    if let Some(max) = user.limits.max_streams {
-        if all.iter().filter(|s| s.user_id == user.id).count() as i64 >= max {
-            return Err(ApiError::TooManyRequests(format!(
-                "You reached your limit of {max} concurrent stream(s); stop another stream first"
-            )));
-        }
+    if let Some(max) = user.limits.max_streams
+        && all.iter().filter(|s| s.user_id == user.id).count() as i64 >= max
+    {
+        return Err(ApiError::TooManyRequests(format!(
+            "You reached your limit of {max} concurrent stream(s); stop another stream first"
+        )));
     }
     let cap = st.config.max_sessions;
     if cap > 0 && all.len() >= cap {
