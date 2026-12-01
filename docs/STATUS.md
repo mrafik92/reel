@@ -101,7 +101,7 @@ The admin **Retry all** action in Requests → Problems is built as part of #67.
     Xtream credential paths or `username=`/`password=` values; the only provider URL in the logs is a masked
     guide URL (`username=***&password=***`); the running ffmpeg reads `pipe:0`. **Playback was not tried live**:
     someone was watching live TV, and the provider allows one connection.
-- **Direct (local) Live TV playback** (#77): built and tested in CI, not yet tried on a TV or against the real provider. `REEL_ALLOW_DIRECT_LIVE=true` **is set on CT 113** (found by #16, 2026-11-15), so every user with IPTV access is offered it and can receive the provider URL with its login; this must change before public exposure (#126).
+- **Direct (local) Live TV playback** (#77): built and tested in CI, not yet tried on a TV or against the real provider. `REEL_ALLOW_DIRECT_LIVE=true` **is set on CT 113** (found by #16, 2026-11-15). 🧪 #126 restricts it to LAN or Tailscale clients with IPTV access. Deploy the network restriction or disable Direct Live TV before public exposure.
 - **Live TV HLS upstreams through the upstream proxy** (#11): built and tested in CI with local HLS fixtures, not yet deployed. Only channels whose provider URL is HLS (`.m3u8` or an HLS content type) go through ffmpeg and the proxy; raw MPEG-TS channels are read by the hub directly, as before. Tokens of a playlist that is still in flight when its lease or session ends are no longer registered (they used to outlive the hub connection until their sliding expiry; `a_playlist_in_flight_when_its_owner_ends_registers_nothing`).
 - **Compressed HLS playlists** (#112, item 1): built and tested in CI, not yet deployed. Every `.m3u8` response is sent brotli/gzip when asked (`playlists_are_compressed_media_is_not`: master and media playlists decode to the same bytes; segments and direct play come back uncompressed, and a ranged direct-play request is still a `206` with the exact slice). Local run, 2.5 h title (2,250 segments), signed media playlist: 216,234 B plain → 6,512 B gzip → 2,788 B br; hls.js 1.5 in Chrome parsed the br playlist and buffered the first segment. Still open in #112: short first segments, trailing-`moov` MP4s, hls.js startup tuning.
 - **Live TV transcodes under the transcode limits** (#13): built and tested in CI
@@ -289,7 +289,7 @@ server-wide. That gap is in #128, item 1.
 | Severity | Ticket | Finding |
 |---|---|---|
 | Medium | #125 | A locked-out client's every login attempt writes an `audit_log` row (no sampling), and the table is never pruned: unauthenticated database growth |
-| Medium | #126 | `REEL_ALLOW_DIRECT_LIVE=true` on CT 113 hands the provider URL with its login to any IPTV user, and would do so from the internet |
+| Medium | #126 | 🧪 Direct playback and its capability flag are limited to LAN or Tailscale clients with IPTV access. The network restriction needs a deploy and verification |
 | Medium | #127 | Admin powers aren't LAN-only. An admin can sign in from the internet with a password alone, and some admin-only routes are outside `/api/v1/admin` (`POST /libraries`, `/libraries/{id}/scan`, `/requests/{id}/approve` and `/decline`, takeover, session kill) |
 | Low | #128 | Bundle of hardening items: Discover availability/progress, signed URLs surviving single logout, no default stream cap, WS ticket map flush, invite codes in debug path logs, library paths shown to users, cast URL and image-scope gating, TMDB fetch concurrency, a stale `?token=` doc string |
 
@@ -308,7 +308,7 @@ server-wide. That gap is in #128, item 1.
 public A record and the `:8443` site go live:
 
 1. **#125 fixed and deployed:** sample `login_locked` audits and prune `audit_log`.
-2. **#126:** unset `REEL_ALLOW_DIRECT_LIVE` on CT 113, or deploy a fix that restricts direct mode to LAN clients.
+2. **#126:** unset `REEL_ALLOW_DIRECT_LIVE` on CT 113, or deploy the restriction to LAN and Tailscale clients.
 3. **#127, minimum:** add method-aware blocks to `@lan_only` in `deploy/ct107/reel.caddy` for `POST /api/v1/libraries*`
    and `POST /api/v1/requests/*/approve|decline`. Give the admin account a password of 16+ random characters.
    The in-Reel rule (no admin powers from non-LAN client IPs) can follow.

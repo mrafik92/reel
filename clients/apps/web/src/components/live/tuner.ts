@@ -267,8 +267,8 @@ export function createTuner(video: () => HTMLVideoElement | undefined): Tuner {
     await Promise.race([endSession(), sleep(500)]);
     if (my !== gen) return;
     let r: TuneResponse;
+    const body = tuneBody({ viaServer: o.viaServer });
     try {
-      const body = tuneBody({ viaServer: o.viaServer });
       const send = () => iptv.tune(c.id, o.takeover ? ({ ...body, takeover: true } as TuneBody) : body);
       // Back from the background, the network may not be restored yet (#248): one more try.
       r = o.resume
@@ -277,6 +277,8 @@ export function createTuner(video: () => HTMLVideoElement | undefined): Tuner {
     } catch (e) {
       if (o.resume && my === gen) setRecovering(undefined);
       if (my !== gen) return;
+      // The server no longer offers direct playback here, e.g. this device left the home network (#126).
+      if (body.mode === "direct" && e instanceof ApiError && e.status === 403) return tune(c, { ...o, viaServer: true });
       // The previous session is already stopped: don't leave its last frames running.
       try {
         video()?.pause();

@@ -912,6 +912,8 @@ async fn resolve_request(st: &AppState, u: AuthUser, req: &CastPlayRequest) -> A
             let t = crate::iptv::tune(
                 State(st.clone()),
                 u,
+                crate::auth::Peer(None),
+                axum::http::HeaderMap::new(),
                 // DLNA TVs are on the server's LAN, wherever the sender is.
                 crate::prefs::CastSender(crate::prefs::CastFrom::Lan),
                 Path(id),
