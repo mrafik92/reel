@@ -25,6 +25,8 @@ import { createSwipe } from "../lib/swipe";
 import { TV } from "../lib/mode";
 import { registerColorKeys, useColorKeys, type ColorKeyAction } from "../lib/colorKeys";
 import { ColorKeySlot } from "../components/ColorKeyLegend";
+import { focusInPage, liveLanding } from "../lib/landing";
+import { regainFocus } from "../lib/focus";
 
 const STATS_KEY = "reel.live.stats";
 const ZAP_DEBOUNCE = 320;
@@ -266,7 +268,9 @@ function Watch(): JSX.Element {
     setParams({ ch: undefined }, { replace: true });
     enterFull();
   });
-  // Land the remote on the tuned channel's card (or the first one) once the row has rendered.
+  // Land the remote on the page once the row has rendered (#243): Watch in the hero when nothing is
+  // tuned, else the tuned channel's card (or the first one). Focus the rail kept from opening Live
+  // TV doesn't count as the viewer's choice.
   let landed = false;
   createEffect(() => {
     const l = shownList();
@@ -274,14 +278,17 @@ function Watch(): JSX.Element {
     landed = true;
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        const a = document.activeElement;
-        if (isFull() || (a && a !== document.body && a.tagName !== "MAIN")) return;
-        if (idle()) {
-          const w = document.querySelector<HTMLElement>(".live__watch");
-          if (w) return w.focus({ preventScroll: true });
-        }
-        const id = tuner.channelId() ?? tunedCh()?.id;
-        listApi?.reveal(id != null && l.some((c) => c.id === id) ? id : l[0]!.id, true);
+        const watch = document.querySelector<HTMLElement>(".live__watch");
+        const to = liveLanding({
+          full: isFull(),
+          inPage: focusInPage(document.activeElement, document.querySelector(".live-page")),
+          idle: idle(),
+          hasWatch: !!watch,
+          tunedId: tuner.channelId() ?? tunedCh()?.id,
+          ids: l.map((c) => c.id),
+        });
+        if (to.kind === "watch") watch!.focus({ preventScroll: true });
+        else if (to.kind === "channel") listApi?.reveal(to.id, true);
       }),
     );
   });
@@ -517,7 +524,16 @@ function Watch(): JSX.Element {
         >
           <video ref={video} class="live__video" playsinline autoplay />
           <Show when={!isFull() && idle() && heroCh()}>
-            {(c) => <IdleHero channel={c()} onWatch={() => tuneNow(c())} />}
+            {(c) => (
+              <IdleHero
+                channel={c()}
+                onWatch={() => {
+                  tuneNow(c());
+                  // The hero (and its Watch button) goes away once tuning starts: OK on the picture next.
+                  regainFocus(() => screen);
+                }}
+              />
+            )}
           </Show>
           <div class="live__vignette" aria-hidden="true" />
 
@@ -606,7 +622,19 @@ function Watch(): JSX.Element {
                 <div class="nowp__actions">
                   <Show
                     when={!idle()}
-                    fallback={<button type="button" class="btn btn--primary btn--sm" onClick={() => tuneNow(c())}><Icon name="play" /> <span>Watch</span></button>}
+                    fallback={
+                      <button
+                        type="button"
+                        class="btn btn--primary btn--sm"
+                        onClick={() => {
+                          tuneNow(c());
+                          // Watch turns into Full screen in the same place.
+                          regainFocus(() => document.querySelector<HTMLElement>(".nowp__actions .btn--primary"));
+                        }}
+                      >
+                        <Icon name="play" /> <span>Watch</span>
+                      </button>
+                    }
                   >
                     <button type="button" class="btn btn--primary btn--sm" onClick={enterFull}><Icon name="fullscreen" /> <span>Full screen</span></button>
                   </Show>

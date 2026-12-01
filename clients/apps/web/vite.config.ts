@@ -134,6 +134,7 @@ export default defineConfig({
     // REEL_PROXY_TARGET=https://reel.example.com bun run dev → develop against a remote server.
     proxy: { "/api": { target: process.env.REEL_PROXY_TARGET || "http://localhost:8420", changeOrigin: true, ws: true, secure: true } },
   },
+  // The TV floor is Chromium 68 (webOS 5). Browser API polyfills load in the entry module.
   // hls.js is lazy-loaded only for HLS sources, so its size doesn't hit first paint.
-  build: { target: "es2019", cssTarget: "chrome68", chunkSizeWarningLimit: 700 },
+  build: { target: ["chrome68", "firefox67", "safari12"], cssTarget: "chrome68", chunkSizeWarningLimit: 700 },
 });
