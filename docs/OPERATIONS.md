@@ -192,6 +192,17 @@ provider feed stalled (the hub reconnects); 404s for `seg_*.m4s` in the browser 
 The panel's anti-abuse limit. Don't hammer it; Reel backs off automatically. Check the source status in Settings → Live TV.
 A single-connection plan means only one stream at a time; your own newest stream wins.
 
+**Switching IPTV providers (or the provider renumbers its catalog)** (#140)
+Add the new source and refresh it, then disable or delete the old one; the order doesn't matter. After every
+refresh, source change and server start, Reel moves each user's IPTV progress, played state and Live TV favourites
+off rows that are gone, missing or on a disabled source, onto the same title or channel on an enabled source:
+films and series by TMDB id, else title + year (episodes by season and episode number, once the new series' page
+has been opened, since episode lists load lazily); channels by XMLTV id, then tvg-id, then normalised name. My List
+entries follow their title on every read. Nothing is deleted: history the new provider doesn't have shows as
+"Not on your IPTV source now" in the IPTV browsers' Recently watched and re-attaches if a source lists it again.
+Log line: `IPTV history and favourites moved to the current source`. Re-enabling the old source doesn't move
+anything back.
+
 **TV guide**
 Settings → Live TV → Providers → Guides: ordered list, per-guide stats, "Suggested guides" (epgshare01). Use
 **Refresh guide** after changes. A per-channel EPG override is in the channel manager.

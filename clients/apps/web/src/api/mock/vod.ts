@@ -375,6 +375,8 @@ export function mockVod(): VodApi {
       return {
         continue_watching: entries.filter((e) => !e.card.played).slice(0, 20),
         recently_watched: entries.filter((e) => e.card.played).slice(0, 20),
+        // Watched on a provider that was replaced; the current one doesn't list it.
+        unavailable: type === "series" ? [] : [{ kind: "movie" as const, title: "The Old Provider Cut", year: 2018, played: false, last_played_at: NOW_S - 86_400 * 40 }],
       };
     },
     async categories(type) {

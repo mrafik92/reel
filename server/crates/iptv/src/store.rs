@@ -293,16 +293,23 @@ pub async fn set_favorite(
     channel_id: i64,
     on: bool,
 ) -> Result<()> {
-    get_channel(pool, channel_id, None).await?;
+    let ch = get_channel(pool, channel_id, None).await?;
     if on {
+        // Name, XMLTV id and tvg-id let the favourite find the channel again on another source
+        // (`portable::reattach`, #140).
         sqlx::query(
-            "INSERT INTO user_channel_favorites (user_id, channel_id, rank) VALUES (?, ?, \
-             COALESCE((SELECT max(rank) + 1 FROM user_channel_favorites WHERE user_id = ?), 0)) \
+            "INSERT INTO user_channel_favorites (user_id, channel_id, rank, name, name_norm, \
+               epg_id, tvg_id) VALUES (?1, ?2, \
+             COALESCE((SELECT max(rank) + 1 FROM user_channel_favorites WHERE user_id = ?1), 0), \
+             ?3, ?4, ?5, ?6) \
              ON CONFLICT(user_id, channel_id) DO NOTHING",
         )
         .bind(user_id)
         .bind(channel_id)
-        .bind(user_id)
+        .bind(&ch.name)
+        .bind(crate::epg::norm_name(&ch.name))
+        .bind(&ch.epg_channel_id)
+        .bind(&ch.tvg_id)
         .execute(pool)
         .await?;
     } else {

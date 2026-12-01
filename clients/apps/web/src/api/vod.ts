@@ -137,9 +137,22 @@ export interface VodContinueEntry {
   position_s: number;
 }
 
+/** History whose title no enabled IPTV source has now (e.g. after a provider change, #140). */
+export interface VodUnavailableEntry {
+  kind: VodKind;
+  title: string;
+  year?: number | null;
+  season_no?: number | null;
+  episode_no?: number | null;
+  played: boolean;
+  last_played_at?: number | null;
+}
+
 export interface VodContinuation {
   continue_watching: VodContinueEntry[];
   recently_watched: VodContinueEntry[];
+  /** Absent on servers before #140. */
+  unavailable?: VodUnavailableEntry[];
 }
 
 export interface VodApi {

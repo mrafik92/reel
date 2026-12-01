@@ -1,6 +1,7 @@
 import { For, Show, type JSX } from "solid-js";
 import { Row, PosterCard, type ItemSummary } from "@reel/ui";
-import type { VodContinuation } from "../api/vod";
+import type { VodCard as Card, VodContinuation, VodUnavailableEntry } from "../api/vod";
+import { href } from "../lib/mode";
 import { continueSubtitle, continueTile, episodeTag } from "../lib/continue";
 import { playHref } from "../lib/links";
 import { cardPreview } from "../lib/preview";
@@ -30,14 +31,30 @@ export function LibraryContinue(props: { items?: ItemSummary[] }): JSX.Element {
   );
 }
 
+/** A title only an old source had: a card that says so and searches for it everywhere. */
+function Unavailable(props: { entry: VodUnavailableEntry; index: number }): JSX.Element {
+  const e = () => props.entry;
+  const card = (): Card => ({ id: `gone-${props.index}`, kind: e().kind, title: e().title, year: e().year, played: e().played }) as Card;
+  return (
+    <VodCard
+      card={card()}
+      badge={false}
+      subtitle={`${e().kind === "series" && e().season_no != null ? episodeTag(e()) + " · " : ""}Not on your IPTV source now`}
+      focusId={`vod-gone:${props.index}`}
+      href={href(`/search?q=${encodeURIComponent(e().title)}`)}
+    />
+  );
+}
+
 export function VodContinue(props: { data?: VodContinuation; home?: boolean }): JSX.Element {
+  const gone = () => (props.home ? [] : props.data?.unavailable ?? []);
   return (
     <For each={[
-      { title: props.home ? "Continue watching on IPTV" : "Continue watching", items: props.data?.continue_watching },
-      { title: "Recently watched", items: props.home ? undefined : props.data?.recently_watched },
+      { title: props.home ? "Continue watching on IPTV" : "Continue watching", items: props.data?.continue_watching, gone: false },
+      { title: "Recently watched", items: props.home ? undefined : props.data?.recently_watched, gone: true },
     ]}>
       {(row) => (
-        <Show when={row.items?.length}>
+        <Show when={row.items?.length || (row.gone && gone().length)}>
           <Row title={row.title}>
             <For each={row.items}>
               {(entry) => {
@@ -59,6 +76,9 @@ export function VodContinue(props: { data?: VodContinuation; home?: boolean }): 
                 );
               }}
             </For>
+            <Show when={row.gone}>
+              <For each={gone()}>{(entry, i) => <Unavailable entry={entry} index={i()} />}</For>
+            </Show>
           </Row>
         </Show>
       )}

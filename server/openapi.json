@@ -13953,7 +13953,8 @@
         "type": "object",
         "required": [
           "continue_watching",
-          "recently_watched"
+          "recently_watched",
+          "unavailable"
         ],
         "properties": {
           "continue_watching": {
@@ -13967,6 +13968,13 @@
             "items": {
               "$ref": "#/components/schemas/VodContinueEntry"
             }
+          },
+          "unavailable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VodUnavailableEntry"
+            },
+            "description": "Newest first, one per title."
           }
         }
       },
@@ -14370,6 +14378,56 @@
             }
           }
         ]
+      },
+      "VodUnavailableEntry": {
+        "type": "object",
+        "description": "History whose title no enabled source has now (provider replaced or title removed, #140).\nIt re-attaches by itself when a source lists the title again.",
+        "required": [
+          "kind",
+          "title",
+          "played"
+        ],
+        "properties": {
+          "episode_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movie` | `series`"
+          },
+          "last_played_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "played": {
+            "type": "boolean"
+          },
+          "season_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The episode last watched (series)."
+          },
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "VolumeBody": {
         "type": "object",

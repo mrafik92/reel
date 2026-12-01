@@ -1710,4 +1710,29 @@ async fn continuation_resumes_iptv_and_advances_across_seasons() {
     assert_eq!(recent[0]["card"]["kind"], "series");
     assert_eq!(recent[0]["play_id"], 2);
     assert_eq!(recent[1]["card"]["kind"], "movie");
+    assert_eq!(data["unavailable"], json!([]));
+
+    // history whose title no source has (a removed provider) is listed, once per title (#140)
+    sqlx::query(
+        "INSERT INTO vod_watch (user_id, kind, item_id, position_s, played, last_played_at, \
+           title, title_norm, year, season_no, episode_no) VALUES \
+         (1, 'movie', 900, 10, 0, 9, 'Gone Film', 'gone film', 2000, NULL, NULL), \
+         (1, 'episode', 901, 0, 1, 7, 'Gone Show', 'gone show', NULL, 1, 1), \
+         (1, 'episode', 902, 5, 0, 8, 'Gone Show', 'gone show', NULL, 1, 2)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let (_, data) = get(&router, url).await;
+    assert_eq!(
+        data["unavailable"],
+        json!([
+            {"kind": "movie", "title": "Gone Film", "year": 2000, "season_no": null,
+             "episode_no": null, "played": false, "last_played_at": 9},
+            {"kind": "series", "title": "Gone Show", "year": null, "season_no": 1,
+             "episode_no": 2, "played": false, "last_played_at": 8}
+        ])
+    );
+    let (_, data) = get(&router, &format!("{url}?type=movie")).await;
+    assert_eq!(data["unavailable"].as_array().unwrap().len(), 1);
 }

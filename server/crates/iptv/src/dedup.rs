@@ -97,7 +97,8 @@ const TABLES: [(&str, &str); 3] = [
 ];
 
 /// Recompute the `duplicate` flags of every provider group and move per-user state off rows
-/// that became duplicates. Cheap enough to run after every refresh and source change.
+/// that became duplicates, then [`crate::portable::reattach`]. Cheap enough to run after every
+/// refresh and source change.
 pub async fn refresh(pool: &SqlitePool) -> Result<DedupReport> {
     let sources = store::list_sources(pool).await?;
     let groups = groups(&sources);
@@ -137,6 +138,9 @@ pub async fn refresh(pool: &SqlitePool) -> Result<DedupReport> {
         rep.moved += move_user_state(&mut tx, &group).await?;
     }
     tx.commit().await?;
+    // Same occasions (refresh, source change, start-up): move history and favourites left on a
+    // removed, renumbered or disabled source to the current one (#140).
+    crate::portable::reattach(pool).await?;
     if rep != DedupReport::default() {
         info!(
             ?rep,
