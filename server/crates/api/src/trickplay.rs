@@ -84,12 +84,13 @@ pub(crate) async fn index(
     Query(query): Query<SignedQuery>,
     headers: axum::http::HeaderMap,
 ) -> ApiResult<impl IntoResponse> {
-    let user = st
-        .media_user(&headers, &query, &format!("trickplay-index:{file_id}"))
+    let (user, session) = st
+        .media_caller(&headers, &query, &format!("trickplay-index:{file_id}"))
         .await?;
     st.require_file(&user, file_id).await?;
     let generation = ready(&st, file_id).await?;
-    let signer = st.signer(user.id);
+    // sheet URLs end with the caller's session, like every signed URL (#128)
+    let signer = st.auth.signer(user.id, session);
     let sheets = (1..=generation.sheets())
         .map(|sheet| {
             signer.url(
