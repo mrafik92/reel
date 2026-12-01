@@ -367,6 +367,6 @@ A three-reviewer council ran on 2026-11-03 (a general reviewer, plus Sonnet and 
 3. Verify Tizen on a real TV and the webOS fixes #131/#132; DLNA with the TV IPs; AirPlay/Chromecast.
 4. IPTV VOD playback check on the provider (#3, owner); live HLS quality ladder.
 5. OMDb key for IMDb/RT scores.
-6. Trickplay thumbnails (the scrubber already has the slot), intro/credits skip.
+6. Intro/credits skip. Seek previews (#22) are built: check them on the live library and the N100 load.
 7. Android: Reel Web for Android (epic #225, #226–#232), the WebView client for phones and Android TV; the shell (#226), Back/full screen (#227), recovery (#228), web identity (#229), the TV check (#231, emulator) and local release builds with Taildrop and Obtainium (#232) are built, and the owner verified 0.1.1 on their phone (2026-11-19); open: the web-player issues #245–#248 and a real Android TV. The Compose app (epic #29) was dropped for it on 2026-11-19 and removed in #260. iOS later.
 8. Per-episode offsets for multi-episode files.
