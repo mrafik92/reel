@@ -2,7 +2,7 @@
 /// <reference path="./platform/tizen.d.ts" />
 import { parseVtt, type VttCue } from "./platform/vtt";
 import { RecoveryPolicy, failureKind, hlsConfig, recoveryReason, type FailureKind, type RecoveryAction } from "./recovery";
-import { abrConfig, fragmentKbps, planLevels, variantIdOf, type VariantOptions, type VariantSelect } from "./abr";
+import { REFUSED_MS, abrConfig, fragmentKbps, planLevels, refusalLimits, variantIdOf, type VariantOptions, type VariantSelect } from "./abr";
 
 /** Sidecar text track (WebVTT) to attach to the stream. */
 export interface ExternalTextTrack {
@@ -148,6 +148,9 @@ const STALL_VOD_MS = 25_000;
 const STALL_LIVE_MS = 12_000;
 /** Uninterrupted playback this long ends a recovery streak. */
 const HEALTHY_MS = 20_000;
+/** The same fragment requested this often within `REPEAT_WINDOW_MS` is a request loop (#246). */
+const REPEAT_LIMIT = 8;
+const REPEAT_WINDOW_MS = 2000;
 
 /**
  * Desktop/mobile browsers: hls.js on MSE, or the element itself (direct play, native HLS on
@@ -188,6 +191,11 @@ export class HlsJsAdapter implements PlayerAdapter {
   /** Variant ids of the current `hls.levels` and the one playing (multi-variant sessions). */
   private levelIds: (string | undefined)[] = [];
   private levelId?: string;
+  /** Variants the server refused (429), by id, and until when ABR stays off them (#246). */
+  private refused = new Map<string, number>();
+  private refusedTimer?: ReturnType<typeof setTimeout>;
+  /** The fragment requested last, since when and how often (request-loop guard, #246). */
+  private repeat?: { key: string; since: number; n: number };
 
   /** `maxAttempts`: recovery attempts before a fatal `error` (default 8). */
   constructor(private video: HTMLVideoElement, o: { maxAttempts?: number } = {}) {
@@ -243,6 +251,7 @@ export class HlsJsAdapter implements PlayerAdapter {
     this.resumeAt = opts.startPositionSec ?? 0;
     this.wantPlay = !!opts.autoplay;
     this.levelId = undefined;
+    this.refused.clear();
     // Own copy: `selectVariant` updates the selection a rebuild starts from.
     if (opts.variants) this.opts = { ...opts, variants: { ...opts.variants } };
     await this.attach(opts.startPositionSec);
@@ -281,6 +290,8 @@ export class HlsJsAdapter implements PlayerAdapter {
       hls.on(Hls.Events.ERROR, (_e, d) => {
         if (hls !== this.hls || this.startup === "failed") return;
         if (!d.fatal) {
+          // The server refused a variant (transcode cap, process budget): keep ABR off it a while.
+          if (variants && d.response?.code === 429 && d.frag?.type === "main") this.refuseLevel(d.frag.level);
           this.ev.emit("error", { message: d.details, fatal: false });
           return;
         }
@@ -300,6 +311,7 @@ export class HlsJsAdapter implements PlayerAdapter {
         if (hls !== this.hls) return;
         this.startup = "media";
         this.fragLoading = { sn: d.frag.sn, at: Date.now() };
+        if (variants && d.frag.type === "main") this.noteFragLoading(d.frag.level, d.frag.sn);
       });
       hls.on(Hls.Events.FRAG_LOADED, (_e, d) => {
         if (hls !== this.hls) return;
@@ -316,10 +328,10 @@ export class HlsJsAdapter implements PlayerAdapter {
           const plan = planLevels(this.levelIds, { start: this.levelId ?? variants.start, select: variants.select })
             ?? planLevels(this.levelIds, { start: this.levelId ?? variants.start });
           if (plan) {
-            hls.autoLevelCapping = plan.cap;
             hls.startLevel = plan.start;
             if (plan.pin >= 0) hls.loadLevel = plan.pin;
           }
+          this.applyLevelLimits();
           hls.startLoad(hls.config.startPosition);
         });
         hls.on(Hls.Events.LEVEL_SWITCHED, (_e, d) => {
@@ -509,7 +521,7 @@ export class HlsJsAdapter implements PlayerAdapter {
     const plan = planLevels(this.levelIds, { select: sel });
     if (!plan) return false;
     v.select = sel;
-    hls.autoLevelCapping = plan.cap;
+    this.applyLevelLimits();
     if (plan.pin >= 0) {
       // Already loading that level (ABR picked it): just stop switching, keep the buffer.
       if (hls.loadLevel === plan.pin) hls.loadLevel = plan.pin;
@@ -520,6 +532,53 @@ export class HlsJsAdapter implements PlayerAdapter {
       hls.loadLevel = -1; // ABR again, keeping the buffer
     }
     return true;
+  }
+
+  /**
+   * hls.js requesting one fragment over and over (each request aborted by the next) is a loop:
+   * seen after a burn-in switch on a slow decoder (#246, ~250 requests in 30 s). Keep ABR off
+   * that variant like a refused one; normal retries are a second or more apart.
+   */
+  private noteFragLoading(level: number, sn: number | string): void {
+    const key = `${level}/${sn}`;
+    const now = Date.now();
+    const r = this.repeat;
+    if (!r || r.key !== key || now - r.since > REPEAT_WINDOW_MS) {
+      this.repeat = { key, since: now, n: 1 };
+      return;
+    }
+    if (++r.n !== REPEAT_LIMIT) return;
+    console.warn(`[player] fragment ${sn} of variant ${this.levelIds[level] ?? level} requested ${r.n} times in ${now - r.since} ms`);
+    this.refuseLevel(level);
+  }
+
+  /** A variant answered 429: out of ABR for `REFUSED_MS` (the server stops idle variants by then). */
+  private refuseLevel(level: number): void {
+    const id = this.levelIds[level];
+    if (!id) return;
+    if (!this.refused.has(id)) console.warn(`[player] the server refused variant ${id}; ABR avoids it for ${REFUSED_MS / 1000} s`);
+    this.refused.set(id, Date.now() + REFUSED_MS);
+    this.applyLevelLimits();
+  }
+
+  /** ABR bounds: the selection's cap, narrowed to keep off refused variants. */
+  private applyLevelLimits(): void {
+    const hls = this.hls;
+    const v = this.opts.variants;
+    if (!hls || !v) return;
+    clearTimeout(this.refusedTimer);
+    this.refusedTimer = undefined;
+    const now = Date.now();
+    for (const [id, until] of this.refused) if (until <= now) this.refused.delete(id);
+    const cap = planLevels(this.levelIds, { select: v.select })?.cap ?? -1;
+    const refused = new Set([...this.refused.keys()].map((id) => this.levelIds.indexOf(id)).filter((i) => i >= 0));
+    const lim = refusalLimits(hls.levels.map((l) => l.maxBitrate), refused, cap);
+    hls.autoLevelCapping = lim.cap;
+    hls.config.minAutoBitrate = lim.minAutoBitrate;
+    if (this.refused.size) {
+      const next = Math.min(...this.refused.values()) - now;
+      this.refusedTimer = setTimeout(() => this.applyLevelLimits(), Math.max(0, next));
+    }
   }
 
   play(): Promise<void> {
@@ -545,6 +604,7 @@ export class HlsJsAdapter implements PlayerAdapter {
     this.destroyed = true;
     this.cancelPending();
     this.clearStall();
+    clearTimeout(this.refusedTimer);
     this.hls?.destroy();
     this.hls = undefined;
     this.video.removeAttribute("src");
