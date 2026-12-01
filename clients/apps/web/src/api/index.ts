@@ -83,6 +83,8 @@ export interface Api {
   libraries(): Promise<Library[]>;
   createLibrary(b: CreateLibrary): Promise<Library>;
   scanLibrary(id: Id): Promise<void>;
+  skipDetection(): Promise<{ enabled: boolean }>;
+  setSkipDetection(enabled: boolean): Promise<{ enabled: boolean }>;
   libraryItems(id: Id, opts: { sort: LibrarySort; cursor?: string | null; limit?: number; seed?: number; filters?: LibraryFilters }): Promise<Page<ItemSummary>>;
   /** Genres with item counts (whole server, or one library). */
   genres(libraryId?: Id): Promise<GenreCount[]>;
@@ -226,6 +228,8 @@ const httpApi: Api = {
   libraries: () => http.get("/libraries"),
   createLibrary: (b) => http.post("/libraries", b),
   scanLibrary: (id) => http.post(`/libraries/${id}/scan`),
+  skipDetection: () => http.get("/admin/skip-detection"),
+  setSkipDetection: (enabled) => http.put("/admin/skip-detection", { enabled }),
   // Only this endpoint is paged; `next_cursor` is opaque.
   libraryItems: (id, o) =>
     http.get(`/libraries/${id}/items`, { sort: o.sort, cursor: o.cursor, limit: o.limit ?? 60, seed: o.sort === "random" ? o.seed : undefined, ...filterQuery(o.filters) }),

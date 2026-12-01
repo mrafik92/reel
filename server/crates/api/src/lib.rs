@@ -27,6 +27,8 @@ pub mod remote_images;
 pub mod reports;
 mod requests;
 mod routes;
+mod skip_audio;
+mod skip_markers;
 mod stream;
 mod trickplay;
 pub mod vod;
@@ -246,6 +248,10 @@ impl AppState {
     pub fn with_metadata(mut self, m: Arc<dyn MetadataProvider>) -> Self {
         self.scanner = self.scanner.with_metadata(m);
         self
+    }
+
+    pub fn spawn_skip_detection(&self) {
+        skip_markers::spawn(self.clone());
     }
 
     /// Scan a library on a background task (scans are serialized by the scanner).
@@ -744,6 +750,11 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(routes::search))
         .routes(routes!(routes::image))
         .routes(routes!(routes::direct))
+        .routes(routes!(
+            skip_markers::get_settings,
+            skip_markers::put_settings
+        ))
+        .routes(routes!(skip_markers::put_marker))
         .routes(routes!(playback::decide_playback))
         .routes(routes!(
             playback::playback_progress,

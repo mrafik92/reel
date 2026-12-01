@@ -1,5 +1,5 @@
 import { startupTiming, type StartupTiming } from "../lib/startupTiming";
-import { createEffect, createResource, createSignal, For, onCleanup, onMount, Show, useContext, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, useContext, type JSX } from "solid-js";
 import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
   Icon, Sheet, audioLabel, createPlayerAdapter, episodeCode, focusElement, formatRuntime, iso1,
@@ -31,6 +31,7 @@ import { CtlButton, Osd, Scrubber, Transport, Volume, useOsd, type ScrubberApi }
 import { playerHeading, volumeIcon } from "../lib/playerChrome";
 import { frameAt } from "../lib/trickplay";
 import { overlayStep, type OverlayEvent } from "../lib/playerOverlay";
+import { skipMarkerAt } from "../lib/skipMarkers";
 import { TracksMenu } from "../components/player/TracksMenu";
 import { ReportProblem } from "../components/ReportProblem";
 import { playHref, toPath } from "../lib/links";
@@ -1029,6 +1030,35 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     if (n) navigate(toPath(playHref(n, { fromStart: !n.progress })), { replace: true });
   };
 
+  // ---- skip intro / credits (#23): the cue shows the controls; on TV the remote lands on it ----
+  let skipBtn: HTMLButtonElement | undefined;
+  const skipMarker = createMemo(() => skipMarkerAt(session()?.skip_markers, pos()));
+  const skipKind = createMemo(() => skipMarker()?.kind);
+  createEffect(() => {
+    if (!skipKind()) return;
+    poke();
+    if (!TV) return;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      // Only take focus from "nowhere" or Play, never from a menu or the timeline.
+      if (skipBtn?.isConnected && (!active || active === document.body || active === playBtn || !active.isConnected)) {
+        focusElement(skipBtn, { smooth: false });
+      }
+    });
+  });
+  const skip = () => {
+    const marker = skipMarker();
+    if (!marker) return;
+    if (marker.kind === "credits" && nextEp()) {
+      // The credits can start before the ordinary watched threshold.
+      void api.setPlayed(props.item.id, true).catch(() => undefined);
+      playNext();
+    } else {
+      seekTo(marker.end_s);
+      if (playBtn) focusElement(playBtn, { smooth: false });
+    }
+  };
+
   /** "C": subtitles off ↔ back on (last choice, else the first text track). */
   let lastSub = -1;
   const toggleCaptions = () => {
@@ -1559,6 +1589,25 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         </header>
 
         <div class="pc__bottom">
+          {/* Stays mounted through the range (it fades with the controls) so remote focus survives. */}
+          <Show when={scrub() == null && skipMarker()}>
+            {(marker) => {
+              const next = () => (marker().kind === "credits" ? nextEp() : undefined);
+              const text = () => (marker().kind === "intro" ? "Skip intro" : "Skip credits");
+              return (
+                <div class="pc__skip">
+                  <CtlButton
+                    class="pc__skip-action"
+                    icon={next() ? "next" : "forward"}
+                    label={next() ? `Skip credits, play ${episodeCode(next()!)}` : text()}
+                    text={text()}
+                    onClick={skip}
+                    ref={(el) => (skipBtn = el)}
+                  />
+                </div>
+              );
+            }}
+          </Show>
           <Scrubber
             position={pos()}
             duration={dur()}

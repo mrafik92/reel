@@ -16,6 +16,8 @@ Library poster transitions and the title entrance (#252) are built for the web a
 
 The Live TV retune after returning from the background (#248) is built: when the first tune gets no answer because the network isn't back yet (Reel Web on Android), the page waits for the network and retries once instead of showing *Can't reach Reel*; server and provider errors still show at once. Unit tests and Playwright (mock mode, and the live server with the network off on return: one failed request, one retry 2 s later, playing) cover it; the Android emulator and a real phone remain to check.
 
+Intro and credits skipping (#23) is built for local episodes. Verify chapter and audio detection on the library, then try Skip with the arrow keys and OK on a TV.
+
 The native Compose Android app (epic #29) was discarded by the owner on 2026-11-19 after comparing it with Reel Web on the phone, and removed in #260 (ARCHITECTURE A71); its tickets (#29, #185–#196, #209–#218) are closed as not planned and the code stays in git history. Reel Web for Android is the only Android client.
 
 Startup diagnostics (#210) are built for debug measurement in web development builds (the Compose app's Media3 instrumentation went with it). A synthetic MP4 resume run completed 20 warm attempts per client on local loopback, with the Compose app on an Android emulator at p50/p95 543/598 ms and desktop Chrome 131/148 ms, zero recorded failures. These different environments are a harness check. Cold, LAN, Tailscale, physical phone, real remux/transcode and controlled IPTV VOD remain unmeasured.
@@ -377,6 +379,6 @@ A three-reviewer council ran on 2026-11-03 (a general reviewer, plus Sonnet and 
 3. Verify Tizen on a real TV and the webOS fixes #131/#132; DLNA with the TV IPs; AirPlay/Chromecast.
 4. IPTV VOD playback check on the provider (#3, owner); live HLS quality ladder.
 5. OMDb key for IMDb/RT scores.
-6. Intro/credits skip. Seek previews (#22) are built: check them on the live library and the N100 load.
+6. Seek previews (#22) and intro/credits skip (#23) are built: check them on the live library and the N100 load.
 7. Android: Reel Web for Android (epic #225, #226–#232), the WebView client for phones and Android TV; the shell (#226), Back/full screen (#227), recovery (#228), web identity (#229), the TV check (#231, emulator) and local release builds with Taildrop and Obtainium (#232) are built, and the owner verified 0.1.1 on their phone (2026-11-19); open: the web-player issues #245–#248 and a real Android TV. The Compose app (epic #29) was dropped for it on 2026-11-19 and removed in #260. iOS later.
 8. Per-episode offsets for multi-episode files.

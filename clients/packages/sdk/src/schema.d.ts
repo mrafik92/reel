@@ -577,6 +577,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/skip-detection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_settings"];
+        put: operations["put_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/skip-markers/{file_id}/{item_id}/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["put_marker"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/trickplay": {
         parameters: {
             query?: never;
@@ -2988,6 +3020,8 @@ export interface components {
             /** @description The tracks chosen automatically (or taken from the request) and why. */
             selected: components["schemas"]["Selected"];
             session_id: string;
+            /** @description Effective intro and credits ranges in source-file seconds. */
+            skip_markers?: components["schemas"]["Marker"][];
             start_variant?: null | components["schemas"]["Quality"];
             subtitles: components["schemas"]["SubtitleOption"][];
             /** @description `/api/v1/direct/{id}` for direct play, else `/api/v1/stream/{session}/master.m3u8`. */
@@ -3000,6 +3034,9 @@ export interface components {
         };
         DeclineBody: {
             note?: string | null;
+        };
+        DetectionSettings: {
+            enabled: boolean;
         };
         DeviceLinkBody: {
             /** @description The code shown on the TV. */
@@ -3449,6 +3486,8 @@ export interface components {
             /** Format: int64 */
             year?: number | null;
         };
+        /** @enum {string} */
+        Kind: "intro" | "credits";
         Lane: {
             /** @description At most 20 items. */
             items: components["schemas"]["ItemSummary"][];
@@ -3580,6 +3619,16 @@ export interface components {
             h264: boolean;
             hevc: boolean;
         };
+        Marker: {
+            /** Format: double */
+            confidence: number;
+            /** Format: double */
+            end_s: number;
+            kind: components["schemas"]["Kind"];
+            source: components["schemas"]["Source"];
+            /** Format: double */
+            start_s: number;
+        };
         /** @description The signed-in user. */
         Me: {
             /**
@@ -3701,6 +3750,20 @@ export interface components {
         OidcStartDto: {
             /** @description Send the browser here. */
             authorization_url: string;
+        };
+        Override: {
+            /** @enum {string} */
+            action: "set";
+            /** Format: double */
+            end_s: number;
+            /** Format: double */
+            start_s: number;
+        } | {
+            /** @enum {string} */
+            action: "clear";
+        } | {
+            /** @enum {string} */
+            action: "automatic";
         };
         PasskeyDto: {
             /** Format: int64 */
@@ -4176,6 +4239,8 @@ export interface components {
             /** @description True until the first admin account has been created. */
             needs_setup: boolean;
         };
+        /** @enum {string} */
+        Source: "chapter" | "audio" | "manual";
         SourceBody: {
             enabled?: boolean;
             /** @description Deprecated: same as `epg_urls: [epg_url]`. */
@@ -5964,6 +6029,89 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectionSettings"];
+                };
+            };
+        };
+    };
+    put_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DetectionSettings"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetectionSettings"];
+                };
+            };
+        };
+    };
+    put_marker: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: number;
+                item_id: number;
+                kind: components["schemas"]["Kind"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Override"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             404: {
                 headers: {

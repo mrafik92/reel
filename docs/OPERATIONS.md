@@ -431,3 +431,9 @@ and Chromecast receivers. Video through the tunnel falls under the same Cloudfla
 `cloudflared` connects from the LAN: if it pointed at Caddy's `:443` block, every internet client would
 look like a LAN address to Reel (LAN-only setup, shared lockout bucket). It would need its own Caddy site
 with `trusted_proxies <cloudflared IP>` + `client_ip_headers CF-Connecting-IP` and the same path blocks.
+
+## Episode skip markers
+
+Settings → Libraries → **Detect intros and credits** controls automatic analysis and the use of automatic ranges in new playback sessions. The default is on. The worker analyses one changed season at a time and waits while library or live TV transcodes are active. Manual ranges still apply while automatic detection is off.
+
+The same switch is available with GET and PUT `/api/v1/admin/skip-detection` (PUT body `{"enabled":false}`). Set a range with PUT `/api/v1/admin/skip-markers/{file_id}/{item_id}/{kind}` and `{"action":"set","start_s":25,"end_s":90}`. Use `intro` or `credits` for `kind` and seconds from the start of the media file. Use `{"action":"clear"}` to suppress the cue or `{"action":"automatic"}` to restore detection. The playback decision reports effective ranges, source, and confidence.

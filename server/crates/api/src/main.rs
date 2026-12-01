@@ -97,6 +97,7 @@ async fn main() -> anyhow::Result<()> {
     bootstrap_libraries(&state).await;
     state.spawn_library_reconciliation();
     state.spawn_trickplay();
+    state.spawn_skip_detection();
 
     let listener = tokio::net::TcpListener::bind(&config.bind).await?;
     tracing::info!("reel-server listening on {}", listener.local_addr()?);

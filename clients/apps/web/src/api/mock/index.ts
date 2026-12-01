@@ -277,6 +277,7 @@ export function createMockApi(): MockApi {
     await latency();
   };
 
+  let detectSkips = true;
   const api: MockApi = {
     mock: true,
     events: {
@@ -285,6 +286,9 @@ export function createMockApi(): MockApi {
         return () => handlers.delete(h);
       },
     },
+
+    skipDetection: async () => ({ enabled: detectSkips }),
+    setSkipDetection: async (enabled) => ({ enabled: (detectSkips = enabled) }),
 
     // Auth: always signed in as an admin in mock mode.
     setupStatus: async () => ({ needs_setup: false }),
@@ -533,6 +537,10 @@ export function createMockApi(): MockApi {
       let mode = qd.mode;
       const res: DecideResponse = {
         session_id: sid, ...qd, audio: f.audio, selected, variants: [],
+        skip_markers: detectSkips && d.kind === "episode" ? [
+          { kind: "intro", start_s: 2, end_s: 20, source: "chapter", confidence: 1 },
+          { kind: "credits", start_s: 72, end_s: 87, source: "chapter", confidence: 1 },
+        ] : undefined,
         // Cast receivers get absolute URLs on the LAN base.
         url: forCast ? new URL(SAMPLE_VIDEO, location.href).href : SAMPLE_VIDEO,
         subtitles: f.subtitles.map((s, i) => ({

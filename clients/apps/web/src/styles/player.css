@@ -928,3 +928,28 @@ html.tv .pc__bottom {
     font-size: 1.1rem;
   }
 }
+
+/* Skip intro / credits (#23): a labelled pill above the timeline, at the right. It fades with the
+   controls; the doubled class outranks the phone sizes for round buttons. */
+.pc__skip {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.5rem;
+}
+.pc .pc__skip > .ctl.pc__skip-action {
+  width: auto;
+  padding: 0 1.1rem 0 0.85rem;
+  color: var(--ink);
+  background: var(--fill-row);
+  font-size: 1.1rem;
+  pointer-events: auto;
+}
+.pc .pc__skip-action .ctl__text {
+  display: inline;
+}
+.pc .pc__skip > .ctl.pc__skip-action:hover {
+  background: rgba(var(--ink-rgb), 0.24);
+}
+.pc .pc__skip-action .ctl__tip {
+  display: none;
+}
