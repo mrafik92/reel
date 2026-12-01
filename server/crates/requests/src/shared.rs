@@ -63,9 +63,9 @@ pub(crate) struct Shared {
 
 impl Shared {
     pub async fn get_request(&self, id: i64) -> Result<RequestRecord> {
-        sqlx::query_as::<_, RequestRow>(&format!(
+        sqlx::query_as::<_, RequestRow>(sqlx::AssertSqlSafe(format!(
             "SELECT {REQUEST_COLS} FROM requests WHERE id = ?"
-        ))
+        )))
         .bind(id)
         .fetch_optional(&self.pool)
         .await?
@@ -74,13 +74,15 @@ impl Shared {
     }
 
     pub async fn get_server(&self, id: i64) -> Result<Option<ArrServer>> {
-        Ok(sqlx::query_as::<_, ArrServerRow>(&format!(
-            "SELECT {ARR_COLS} FROM arr_servers WHERE id = ?"
-        ))
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await?
-        .map(Into::into))
+        Ok(
+            sqlx::query_as::<_, ArrServerRow>(sqlx::AssertSqlSafe(format!(
+                "SELECT {ARR_COLS} FROM arr_servers WHERE id = ?"
+            )))
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?
+            .map(Into::into),
+        )
     }
 
     /// Store the latest progress and emit an event: always on state change, otherwise

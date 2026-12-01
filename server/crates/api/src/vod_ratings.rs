@@ -60,13 +60,13 @@ pub(crate) async fn backfill_batch(
     let mut matched = false;
     for (kind, table) in TABLES {
         // Titles that have a TMDB id but no fresh cached score, one lookup per identity.
-        let ids: Vec<i64> = sqlx::query_scalar(&format!(
+        let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT m.tmdb_id FROM {table} m
              LEFT JOIN vod_tmdb_ratings r ON r.kind = ? AND r.tmdb_id = m.tmdb_id
              WHERE m.missing = 0 AND m.duplicate = 0 AND m.tmdb_id IS NOT NULL
                AND (r.fetched_at IS NULL OR r.fetched_at < unixepoch() - ?)
              GROUP BY m.tmdb_id ORDER BY COALESCE(MAX(r.fetched_at), 0), MIN(m.id) LIMIT ?"
-        ))
+        )))
         .bind(kind)
         .bind(REFRESH_SECS)
         .bind(BATCH_SIZE)
@@ -85,13 +85,13 @@ pub(crate) async fn backfill_batch(
         } else {
             ""
         };
-        let rows: Vec<(i64, String, Option<i32>)> = sqlx::query_as(&format!(
+        let rows: Vec<(i64, String, Option<i32>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT id, title, year FROM {table}
              WHERE missing = 0 AND duplicate = 0 AND tmdb_id IS NULL
                AND (ratings_match_checked_at IS NULL OR ratings_match_checked_at < unixepoch() - ?2)
                {genre_tried}
              ORDER BY COALESCE(ratings_match_checked_at, 0), id LIMIT ?1"
-        ))
+        )))
         .bind(BATCH_SIZE)
         .bind(REFRESH_SECS)
         .fetch_all(db)
@@ -104,10 +104,10 @@ pub(crate) async fn backfill_batch(
                 Err(e) => return Err(e.into()),
             };
             // A refresh may have renamed the row meanwhile; then it's picked again next pass.
-            sqlx::query(&format!(
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "UPDATE {table} SET tmdb_id = COALESCE(tmdb_id, ?), ratings_match_checked_at = unixepoch()
                  WHERE id = ? AND title = ? AND year IS ?"
-            ))
+            )))
             .bind(found)
             .bind(id)
             .bind(&title)

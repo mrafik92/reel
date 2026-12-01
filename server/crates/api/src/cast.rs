@@ -690,7 +690,7 @@ fn mime_for(hls: bool, container: &str) -> String {
     }
 }
 
-async fn one_str(st: &AppState, sql: &str, id: i64) -> Option<String> {
+async fn one_str(st: &AppState, sql: &'static str, id: i64) -> Option<String> {
     sqlx::query_scalar::<_, String>(sql)
         .bind(id)
         .fetch_optional(&st.db)

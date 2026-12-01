@@ -144,10 +144,10 @@ async fn resolve(st: &AppState, u: &AuthUser, r: &MyListRef, lookup: bool) -> Ap
     }
     let kind = parse_kind(r.kind.as_deref())?;
     if let Some(vod) = r.vod_id {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT title, year, tmdb_id FROM {} WHERE id = ? AND missing = 0",
             vod_table(kind)
-        ))
+        )))
         .bind(vod)
         .fetch_optional(&st.db)
         .await?
@@ -203,12 +203,12 @@ async fn resolve(st: &AppState, u: &AuthUser, r: &MyListRef, lookup: bool) -> Ap
 
 /// Ids of the user's entries for the same title as `id`.
 async fn matching(st: &AppState, uid: i64, id: &TitleId) -> ApiResult<Vec<i64>> {
-    Ok(sqlx::query_scalar(&format!(
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT l.id FROM watchlist l, \
            (SELECT ?2 AS tmdb_id, ?3 AS title_norm, ?4 AS year) r \
          WHERE l.user_id = ?1 AND l.kind = ?5 AND {}",
         match_sql("l", "r")
-    ))
+    )))
     .bind(uid)
     .bind(id.tmdb_id)
     .bind(&id.title_norm)
@@ -245,7 +245,7 @@ async fn load(
         );
         format!("COALESCE(({live} AND m.id = l.vod_id), ({live} ORDER BY m.id LIMIT 1))")
     };
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT l.id, l.kind, l.tmdb_id, l.title, l.year, l.poster_path, l.vod_id, \
            l.episodes_seen, l.seen_at, l.added_at, \
            CASE l.kind WHEN 'movie' THEN {} ELSE {} END AS vod_now, \
@@ -259,7 +259,7 @@ async fn load(
         vod_pick("vod_series"),
         lib_ok = "AND i.kind = CASE l.kind WHEN 'movie' THEN 'movie' ELSE 'show' END \
             AND (?1 IS NULL OR i.library_id IN (SELECT value FROM json_each(?1)))",
-    ))
+    )))
     .bind(&vis)
     .bind(u.id())
     .bind(kind.map(TitleKind::as_str))
@@ -273,11 +273,11 @@ async fn load(
     let lib_ids: Vec<i64> = rows.iter().filter_map(|r| r.get("lib_now")).collect();
     let mut library: HashMap<i64, ItemSummary> = HashMap::new();
     if !lib_ids.is_empty() {
-        let lrows = sqlx::query(&format!(
+        let lrows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{}{} WHERE i.id IN (SELECT value FROM json_each(?))",
             summary_select(u.id()),
             summary_from(u.id())
-        ))
+        )))
         .bind(serde_json::to_string(&lib_ids).unwrap_or_default())
         .fetch_all(&st.db)
         .await?;
@@ -379,14 +379,14 @@ async fn has_new_episodes(
 
 /// Opening an IPTV series page counts as seeing its episodes (clears "new episodes").
 pub(crate) async fn mark_series_seen(st: &AppState, uid: i64, series: i64) -> ApiResult<()> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE watchlist SET vod_id = ?2, seen_at = unixepoch(), \
            episodes_seen = NULLIF((SELECT count(*) FROM vod_episodes WHERE series_pk = ?2), 0) \
          WHERE user_id = ?1 AND kind = 'series' AND id IN \
            (SELECT l.id FROM watchlist l JOIN vod_series r ON r.id = ?2 \
             WHERE l.user_id = ?1 AND l.kind = 'series' AND {})",
         match_sql("l", "r")
-    ))
+    )))
     .bind(uid)
     .bind(series)
     .execute(&st.db)

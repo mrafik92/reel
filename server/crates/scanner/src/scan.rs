@@ -755,7 +755,7 @@ async fn insert_item(
 
 async fn first_id<'a>(
     conn: &mut SqliteConnection,
-    q: sqlx::query::Query<'a, sqlx::Sqlite, sqlx::sqlite::SqliteArguments<'a>>,
+    q: sqlx::query::Query<'a, sqlx::Sqlite, sqlx::sqlite::SqliteArguments>,
 ) -> Result<Option<i64>> {
     Ok(q.fetch_optional(conn).await?.map(|r| r.get::<i64, _>(0)))
 }

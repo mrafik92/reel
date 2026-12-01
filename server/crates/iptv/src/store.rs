@@ -154,18 +154,18 @@ fn source_from_row(r: &SqliteRow) -> Source {
 }
 
 pub async fn list_sources(pool: &SqlitePool) -> Result<Vec<Source>> {
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {SOURCE_COLS} FROM iptv_sources ORDER BY id"
-    ))
+    )))
     .fetch_all(pool)
     .await?;
     Ok(rows.iter().map(source_from_row).collect())
 }
 
 pub async fn get_source(pool: &SqlitePool, id: i64) -> Result<Source> {
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {SOURCE_COLS} FROM iptv_sources WHERE id = ?"
-    ))
+    )))
     .bind(id)
     .fetch_optional(pool)
     .await?
@@ -243,7 +243,7 @@ pub async fn list_channels(pool: &SqlitePool, f: &ChannelFilter) -> Result<Vec<C
         sql.push_str(" AND fav > 0");
     }
     sql.push_str(" ORDER BY COALESCE(c.number, 1000000), lower(c.name), c.id");
-    let mut q = sqlx::query(&sql).bind(f.user_id.unwrap_or(-1));
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(&*sql)).bind(f.user_id.unwrap_or(-1));
     if let Some(g) = &f.group {
         q = q.bind(g);
     }
@@ -266,13 +266,15 @@ pub async fn list_channels(pool: &SqlitePool, f: &ChannelFilter) -> Result<Vec<C
 }
 
 pub async fn get_channel(pool: &SqlitePool, id: i64, user_id: Option<i64>) -> Result<ChannelRow> {
-    sqlx::query(&format!("{CHANNEL_SELECT} WHERE c.id = ?"))
-        .bind(user_id.unwrap_or(-1))
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .map(|r| channel_from_row(&r))
-        .ok_or_else(|| Error::NotFound(format!("channel {id}")))
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "{CHANNEL_SELECT} WHERE c.id = ?"
+    )))
+    .bind(user_id.unwrap_or(-1))
+    .bind(id)
+    .fetch_optional(pool)
+    .await?
+    .map(|r| channel_from_row(&r))
+    .ok_or_else(|| Error::NotFound(format!("channel {id}")))
 }
 
 /// Group names with channel counts (visible channels only).
@@ -546,7 +548,7 @@ fn candidate_from_row(r: &SqliteRow) -> Candidate {
 #[async_trait]
 impl ChannelResolver for DbResolver {
     async fn resolve(&self, channel_id: i64) -> Result<Option<ChannelSpec>> {
-        let Some(row) = sqlx::query(&format!("{CAND_SELECT} AND c.id = ?"))
+        let Some(row) = sqlx::query(sqlx::AssertSqlSafe(format!("{CAND_SELECT} AND c.id = ?")))
             .bind(channel_id)
             .fetch_optional(&self.pool)
             .await?
@@ -558,21 +560,21 @@ impl ChannelResolver for DbResolver {
         // connection (#297)
         let source_id: i64 = row.get("source_id");
         for m in crate::dedup::mirrors(&self.pool, source_id).await? {
-            let alt = sqlx::query(&format!(
+            let alt = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "{CAND_SELECT} AND c.source_id = ? \
                  AND c.ext_id = (SELECT ext_id FROM channels WHERE id = ?)"
-            ))
+            )))
             .bind(m.id)
             .bind(channel_id)
             .fetch_optional(&self.pool)
             .await?;
             candidates.extend(alt.as_ref().map(candidate_from_row));
         }
-        let alts = sqlx::query(&format!(
+        let alts = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{CAND_SELECT} AND c.id IN (SELECT alt_source_channel_id FROM channel_aliases \
              WHERE channel_id = ?) ORDER BY (SELECT priority FROM channel_aliases \
              WHERE channel_id = ? AND alt_source_channel_id = c.id), c.id"
-        ))
+        )))
         .bind(channel_id)
         .bind(channel_id)
         .fetch_all(&self.pool)

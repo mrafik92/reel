@@ -608,13 +608,13 @@ impl Ingest {
         }
         // drop rows of URLs that were removed from the list
         let keep: Vec<i64> = (0..=src.epg_urls.len() as i64).collect();
-        let _ = sqlx::query(&format!(
+        let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
             "DELETE FROM iptv_epg_sources WHERE source_id = ? AND rank NOT IN ({})",
             keep.iter()
                 .map(i64::to_string)
                 .collect::<Vec<_>>()
                 .join(",")
-        ))
+        )))
         .bind(src.id)
         .execute(&self.pool)
         .await;

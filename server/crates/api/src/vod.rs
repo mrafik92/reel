@@ -153,9 +153,9 @@ impl AppState {
         let stale = "started_at < unixepoch() - 60 AND (session_key IS NULL \
                      OR session_key NOT IN (SELECT value FROM json_each(?)))";
         // read first: an idle server shouldn't take the SQLite writer every minute
-        let n: i64 = sqlx::query_scalar(&format!(
+        let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT count(*) FROM playback_sessions WHERE {stale}"
-        ))
+        )))
         .bind(&alive)
         .fetch_one(&self.db)
         .await
@@ -163,11 +163,13 @@ impl AppState {
         if n == 0 {
             return 0;
         }
-        sqlx::query(&format!("DELETE FROM playback_sessions WHERE {stale}"))
-            .bind(&alive)
-            .execute(&self.db)
-            .await
-            .map_or(0, |r| r.rows_affected() as usize)
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DELETE FROM playback_sessions WHERE {stale}"
+        )))
+        .bind(&alive)
+        .execute(&self.db)
+        .await
+        .map_or(0, |r| r.rows_affected() as usize)
     }
 
     /// Background task: [`Self::vod_reap`] every few seconds, stale session rows every minute.
@@ -482,11 +484,11 @@ async fn attach_library(st: &AppState, u: &AuthUser, cards: &mut [VodCard]) -> A
         if ids.is_empty() {
             continue;
         }
-        let rows: Vec<(i64, i64)> = sqlx::query_as(&format!(
+        let rows: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT i.tmdb_id, MIN(i.id) FROM media_items i WHERE i.kind = ? \
              AND i.tmdb_id IN (SELECT value FROM json_each(?)) AND {} GROUP BY i.tmdb_id",
             vis_clause("i.library_id")
-        ))
+        )))
         .bind(lib_kind)
         .bind(serde_json::to_string(&ids).unwrap_or_default())
         .bind(&vis)
@@ -523,11 +525,11 @@ pub async fn vod_categories(
     } else {
         "vod_series"
     };
-    let rows: Vec<(i64, String, i64)> = sqlx::query_as(&format!(
+    let rows: Vec<(i64, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT c.id, c.name, count(DISTINCT COALESCE(i.group_key, i.id)) AS n FROM vod_categories c \
          JOIN {table} i ON i.category_id = c.id AND i.missing = 0 AND i.duplicate = 0 \
          WHERE c.kind = ? GROUP BY c.id ORDER BY n DESC, c.name"
-    ))
+    )))
     .bind(kind)
     .fetch_all(&st.db)
     .await?;
@@ -549,10 +551,10 @@ pub async fn vod_genres(
     } else {
         "vod_series"
     };
-    let values = sqlx::query_scalar::<_, String>(&format!(
+    let values = sqlx::query_scalar::<_, String>(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT genres FROM {table} WHERE missing = 0 AND duplicate = 0 \
          AND COALESCE(genres, '') <> ''"
-    ))
+    )))
     .fetch_all(&st.db)
     .await?;
     let mut genres = std::collections::BTreeMap::new();
@@ -665,7 +667,7 @@ async fn list(
         sql.push_str(&format!(" AND ({key} {cmp} ? OR ({key} = ? AND m.id > ?))"));
     }
     sql.push_str(&format!(" ORDER BY {key} {dir}, m.id ASC LIMIT ?"));
-    let mut query = bind_all(sqlx::query(&sql), &binds);
+    let mut query = bind_all(sqlx::query(sqlx::AssertSqlSafe(&*sql)), &binds);
     if let Some(c) = &cursor {
         query = if let Some(s) = c.k.as_str() {
             query.bind(s.to_string()).bind(s.to_string())
@@ -720,10 +722,10 @@ pub async fn vod_series(
 
 async fn one_card(st: &AppState, u: &AuthUser, kind: &'static str, id: i64) -> ApiResult<VodCard> {
     let from = card_from(kind, u.id());
-    let row = sqlx::query(&format!(
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM {from} WHERE m.id = ? AND m.missing = 0",
         card_cols(kind)
-    ))
+    )))
     .bind(id)
     .fetch_optional(&st.db)
     .await?
@@ -745,10 +747,10 @@ pub(crate) async fn vod_cards_by_id(
     }
     let kind = parse_kind(Some(kind))?;
     let from = card_from(kind, u.id());
-    let rows = sqlx::query(&format!(
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {} FROM {from} WHERE m.id IN (SELECT value FROM json_each(?)) AND m.missing = 0",
         card_cols(kind)
-    ))
+    )))
     .bind(serde_json::to_string(ids).unwrap_or_default())
     .fetch_all(&st.db)
     .await?;
@@ -797,22 +799,22 @@ async fn versions(
     };
     // id, provider name, container, runtime, category
     type Row = (i64, String, Option<String>, Option<i64>, Option<String>);
-    let rows: Vec<Row> = sqlx::query_as(&format!(
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT m.id, COALESCE(m.name_raw, m.title), {extra}, c.name FROM {table} m \
              LEFT JOIN vod_categories c ON c.id = m.category_id \
              WHERE m.group_key = (SELECT group_key FROM {table} WHERE id = ?) \
                AND m.missing = 0 AND m.duplicate = 0 ORDER BY m.group_rank, m.id"
-    ))
+    )))
     .bind(id)
     .fetch_all(&st.db)
     .await?;
     if rows.len() < 2 {
         return Ok((vec![], None));
     }
-    let preferred: Option<i64> = sqlx::query_scalar(&format!(
+    let preferred: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT item_id FROM vod_version_choice WHERE user_id = ? AND kind = ? \
          AND group_key = (SELECT group_key FROM {table} WHERE id = ?)"
-    ))
+    )))
     .bind(uid)
     .bind(kind)
     .bind(id)
@@ -852,12 +854,12 @@ async fn remember_version(st: &AppState, uid: i64, kind: &str, id: i64) -> sqlx:
     } else {
         ("movie", "vod_movies", "?3")
     };
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO vod_version_choice (user_id, kind, group_key, item_id, chosen_at) \
          SELECT ?1, ?2, group_key, id, unixepoch() FROM {table} WHERE id = {row} AND group_key IS NOT NULL \
          ON CONFLICT (user_id, kind, group_key) DO UPDATE SET item_id = excluded.item_id, \
          chosen_at = excluded.chosen_at"
-    ))
+    )))
     .bind(uid)
     .bind(kind)
     .bind(id)
@@ -1123,7 +1125,7 @@ async fn lane_cards(
     if bind_cat.is_none() {
         sql = sql.replace("m.category_id = ?", "1 = 1");
     }
-    let mut q = sqlx::query(&sql);
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(&*sql));
     if let Some(c) = bind_cat {
         q = q.bind(c);
     }
@@ -1189,11 +1191,11 @@ pub async fn vod_lanes(
     } else {
         "vod_series"
     };
-    let cats: Vec<(i64, String, i64)> = sqlx::query_as(&format!(
+    let cats: Vec<(i64, String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT c.id, c.name, count(DISTINCT COALESCE(i.group_key, i.id)) AS n FROM vod_categories c \
          JOIN {table} i ON i.category_id = c.id AND i.missing = 0 AND i.duplicate = 0 \
          WHERE c.kind = ? GROUP BY c.id HAVING n >= 6 ORDER BY n DESC, c.name LIMIT 10"
-    ))
+    )))
     .bind(kind)
     .fetch_all(&st.db)
     .await?;
@@ -1245,12 +1247,12 @@ pub(crate) async fn search_cards(
     let mut scored: Vec<(u32, f64, i64, Option<String>, VodCard)> = vec![];
     for kind in ["movie", "series"] {
         let from = card_from(kind, u.id());
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {}, m.title_norm AS norm, m.group_key AS gk, m.group_rank AS gr FROM {from} \
              WHERE m.missing = 0 AND m.duplicate = 0 \
              AND m.title_norm LIKE ? ESCAPE '\\' LIMIT 300",
             card_cols(kind)
-        ))
+        )))
         .bind(&like)
         .fetch_all(&st.db)
         .await?;
@@ -1768,7 +1770,7 @@ pub(crate) async fn record_progress(st: &AppState, vs: &VodSession, pos: f64) ->
              SELECT ?1, ?2, x.id, ?4, ?5, ?6, ?7 FROM ({siblings}) x WHERE true {UPSERT}"
         ),
     ] {
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(vs.user_id)
             .bind(vs.kind)
             .bind(vs.item_id)

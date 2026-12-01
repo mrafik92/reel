@@ -254,9 +254,9 @@ impl Ingest {
         } else {
             ("vod_series", "series_id")
         };
-        sqlx::query(&format!(
+        sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE {table} SET missing = 1 WHERE source_id = ?"
-        ))
+        )))
         .bind(src.id)
         .execute(&mut *tx)
         .await?;
@@ -300,7 +300,7 @@ impl Ingest {
                 .and_then(|g| genres_of(&g));
             if kind == "movie" {
                 let container = it.get("container_extension").and_then(flex_str);
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "INSERT INTO vod_movies (source_id, stream_id, category_id, title, title_norm, year, \
                      rating, poster, container, added_at, tmdb_id, genres, name_raw) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) \
                      ON CONFLICT(source_id, {idcol}) DO UPDATE SET category_id = excluded.category_id, \
@@ -311,7 +311,7 @@ impl Ingest {
                      added_at = COALESCE(excluded.added_at, added_at), \
                      tmdb_id = COALESCE(excluded.tmdb_id, tmdb_id), \
                      genres = COALESCE(excluded.genres, genres), missing = 0"
-                ))
+                )))
                 .bind(src.id)
                 .bind(ext_id)
                 .bind(cat)
@@ -329,7 +329,7 @@ impl Ingest {
                 .await?;
             } else {
                 let backdrop = first_image(it, "backdrop_path");
-                sqlx::query(&format!(
+                sqlx::query(sqlx::AssertSqlSafe(format!(
                     "INSERT INTO vod_series (source_id, series_id, category_id, title, title_norm, year, \
                      rating, poster, backdrop, added_at, tmdb_id, genres, overview, name_raw) \
                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) \
@@ -342,7 +342,7 @@ impl Ingest {
                      tmdb_id = COALESCE(excluded.tmdb_id, tmdb_id), \
                      genres = COALESCE(excluded.genres, genres), \
                      overview = COALESCE(overview, excluded.overview), missing = 0"
-                ))
+                )))
                 .bind(src.id)
                 .bind(ext_id)
                 .bind(cat)

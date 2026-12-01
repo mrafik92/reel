@@ -81,7 +81,10 @@ async fn login(pool: &SqlitePool, name: &str, url: &str, user: &str) -> i64 {
 }
 
 async fn ids(pool: &SqlitePool, sql: &str) -> Vec<(i64, i64)> {
-    sqlx::query_as(sql).fetch_all(pool).await.unwrap()
+    sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .fetch_all(pool)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]

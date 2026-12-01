@@ -179,9 +179,9 @@ async fn torrent_client(s: &SharedRef, cache: &mut DlCache) {
 }
 
 async fn build_snapshot(s: &SharedRef, cache: &mut DlCache) -> Result<Vec<DownloadItem>> {
-    let servers: Vec<ArrServer> = sqlx::query_as::<_, ArrServerRow>(&format!(
+    let servers: Vec<ArrServer> = sqlx::query_as::<_, ArrServerRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {ARR_COLS} FROM arr_servers ORDER BY id"
-    ))
+    )))
     .fetch_all(&s.pool)
     .await?
     .into_iter()
@@ -214,15 +214,16 @@ async fn build_snapshot(s: &SharedRef, cache: &mut DlCache) -> Result<Vec<Downlo
         return Ok(vec![]);
     }
 
-    let requests: Vec<RequestRecord> = sqlx::query_as::<_, RequestRow>(&format!(
+    let requests: Vec<RequestRecord> =
+        sqlx::query_as::<_, RequestRow>(sqlx::AssertSqlSafe(format!(
         "SELECT {REQUEST_COLS} FROM requests WHERE arr_id IS NOT NULL AND arr_item_id IS NOT NULL
          AND status != 'declined' ORDER BY id DESC LIMIT 5000"
-    ))
-    .fetch_all(&s.pool)
-    .await?
-    .into_iter()
-    .map(Into::into)
-    .collect();
+    )))
+        .fetch_all(&s.pool)
+        .await?
+        .into_iter()
+        .map(Into::into)
+        .collect();
 
     // Optional torrent-client enrichment (speed, precise progress).
     torrent_client(s, cache).await;

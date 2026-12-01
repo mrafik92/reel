@@ -86,9 +86,11 @@ impl AuthService {
     }
 
     pub async fn list_oidc_providers(&self) -> AuthResult<Vec<OidcProvider>> {
-        let rows = sqlx::query(&format!("{PROVIDER_SELECT} ORDER BY name, id"))
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{PROVIDER_SELECT} ORDER BY name, id"
+        )))
+        .fetch_all(&self.pool)
+        .await?;
         Ok(rows.iter().map(provider_from_row).collect())
     }
 
@@ -185,21 +187,25 @@ impl AuthService {
 
     /// An enabled provider, by slug.
     pub async fn oidc_provider(&self, slug: &str) -> AuthResult<OidcProvider> {
-        sqlx::query(&format!("{PROVIDER_SELECT} WHERE slug = ? AND enabled = 1"))
-            .bind(slug)
-            .fetch_optional(&self.pool)
-            .await?
-            .map(|r| provider_from_row(&r))
-            .ok_or(AuthError::NotFound)
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{PROVIDER_SELECT} WHERE slug = ? AND enabled = 1"
+        )))
+        .bind(slug)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(|r| provider_from_row(&r))
+        .ok_or(AuthError::NotFound)
     }
 
     pub async fn oidc_provider_by_id(&self, id: i64) -> AuthResult<OidcProvider> {
-        sqlx::query(&format!("{PROVIDER_SELECT} WHERE id = ?"))
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?
-            .map(|r| provider_from_row(&r))
-            .ok_or(AuthError::NotFound)
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{PROVIDER_SELECT} WHERE id = ?"
+        )))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .map(|r| provider_from_row(&r))
+        .ok_or(AuthError::NotFound)
     }
 
     pub async fn oidc_client_secret(&self, id: i64) -> AuthResult<String> {

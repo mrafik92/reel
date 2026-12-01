@@ -273,12 +273,12 @@ impl Enricher {
 }
 
 async fn load(pool: &SqlitePool, id: i64) -> Result<Option<Item>> {
-    Ok(
-        sqlx::query_as(&format!("SELECT {ITEM_COLS} FROM media_items WHERE id = ?"))
-            .bind(id)
-            .fetch_optional(pool)
-            .await?,
-    )
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {ITEM_COLS} FROM media_items WHERE id = ?"
+    )))
+    .bind(id)
+    .fetch_optional(pool)
+    .await?)
 }
 
 async fn save(pool: &SqlitePool, it: &Item) -> Result<()> {
@@ -556,10 +556,10 @@ async fn apply_show(
 /// runtime; several `<episodedetails>` blocks for multi-episode files), `<episode>-thumb.jpg`, and
 /// season posters (`season01-poster.jpg` next to the show, or `poster.jpg` in the season folder).
 async fn apply_local_episodes(pool: &SqlitePool, show_id: i64) -> Result<()> {
-    let eps: Vec<Item> = sqlx::query_as(&format!(
+    let eps: Vec<Item> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ITEM_COLS} FROM media_items WHERE kind='episode'
          AND (parent_id=?1 OR parent_id IN (SELECT id FROM media_items WHERE parent_id=?1 AND kind='season'))"
-    ))
+    )))
     .bind(show_id)
     .fetch_all(pool)
     .await?;
@@ -629,9 +629,9 @@ async fn apply_local_episodes(pool: &SqlitePool, show_id: i64) -> Result<()> {
         save(pool, &o).await?;
     }
     // season posters
-    let seasons: Vec<Item> = sqlx::query_as(&format!(
+    let seasons: Vec<Item> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ITEM_COLS} FROM media_items WHERE kind='season' AND parent_id=?"
-    ))
+    )))
     .bind(show_id)
     .fetch_all(pool)
     .await?;
@@ -698,9 +698,9 @@ impl Item {
 
 /// Update existing season/episode rows only (never creates rows for files we don't have).
 async fn apply_season(pool: &SqlitePool, show: &Item, s: &SeasonDetails) -> Result<()> {
-    let season: Option<Item> = sqlx::query_as(&format!(
+    let season: Option<Item> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ITEM_COLS} FROM media_items WHERE kind='season' AND parent_id=? AND season_no=?"
-    ))
+    )))
     .bind(show.id)
     .bind(s.season_number)
     .fetch_optional(pool)
@@ -726,10 +726,10 @@ async fn apply_season(pool: &SqlitePool, show: &Item, s: &SeasonDetails) -> Resu
         o.poster = pick(lk.has("poster"), &it.poster, s.poster_path.clone());
         save(pool, &o).await?;
     }
-    let eps: Vec<Item> = sqlx::query_as(&format!(
+    let eps: Vec<Item> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {ITEM_COLS} FROM media_items WHERE kind='episode' AND season_no=?2
          AND (parent_id=?1 OR parent_id IN (SELECT id FROM media_items WHERE parent_id=?1 AND kind='season'))"
-    ))
+    )))
     .bind(show.id)
     .bind(s.season_number)
     .fetch_all(pool)

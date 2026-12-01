@@ -225,11 +225,11 @@ impl Discovery {
                 .iter()
                 .map(|r| reel_core::text::fold(r.display_title()))
                 .collect();
-            let rows: Vec<(i64, Option<i64>, String, Option<i64>)> = sqlx::query_as(&format!(
+            let rows: Vec<(i64, Option<i64>, String, Option<i64>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT id, tmdb_id, title_norm, year FROM {table} WHERE missing = 0 AND duplicate = 0 AND \
                  (tmdb_id IN (SELECT value FROM json_each(?1)) \
                   OR title_norm IN (SELECT value FROM json_each(?2))) ORDER BY group_rank, id"
-            ))
+            )))
             .bind(serde_json::to_string(&tmdb).unwrap_or_default())
             .bind(serde_json::to_string(&titles).unwrap_or_default())
             .fetch_all(&self.s.pool)

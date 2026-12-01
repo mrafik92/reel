@@ -181,11 +181,11 @@ mod tests {
             if a.kind != b.kind {
                 continue;
             }
-            let got: bool = sqlx::query_scalar(&format!(
+            let got: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
                 "SELECT COALESCE((SELECT {} FROM (SELECT ?1 AS tmdb_id, ?2 AS title_norm, ?3 AS year) a, \
                  (SELECT ?4 AS tmdb_id, ?5 AS title_norm, ?6 AS year) b), 0)",
                 match_sql("a", "b")
-            ))
+            )))
             .bind(a.tmdb_id)
             .bind(&a.title_norm)
             .bind(a.year)
