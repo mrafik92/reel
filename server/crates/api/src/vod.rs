@@ -1503,6 +1503,7 @@ async fn vod_play_inner(
             quality_options,
             variants,
             start_variant: None,
+            skip_markers: Vec::new(),
         },
         vs,
     ))

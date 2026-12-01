@@ -1394,6 +1394,116 @@
         }
       }
     },
+    "/api/v1/admin/skip-detection": {
+      "get": {
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectionSettings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "put_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetectionSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectionSettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/skip-markers/{file_id}/{item_id}/{kind}": {
+      "put": {
+        "operationId": "put_marker",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Kind"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Override"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "summary": "All accounts.",
@@ -8705,6 +8815,13 @@
           "session_id": {
             "type": "string"
           },
+          "skip_markers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Marker"
+            },
+            "description": "Effective intro and credits ranges in source-file seconds."
+          },
           "start_variant": {
             "oneOf": [
               {
@@ -8743,6 +8860,17 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "DetectionSettings": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
           }
         }
       },
@@ -10178,6 +10306,13 @@
           }
         }
       },
+      "Kind": {
+        "type": "string",
+        "enum": [
+          "intro",
+          "credits"
+        ]
+      },
       "Lane": {
         "type": "object",
         "required": [
@@ -10516,6 +10651,36 @@
           },
           "hevc": {
             "type": "boolean"
+          }
+        }
+      },
+      "Marker": {
+        "type": "object",
+        "required": [
+          "kind",
+          "start_s",
+          "end_s",
+          "source",
+          "confidence"
+        ],
+        "properties": {
+          "confidence": {
+            "type": "number",
+            "format": "double"
+          },
+          "end_s": {
+            "type": "number",
+            "format": "double"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "start_s": {
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -10910,6 +11075,62 @@
             "description": "Send the browser here."
           }
         }
+      },
+      "Override": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "start_s",
+              "end_s",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "set"
+                ]
+              },
+              "end_s": {
+                "type": "number",
+                "format": "double"
+              },
+              "start_s": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "clear"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "automatic"
+                ]
+              }
+            }
+          }
+        ]
       },
       "PasskeyDto": {
         "type": "object",
@@ -12302,6 +12523,14 @@
             "description": "True until the first admin account has been created."
           }
         }
+      },
+      "Source": {
+        "type": "string",
+        "enum": [
+          "chapter",
+          "audio",
+          "manual"
+        ]
       },
       "SourceBody": {
         "type": "object",

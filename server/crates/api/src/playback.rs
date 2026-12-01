@@ -124,6 +124,9 @@ pub struct DecideResponse {
     /// The variant the player should start on (prestarted by the server); adaptive sessions only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_variant: Option<Quality>,
+    /// Effective intro and credits ranges in source-file seconds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip_markers: Vec<crate::skip_markers::Marker>,
 }
 
 /// A multi-variant session plan (#111).
@@ -310,6 +313,7 @@ pub async fn decide_playback(
     let (file, streams) = model::load_file(&st.db, file_id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    let skip_markers = crate::skip_markers::for_playback(&st.db, file_id, watched_item).await?;
     replace_previous(&st, u.id(), &req.device_id, file_id).await;
     let limits = &u.user.limits;
     let max_bitrate_kbps = limits.max_bitrate_kbps;
@@ -581,6 +585,7 @@ pub async fn decide_playback(
         quality_options,
         variants,
         start_variant,
+        skip_markers,
     }))
 }
 
