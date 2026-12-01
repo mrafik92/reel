@@ -1,4 +1,4 @@
-import { detectDeviceProfile, type Id } from "@reel/ui";
+import { detectDeviceProfile, withoutDirectPlay, type Id } from "@reel/ui";
 import { api, type DecideRequest, type DecideResponse, type DeviceProfileWire, type Quality } from "../api";
 import { clientInfo, deviceId } from "./device";
 import { estimateKbps } from "./abr";
@@ -8,9 +8,10 @@ import { estimateKbps } from "./abr";
  *
  * `detectDeviceProfile()` (platform lane) returns `{preset}` / `{profile}` on TVs and
  * the probed browser capabilities on the web; the latter is converted to the
- * server's DeviceProfile shape here.
+ * server's DeviceProfile shape here. `noDirectPlay`: the same device, but the server streams HLS
+ * instead of the file as it is (#258).
  */
-export function decideProfile(): Pick<DecideRequest, "preset" | "profile"> {
+export function decideProfile(o: { noDirectPlay?: boolean } = {}): Pick<DecideRequest, "preset" | "profile"> {
   let raw: ReturnType<typeof detectDeviceProfile> | undefined;
   try {
     raw = detectDeviceProfile();
@@ -19,10 +20,14 @@ export function decideProfile(): Pick<DecideRequest, "preset" | "profile"> {
   }
   if (!raw) return { preset: clientInfo().preset };
   // TVs: `{preset}` or a refined `{profile}` (ServerDeviceProfile) — pass straight through.
-  if ("preset" in raw) return { preset: raw.preset };
-  if ("profile" in raw) return { profile: raw.profile as unknown as DeviceProfileWire };
+  if ("preset" in raw || "profile" in raw) {
+    const req = o.noDirectPlay ? withoutDirectPlay(raw) : raw;
+    return "preset" in req ? { preset: req.preset } : { profile: req.profile as unknown as DeviceProfileWire };
+  }
   // Web: probed browser capabilities → server DeviceProfile, plus the preset as a fallback.
-  return { preset: clientInfo().preset, profile: fromBrowserProbe(raw as unknown as Record<string, unknown>) };
+  const profile = fromBrowserProbe(raw as unknown as Record<string, unknown>);
+  if (o.noDirectPlay) profile.containers = [];
+  return { preset: clientInfo().preset, profile };
 }
 
 function fromBrowserProbe(r: Record<string, unknown>): DeviceProfileWire {
@@ -75,10 +80,12 @@ export async function decide(
     forCast?: "chromecast" | "airplay";
     quality?: Quality;
     adaptive?: boolean;
+    /** Stream HLS even if the file could be direct played (see `decideProfile`). */
+    noDirectPlay?: boolean;
   },
 ): Promise<DecideResponse> {
   const body: DecideRequest = {
-    ...(o.forCast ? { preset: o.forCast } : decideProfile()),
+    ...(o.forCast ? { preset: o.forCast } : decideProfile({ noDirectPlay: o.noDirectPlay })),
     item_id: o.itemId ?? null,
     device_id: deviceId(),
     audio_index: o.audio ?? null,
