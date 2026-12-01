@@ -3425,7 +3425,7 @@ export interface components {
             admin_powers: boolean;
             /**
              * @description The server lets this user play Live TV directly from the provider
-             *     (`REEL_ALLOW_DIRECT_LIVE` and IPTV access).
+             *     (enabled by the server, with IPTV access, from the LAN or Tailscale).
              */
             direct_live: boolean;
             /** @description The account still has a stored password. False once it signs in through its provider. */
@@ -7115,6 +7115,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TuneResponse"];
+                };
+            };
+            /** @description Direct playback is unavailable for this client */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             404: {
