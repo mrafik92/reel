@@ -114,9 +114,11 @@ jobs:
       - run: cargo fmt --check
       - name: sqlx builds SQLite only (no MySQL/Postgres driver, no rsa)
         # sqlx-mysql and sqlx-postgres stay in Cargo.lock (cargo lists disabled optional deps); this proves
-        # they are not compiled. See ARCHITECTURE A22.
+        # they are not compiled. A crate that isn't in Cargo.lock at all (rsa, since sqlx 0.9) passes:
+        # `cargo tree -i` fails on unknown packages. See ARCHITECTURE A22.
         run: |
           for c in sqlx-mysql sqlx-postgres rsa; do
+            if ! grep -qx "name = \"$c\"" Cargo.lock; then echo "$c: not in Cargo.lock"; continue; fi
             out=$(cargo tree --locked --workspace --target all -e normal,build -i "$c" 2>/dev/null)
             if [ -n "$out" ]; then echo "::error::$c is in the build graph"; echo "$out"; exit 1; fi
           done
