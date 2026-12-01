@@ -410,7 +410,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       }
       const est = bandwidthEstimate();
       const variants = isAdaptive(d)
-        ? { start: d.start_variant, estimateBps: est ? est * 1000 : undefined, select: select ?? undefined }
+        ? { start: d.start_variant ?? undefined, estimateBps: est ? est * 1000 : undefined, select: select ?? undefined }
         : undefined;
       await a.load(mediaUrl(d.url)!, { startPositionSec: at || undefined, autoplay: !held, textTracks, variants });
       if (held) {

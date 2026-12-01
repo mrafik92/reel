@@ -59,8 +59,9 @@ cargo run -q -p reel-api --bin export-openapi > openapi.json   # after any API c
 
 # clients (bun workspaces; pnpm is not installed)
 cd clients && bun install && bun run typecheck && bun run build
-# regenerate API types after server API changes:
-#   apps/web: src/api/openapi.d.ts from server/openapi.json (see the package scripts)
+# From clients/, regenerate and commit both API declarations after updating server/openapi.json:
+bun run --filter @reel/sdk generate
+bun run --filter @reel/web gen:api
 ```
 
 ```sh
