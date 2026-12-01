@@ -854,6 +854,10 @@ pub async fn arr_webhook(
     if let (true, Some(tmdb)) = (ingested, outcome.tmdb_id) {
         st.requests.mark_available_by_tmdb(tmdb).await?;
     }
+    // A replaced file (#144) has landed, or its replacement ended: move its report on.
+    if let Err(e) = crate::reports::settle_reports(&st.db).await {
+        tracing::warn!("settling problem reports failed: {e}");
+    }
     Ok(Json(WebhookResult {
         event: format!("{:?}", outcome.event),
         request_ids: outcome.request_ids,

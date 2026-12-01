@@ -1240,6 +1240,66 @@ html.reel-avplay-active .grain {
   }
 }
 
+/* "Report a problem" (#144): the details form inside a sheet, the title-page status line and the
+   admin Reports list. */
+.report__form {
+  display: grid;
+  gap: 0.9rem;
+  padding: 0.4rem 1.4rem 1.4rem;
+}
+.report__form .field {
+  display: grid;
+  gap: 0.4rem;
+}
+.report__form .btn {
+  justify-self: start;
+}
+.report__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+.report__search {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+.report__search .btn {
+  justify-self: start;
+}
+.report__note {
+  padding: 0 1.4rem 1rem;
+  color: var(--ink-3);
+}
+.report__status {
+  margin: 0.4rem 0;
+  color: var(--ink-2);
+}
+.report__status svg {
+  margin-right: 0.3rem;
+  color: var(--warn);
+  vertical-align: -0.15em;
+}
+.report__message,
+.report__outcome {
+  margin: 0.4rem 0 0;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+.report__message {
+  font-style: italic;
+}
+.report__actions {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.pill--report-open,
+.pill--report-replacing { color: var(--accent-hi); }
+.pill--report-failed { color: var(--danger); }
+.pill--report-resolved,
+.pill--report-dismissed { color: var(--ink-3); }
+
 /* ---------- Colour-key legend (TV, #134) ---------------------------------- */
 /* The remote's own button colours, not the theme's: they have to match the hardware. */
 .keylegend {

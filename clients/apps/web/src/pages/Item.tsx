@@ -27,6 +27,7 @@ import { episodeTag } from "../lib/continue";
 import { CastText, InfoLine, RoundAction, SeasonPicker, TitleSheet } from "../components/TitleSheet";
 import { EpisodeList } from "../components/EpisodeList";
 import { TrailerModal } from "../components/Trailer";
+import { ReportProblem, ReportsNote } from "../components/ReportProblem";
 
 type Picker = "audio" | "sub" | "version" | "cast" | null;
 /** Sheet value for "Automatic" (use my playback settings). */
@@ -55,6 +56,12 @@ export default function Item(): JSX.Element {
 function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Element {
   const it = () => props.item;
   const isShow = () => it().kind === "show" || it().kind === "season";
+  // "Report a problem" (#144): movies and episodes only.
+  const [reporting, setReporting] = createSignal(false);
+  const [reports, { refetch: refetchReports }] = createResource(
+    () => (isShow() ? false : it().id),
+    (id) => api.itemReports(id).catch(() => []),
+  );
 
   // ---- Versions & tracks (movies / episodes)
   // Until you pick, the buttons preview what the server will choose from your playback
@@ -225,6 +232,9 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
           disabled={savingPlayed()}
           onClick={() => void togglePlayed()}
         />
+        <Show when={!isShow()}>
+          <RoundAction icon={<Icon name="flag" />} label="Report a problem" onClick={() => setReporting(true)} />
+        </Show>
         <Show when={!TV && !isShow() && file()}>
           <RoundAction
             icon={<Icon name="cast" />}
@@ -254,6 +264,7 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
             <Show when={played()}><span class="meta__watched"><Icon name="check" /> Watched</span></Show>
           </p>
           <RatingsStrip data={reviews()} />
+          <ReportsNote reports={reports() ?? []} />
           <Show when={activity()}>
             {(a) => (
               <>
@@ -435,6 +446,14 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
             </a>
           }
           onClose={() => setPicker(null)}
+        />
+      </Show>
+      <Show when={reporting()}>
+        <ReportProblem
+          item={{ id: it().id, kind: it().kind, title: it().kind === "episode" ? `${episodeCode(it())} · ${it().title}` : it().title }}
+          matchQuery={it().series?.title}
+          onClose={() => setReporting(false)}
+          onDone={() => void refetchReports()}
         />
       </Show>
       <Show when={picker() === "cast"}>

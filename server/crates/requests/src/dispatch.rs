@@ -39,7 +39,7 @@ impl Shared {
     }
 
     /// Resolve the TVDB id of a TMDB series.
-    async fn tvdb_for(&self, tmdb_id: i64) -> Result<i64> {
+    pub(crate) async fn tvdb_for(&self, tmdb_id: i64) -> Result<i64> {
         let tmdb = self
             .tmdb
             .as_ref()

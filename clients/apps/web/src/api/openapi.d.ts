@@ -384,6 +384,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/items/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix match: point a movie (or an episode's show) at the right TMDB entry and refresh its
+         *     metadata. No file is touched. Open "wrong title or details" reports on it are resolved.
+         */
+        post: operations["fix_match"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/notifications": {
         parameters: {
             query?: never;
@@ -470,6 +490,57 @@ export interface paths {
         head?: never;
         /** Change a provider. */
         patch: operations["admin_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All reports, newest first (admin). */
+        get: operations["list_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a report as resolved (fixed by hand) or dismissed (nothing to do). */
+        post: operations["close_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/{id}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a wrong-file or broken report: blocklist the release, delete the file, search again. */
+        post: operations["replace_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/admin/sessions": {
@@ -1383,6 +1454,29 @@ export interface paths {
         post: operations["mark_played"];
         /** Mark an item unplayed and reset its progress (cascades like `POST`). */
         delete: operations["mark_unplayed"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open and in-progress reports on one title (for its page). */
+        get: operations["item_reports"];
+        put?: never;
+        /**
+         * Report a problem with a movie or episode.
+         * @description Admin reports of a wrong or broken file replace it at once (blocklist the release in
+         *     Radarr/Sonarr, delete the file, search again); other users' reports wait for an admin.
+         *     A second report for the same title and reason while one is open returns the open one.
+         */
+        post: operations["create_report"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2685,6 +2779,11 @@ export interface components {
              */
             number?: number | null;
         };
+        CloseReport: {
+            note?: string | null;
+            /** @description `resolved` or `dismissed`. */
+            status: components["schemas"]["ReportStatus"];
+        };
         ControlBody: {
             /**
              * Format: double
@@ -2742,6 +2841,13 @@ export interface components {
             name?: string | null;
             /** @description `google`, `microsoft` (personal accounts) or `custom`. */
             preset: string;
+        };
+        CreateReport: {
+            /** @description Subtitle language the report is about (`subtitles`), e.g. `en` or `English`. */
+            language?: string | null;
+            /** @description What's wrong, in the reporter's words (required for `other`). */
+            message?: string | null;
+            reason: components["schemas"]["ReportReason"];
         };
         CreateRequestBody: {
             /** Format: int64 */
@@ -3071,6 +3177,13 @@ export interface components {
         };
         ErrorBody: {
             error: string;
+        };
+        FixMatch: {
+            /**
+             * Format: int64
+             * @description The right TMDB id for the movie, or for the show an episode belongs to.
+             */
+            tmdb_id: number;
         };
         GenreCount: {
             /**
@@ -3794,6 +3907,52 @@ export interface components {
             /** @description Present when new codes were generated. They can't be read again. */
             recovery_codes?: string[] | null;
         };
+        ReportCreated: {
+            /** @description The title already had an open report for this reason; nothing new was filed. */
+            duplicate: boolean;
+            report: components["schemas"]["ReportDto"];
+        };
+        /** @description A problem report. */
+        ReportDto: {
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description `None` once the library item is gone.
+             */
+            item_id?: number | null;
+            /** @description `movie` | `episode` */
+            item_kind: string;
+            item_title: string;
+            language?: string | null;
+            message?: string | null;
+            /** @description Filed by the caller. */
+            mine: boolean;
+            /** @description What Reel did, or why it couldn't. */
+            outcome?: string | null;
+            reason: components["schemas"]["ReportReason"];
+            /**
+             * Format: int64
+             * @description The replacement download (a request, shown in Requests and Downloads).
+             */
+            request_id?: number | null;
+            status: components["schemas"]["ReportStatus"];
+            /** Format: int64 */
+            updated_at: number;
+            /** Format: int64 */
+            user_id: number;
+            username?: string | null;
+        };
+        /** @enum {string} */
+        ReportReason: "wrong_file" | "wrong_match" | "broken" | "subtitles" | "other";
+        /**
+         * @description `open` waits for an admin; `replacing` has a new download under way; `failed` means the Arr
+         *     steps or the new search failed (the outcome says which).
+         * @enum {string}
+         */
+        ReportStatus: "open" | "replacing" | "resolved" | "dismissed" | "failed";
         RequestDto: {
             /** Format: int64 */
             approved_by?: number | null;
@@ -5306,6 +5465,47 @@ export interface operations {
             };
         };
     };
+    fix_match: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Movie, show or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FixMatch"];
+            };
+        };
+        responses: {
+            /** @description Matched */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_notifications: {
         parameters: {
             query?: never;
@@ -5535,6 +5735,126 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_reports: {
+        parameters: {
+            query?: {
+                /** @description `open` | `replacing` | `resolved` | `dismissed` | `failed`; omitted = all. */
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDto"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    close_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseReport"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    replace_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not open, the item is gone, or it has no TMDB match */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Radarr/Sonarr failed (recorded on the report) */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7512,6 +7832,97 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    item_reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Movie or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDto"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Movie or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReport"];
+            };
+        };
+        responses: {
+            /** @description Already reported */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCreated"];
+                };
+            };
+            /** @description Filed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCreated"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many reports today */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -104,6 +104,36 @@ impl ArrClient {
         Ok(out)
     }
 
+    /// POST/DELETE whose response body Reel doesn't need (the Arrs return empty or varying bodies).
+    async fn send_unit(&self, req: reqwest::RequestBuilder) -> Result<()> {
+        let resp = req.header("X-Api-Key", &self.key).send().await?;
+        let status = resp.status();
+        if !status.is_success() {
+            let mut body = resp.text().await.unwrap_or_default();
+            body.truncate(500);
+            return Err(Error::Remote {
+                status: status.as_u16(),
+                body,
+            });
+        }
+        Ok(())
+    }
+
+    /// `POST /history/failed/{id}`: mark a grab as failed, which blocklists its release.
+    pub async fn mark_failed(&self, history_id: i64) -> Result<()> {
+        self.send_unit(
+            self.http
+                .post(format!("{}/api/v3/history/failed/{history_id}", self.base)),
+        )
+        .await
+    }
+
+    /// `DELETE` a resource, e.g. `/api/v3/moviefile/{id}`.
+    pub async fn delete(&self, path: &str) -> Result<()> {
+        self.send_unit(self.http.delete(format!("{}{}", self.base, path)))
+            .await
+    }
+
     /// Status of one command.
     pub async fn command(&self, id: i64) -> Result<Command> {
         self.get(&format!("/api/v3/command/{id}"), &[]).await

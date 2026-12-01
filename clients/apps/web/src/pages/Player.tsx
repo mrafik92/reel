@@ -31,6 +31,7 @@ import { CtlButton, Osd, Scrubber, Transport, Volume, useOsd, type ScrubberApi }
 import { playerHeading, volumeIcon } from "../lib/playerChrome";
 import { overlayStep, type OverlayEvent } from "../lib/playerOverlay";
 import { TracksMenu } from "../components/player/TracksMenu";
+import { ReportProblem } from "../components/ReportProblem";
 import { playHref, toPath } from "../lib/links";
 import { createDoubleTap, createTapToggle, pointerKind, zoneOf, type TapResult } from "../lib/tap";
 import { CastSheet } from "../components/casting/CastSheet";
@@ -156,7 +157,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   /** The server no longer knows this session (reaped, server restarted): reopen on the next play. */
   let gone = false;
   const [scrub, setScrub] = createSignal<number | null>(null);
-  const [picker, setPicker] = createSignal<"tracks" | null>(null);
+  const [picker, setPicker] = createSignal<"tracks" | "report" | null>(null);
   const [series, setSeries] = createSignal<string>();
   const [session, setSession] = createSignal<DecideResponse>();
   const [info, setInfo] = createSignal(false);
@@ -1625,6 +1626,9 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                   onClick={() => setCastSheet(true)}
                 />
               </Show>
+              <Show when={!props.source && (props.item.kind === "movie" || props.item.kind === "episode")}>
+                <CtlButton class="pc__report" icon="flag" label="Report a problem" onClick={() => setPicker("report")} />
+              </Show>
               <Show when={pipOk() && htmlVideo()}>
                 <CtlButton class="pc__pip" icon="pip" label="Picture in picture" onClick={togglePip} />
               </Show>
@@ -1703,6 +1707,18 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
               <Icon name="gear" /> Subtitle & audio preferences
             </a>
           }
+          onClose={() => {
+            setPicker(null);
+            poke();
+          }}
+        />
+      </Show>
+
+      <Show when={picker() === "report"}>
+        <ReportProblem
+          variant="pop"
+          item={{ id: props.item.id, kind: props.item.kind, title: props.item.kind === "episode" ? `${episodeCode(props.item)} · ${props.item.title}` : props.item.title }}
+          matchQuery={series() ?? props.item.series?.title ?? undefined}
           onClose={() => {
             setPicker(null);
             poke();
