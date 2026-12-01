@@ -48,7 +48,8 @@ pub(crate) fn summary_select(uid: i64) -> String {
         "SELECT i.id, i.kind, i.title, i.year, i.poster, i.backdrop, \
     i.season_no, i.episode_no, i.parent_id, i.added_at, w.position_s, i.rating AS s_rating, \
     {} AS played, \
-    CAST(COALESCE(i.runtime_s, (SELECT f.duration_s FROM media_files f WHERE f.item_id = i.id \
+    CAST(COALESCE((SELECT g.end_s - g.start_s FROM media_file_segments g WHERE g.item_id = i.id \
+        ORDER BY g.file_id LIMIT 1), i.runtime_s, (SELECT f.duration_s FROM media_files f WHERE f.item_id = i.id \
         OR f.id IN (SELECT file_id FROM media_file_links WHERE item_id = i.id) \
         ORDER BY f.part_no, f.id LIMIT 1)) AS REAL) AS dur",
         played_expr(uid)
@@ -543,6 +544,11 @@ async fn load_files(
             video,
             audio,
             subtitles,
+            segments: if item_ids.len() > 1 {
+                crate::episode_segments::ensure(st, fid).await?
+            } else {
+                Vec::new()
+            },
             item_ids: if item_ids.len() > 1 {
                 item_ids
             } else {

@@ -16,6 +16,8 @@ Library poster transitions and the title entrance (#252) are built for the web a
 
 The Live TV retune after returning from the background (#248) is built: when the first tune gets no answer because the network isn't back yet (Reel Web on Android), the page waits for the network and retries once instead of showing *Can't reach Reel*; server and provider errors still show at once. Unit tests and Playwright (mock mode, and the live server with the network off on return: one failed request, one retry 2 s later, playing) cover it; the Android emulator and a real phone remain to check.
 
+Per-episode offsets in multi-episode files (#25) are built: each episode starts at its own offset, and progress and *played* count per episode. Check on a real `S01E01E02` file that the split lands on the episode change, or set the starts by API.
+
 Intro and credits skipping (#23) is built for local episodes. Verify chapter and audio detection on the library, then try Skip with the arrow keys and OK on a TV.
 
 The native Compose Android app (epic #29) was discarded by the owner on 2026-11-19 after comparing it with Reel Web on the phone, and removed in #260 (ARCHITECTURE A71); its tickets (#29, #185–#196, #209–#218) are closed as not planned and the code stays in git history. Reel Web for Android is the only Android client.
@@ -255,7 +257,6 @@ proposal are in [#102](https://github.com/mrafik92/reel/issues/102#issuecomment-
 | EPG | Al Jazeera guide fully covered by AE1 (fine). The EG1 guide is stale upstream (removed) |
 | IPTV | Live HLS has no quality ladder (live transcode is fixed) |
 | IPTV | A VOD remux of a file without a container keyframe index (MPEG-TS, AVI), or from a provider that ignores `Range`, still serves ffmpeg's EVENT playlist and can't be seeked (#92). Transcodes and MKV/MP4 remuxes are seekable |
-| Library | Episodes of a multi-episode file all start at 0:00 (no per-episode offsets) |
 | Downloads | 🧪 #145 adds **Needs manual import**, the Arr diagnosis for admins, and one row per download for cases like the blocked *Common Side Effects* season pack. Live verification remains pending. |
 | Requests | **Torrent searches fail in bursts, outside Reel** (#66). Root cause: gluetun's DNS-over-TLS to Cloudflare (1.1.1.1:853) times out or gets reset. Prowlarr runs inside gluetun, so every indexer fails at the same moment (`EAI_AGAIN`: 119 of 165 indexer errors from 2026-10-30 to 11-10). The same DoT path feeds gluetun's health check, which caused VPN reconnect loops of 4 h (11-03) and 3 h (11-05). Prowlarr's backoff then reaches Radarr/Sonarr as HTTP 429, and they escalate their own backoff up to 12 h. Requests made in that window search with **0 active indexers**, and Reel marks them `not_found`. There are no Cloudflare/VPN-IP blocks, and Prowlarr↔Arr sync is fine. Fix awaiting owner approval (CT 105): switch gluetun to Proton's in-tunnel DNS, then Retry the 8 `not_found` requests (releases exist for them). Surfacing this in Reel is covered by #67 |
 | Toolchain | rustc pinned to 1.86 (some crates pinned for it, e.g. wiremock 0.6.4). sqlx 0.9 needs 1.94, so sqlx stays on 0.8 and its bundled SQLite advisory (RUSTSEC-2026-0459, #80) is open. #16 ruled it not reachable from outside and acceptable for go-live (see Security posture) |
@@ -381,4 +382,3 @@ A three-reviewer council ran on 2026-11-03 (a general reviewer, plus Sonnet and 
 5. OMDb key for IMDb/RT scores.
 6. Seek previews (#22) and intro/credits skip (#23) are built: check them on the live library and the N100 load.
 7. Android: Reel Web for Android (epic #225, #226–#232), the WebView client for phones and Android TV; the shell (#226), Back/full screen (#227), recovery (#228), web identity (#229), the TV check (#231, emulator) and local release builds with Taildrop and Obtainium (#232) are built, and the owner verified 0.1.1 on their phone (2026-11-19); open: the web-player issues #245–#248 and a real Android TV. The Compose app (epic #29) was dropped for it on 2026-11-19 and removed in #260. iOS later.
-8. Per-episode offsets for multi-episode files.
