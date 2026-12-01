@@ -48,8 +48,9 @@ jobs:
       CARGO_TERM_COLOR: always
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.86
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.100.1
           components: rustfmt, clippy
       - name: No debug info in CI (smaller caches, faster link)
         # Config (not env) because Cargo.toml sets `[profile.dev.package."*"] debug`, which env can't override.

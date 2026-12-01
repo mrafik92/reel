@@ -22,8 +22,8 @@ sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 tracing.workspace = true
-# 0.6 needs rustc 1.89; CI is pinned to 1.86.
-webauthn-rs = "=0.5.4"
+# 0.6 pulls rsa into the build via crypto-glue. Keep the 0.5 line and its OpenSSL backend.
+webauthn-rs = "0.5.4"
 
 [dev-dependencies]
 tempfile = "3"

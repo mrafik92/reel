@@ -9,7 +9,6 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
-reel-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
@@ -22,5 +21,6 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 dashmap = "6"
 
 [dev-dependencies]
-wiremock = "=0.6.4"
+reel-core.workspace = true
+wiremock = "0.6"
 tempfile = "3"

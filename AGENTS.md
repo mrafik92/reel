@@ -52,7 +52,7 @@ Other fields on the board: Area, Priority (P0–Idea), Size (S/M/L), Milestone, 
 ## 3. Build, test, validate
 
 ```sh
-# server (rustc 1.86 is pinned in CI; don't use crates that need a newer compiler)
+# server (server/rust-toolchain.toml pins the same Rust 1.100.1 used by CI and Docker)
 cd server && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings \
           && cargo test --workspace && cargo build --locked -p reel-api
 cargo run -q -p reel-api --bin export-openapi > openapi.json   # after any API change; commit it

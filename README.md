@@ -147,7 +147,7 @@ written down with its reason and trade-off in [docs/ARCHITECTURE.md](docs/ARCHIT
 ## Development
 
 ```sh
-# server on http://localhost:8420 (Rust 1.86+, ffmpeg on PATH)
+# server on http://localhost:8420 (rustup installs the Rust pinned in server/rust-toolchain.toml; ffmpeg on PATH)
 cd server && cargo run -p reel-api --bin reel-server
 
 # web app with hot reload; proxies /api to :8420
