@@ -20,6 +20,9 @@ an issue in `mrafik92/reel`. When asked to "work on #N":
 5. **Open a PR**: `gh pr create -R mrafik92/reel --base main --head <branch>`, filling in the PR template.
    Write **`Refs #N`, never `Closes #N` / `Fixes #N`**, and **don't** link the PR in the issue's *Development*
    sidebar: every GitHub "link" closes the issue on merge, which would jump the card to Done.
+   GitHub also closes an issue when a commit on `main` says *fix/fixes/fixed, close/closes/closed* or
+   *resolve/resolves/resolved* right before `#N`, even in ordinary prose ("fixed #128's leftover…" closed
+   #128 on 2026-12-01). Never put those words directly before a ticket number in commits or PR bodies.
    Then **move the card to Reviewing yourself** (§2, option `01a8ebed`) and comment the PR URL on the issue
    (`gh issue comment N -R mrafik92/reel -b "🔎 In review: <PR url>"`). The board tracks issues only; PRs
    don't get their own cards.
