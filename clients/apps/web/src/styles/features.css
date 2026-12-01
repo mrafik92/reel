@@ -680,7 +680,9 @@ html[data-input="key"] .req__main:focus {
   color: var(--ink-3);
   font-size: 0.82rem;
 }
-.req__status--stalled strong { color: var(--warn); }
+.req__status--stalled strong,
+.req__status--import_blocked strong { color: var(--warn); }
+.req__status .req__import { display: block; margin-top: 0.2rem; }
 .req__status--failed strong,
 .req__status--not_found strong { color: var(--danger); }
 .req__status--declined strong { color: var(--ink-3); }
