@@ -4,6 +4,14 @@ import { detectDeviceProfile } from "../../../packages/ui/src/profile";
  * Stand-in for the @reel/ui barrel, which pulls in Solid components. Bun shares `mock.module` across
  * test files in a run, so every file must register this same mock or results depend on file order.
  */
+
+/** Player pieces a test can swap in (`uiHooks.createPlayerAdapter`); the default has none. */
+export const uiHooks: { createPlayerAdapter: (video: unknown) => unknown } = {
+  createPlayerAdapter: () => {
+    throw new Error("no player adapter in this test");
+  },
+};
+
 export const uiMock = () => ({
   clientName: "web",
   deviceNameFor: () => "Web",
@@ -14,4 +22,9 @@ export const uiMock = () => ({
   onServerUrlChange: () => undefined,
   setApiBase: () => undefined,
   serverUrl: (p: string) => `http://reel.test${p}`,
+  mediaUrl: (p?: string) => p,
+  platform: "web",
+  detectDeviceProfile: () => ({}),
+  AvPlayAdapter: class AvPlayAdapter {},
+  createPlayerAdapter: (video: unknown) => uiHooks.createPlayerAdapter(video),
 });
