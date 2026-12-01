@@ -36,6 +36,7 @@ gaps are listed in [STATUS.md](STATUS.md).
 | Live progress ring | ✅ | States: searching → queued → downloading % → importing → available (stalled / failed / not found shown too). Pushed over WebSocket |
 | Bulk request retry | 🧪 | In Requests → Problems, admins can choose **Retry all** to retry failed and not-found entries in the list one at a time. Reel reports how many retries started and how many could not start (#67) |
 | Downloads page | ✅ | The whole Radarr and Sonarr queue, including items not started from Reel, with reasons such as "qBittorrent is downloading metadata" |
+| Blocked imports (#145) | 🧪 | Downloads, title pages and Requests show **Needs manual import** for completed downloads that Arr cannot import. Admins see the specific Arr reason and how to find Manual Import. A season pack is one Downloads row with its affected episodes. |
 | qBittorrent / Transmission adapters | ✅ | Speed, ETA, peers, client state. Supports qBittorrent 5's `QBT_SID_<port>` cookie |
 | Notifications | 🧪 | Discord, Telegram, generic webhook |
 

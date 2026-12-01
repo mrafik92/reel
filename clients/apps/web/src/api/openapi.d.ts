@@ -2976,6 +2976,8 @@ export interface components {
             arr_server_id: number;
             /** @description Raw torrent-client state (`metaDL`, `stalledDL`, …); needs a download client configured. */
             client_state?: string | null;
+            /** @description Arr download identifier, shared by episode records for a season pack. */
+            download_id?: string | null;
             /** Format: int64 */
             episode?: number | null;
             episode_title?: string | null;
@@ -3011,7 +3013,7 @@ export interface components {
              * @description Needs a torrent client configured (admin → download clients).
              */
             speed_bps?: number | null;
-            /** @description queued | downloading | stalled | importing | failed */
+            /** @description queued | downloading | stalled | importing | import_blocked | failed */
             state: components["schemas"]["RequestState"];
             /**
              * @description Most specific human-readable reason (Arr message, else torrent-client state such as
@@ -3824,7 +3826,7 @@ export interface components {
          * @description Request lifecycle state (SPEC §7.1).
          * @enum {string}
          */
-        RequestState: "requested" | "approved" | "searching" | "not_found" | "queued" | "downloading" | "stalled" | "importing" | "available" | "failed" | "declined";
+        RequestState: "requested" | "approved" | "searching" | "not_found" | "queued" | "downloading" | "stalled" | "importing" | "import_blocked" | "available" | "failed" | "declined";
         ReviewDto: {
             author: string;
             avatar_url?: string | null;

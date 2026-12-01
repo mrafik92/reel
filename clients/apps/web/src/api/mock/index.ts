@@ -162,7 +162,9 @@ export function createMockApi(): MockApi {
         season: s.req.media_type === "tv" ? 1 : null, episode: s.req.media_type === "tv" ? 1 : null,
       });
     });
-    return fromRequests.concat(queue.list());
+    return fromRequests.concat(queue.list().map((item) => item.state === "import_blocked"
+      ? { ...item, request_id: blockedRequest.req.id }
+      : item));
   };
   setInterval(() => queue.tick(), 1000);
   setInterval(() => {
@@ -188,6 +190,7 @@ export function createMockApi(): MockApi {
   const pick = (title: string) => tmdb.find((c) => c.title === title)!;
   addRequest(pick("Halflight"), { id: 1, name: "rafik" }, "downloading", { progress: 0.34 });
   addRequest(pick("Static Bloom"), { id: 1, name: "rafik" }, "downloading", { progress: 0.12, script: "stall" });
+  const blockedRequest = addRequest(pick(libShows[1]!.summary.title), { id: 1, name: "rafik" }, "import_blocked", { progress: 1 });
   addRequest(pick("Granite"), { id: 2, name: "maya" }, "failed", { progress: 0.41 });
   addRequest(pick("Tidewater"), { id: 3, name: "theo" }, "requested");
   addRequest(pick("Paperweight"), { id: 2, name: "maya" }, "available", { progress: 1 });
