@@ -514,6 +514,10 @@ async fn invite_restricts_libraries_and_blocks_admin() {
         .collect();
     assert!(st.contains(&"expired") && st.contains(&"used"));
 
+    sqlx::query("UPDATE libraries SET paths_json = '[\"/srv/media\"]'")
+        .execute(&e.pool)
+        .await
+        .unwrap();
     // bob sees only library A
     let (_, me) = get(&bob, "/api/v1/me").await;
     assert_eq!(me["role"], "user");
@@ -521,6 +525,16 @@ async fn invite_restricts_libraries_and_blocks_admin() {
     let (_, libs) = get(&bob, "/api/v1/libraries").await;
     assert_eq!(libs.as_array().unwrap().len(), 1);
     assert_eq!(libs[0]["id"], lib_a);
+    // … without the server's folders, which only admins see (#128)
+    assert_eq!(libs[0]["paths"], json!([]));
+    let (_, all) = get(&e.admin, "/api/v1/libraries").await;
+    assert!(
+        all.as_array()
+            .unwrap()
+            .iter()
+            .all(|l| !l["paths"].as_array().unwrap().is_empty()),
+        "{all}"
+    );
     assert_eq!(
         get(&bob, &format!("/api/v1/libraries/{lib_a}/items"))
             .await

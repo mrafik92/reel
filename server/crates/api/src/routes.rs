@@ -181,7 +181,12 @@ pub async fn list_libraries(
     .bind(&vis)
     .fetch_all(&st.db)
     .await?;
-    Ok(Json(rows.iter().map(library_from_row).collect()))
+    let mut libs: Vec<Library> = rows.iter().map(library_from_row).collect();
+    // the server's folder layout is admin business
+    if !u.is_admin() {
+        libs.iter_mut().for_each(|l| l.paths.clear());
+    }
+    Ok(Json(libs))
 }
 
 /// Create a library and start scanning it in the background.

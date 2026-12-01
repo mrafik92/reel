@@ -846,7 +846,7 @@ pub fn app(state: AppState) -> Router {
         // spans carry the path only: query strings hold signatures, tokens and tickets
         .layer(
             TraceLayer::new_for_http().make_span_with(|req: &axum::http::Request<_>| {
-                tracing::info_span!("request", method = %req.method(), path = %req.uri().path())
+                tracing::info_span!("request", method = %req.method(), path = %log_path(req.uri().path()))
             }),
         )
         .layer(playlist_compression())
@@ -865,6 +865,22 @@ pub fn app(state: AppState) -> Router {
         ))
         .layer(tower::util::option_layer(cors))
         .layer(axum::middleware::from_fn(media_cors))
+}
+
+/// The request path as logged: path segments that are secrets themselves (an invite code) are
+/// masked, because the default filter logs every request at debug (#128).
+pub fn log_path(path: &str) -> std::borrow::Cow<'_, str> {
+    const SECRET_AFTER: &[&str] = &["/auth/invite/"];
+    for prefix in SECRET_AFTER {
+        if let Some(i) = path.find(prefix) {
+            let start = i + prefix.len();
+            let end = path[start..].find('/').map_or(path.len(), |j| start + j);
+            if end > start {
+                return format!("{}***{}", &path[..start], &path[end..]).into();
+            }
+        }
+    }
+    path.into()
 }
 
 /// gzip/br for HLS playlists only (#112): a VOD media playlist has one line per 4 s segment
@@ -1002,6 +1018,20 @@ mod tests {
     use axum::{body::Body, http::Request};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
+
+    #[test]
+    fn logged_paths_hide_invite_codes() {
+        assert_eq!(
+            log_path("/api/v1/auth/invite/S3cr3tC0de"),
+            "/api/v1/auth/invite/***"
+        );
+        assert_eq!(
+            log_path("/api/v1/auth/invite/S3cr3tC0de/accept"),
+            "/api/v1/auth/invite/***/accept"
+        );
+        assert_eq!(log_path("/api/v1/items/12"), "/api/v1/items/12");
+        assert_eq!(log_path("/api/v1/admin/invites"), "/api/v1/admin/invites");
+    }
 
     #[tokio::test]
     async fn health_ok() {

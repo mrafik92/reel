@@ -71,6 +71,7 @@ pub struct Library {
     pub id: i64,
     pub name: String,
     pub kind: LibraryKind,
+    /// Folders on the server. Admins only: empty for everyone else (#128).
     pub paths: Vec<String>,
     /// Top-level items (movies or shows).
     pub item_count: i64,
