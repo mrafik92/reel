@@ -336,7 +336,7 @@ impl Cand {
 }
 
 /// splitmix64 → [0,1)
-fn unit(seed: u64, id: i64) -> f64 {
+pub(crate) fn unit(seed: u64, id: i64) -> f64 {
     let mut z = seed
         .wrapping_add(id as u64)
         .wrapping_add(0x9E37_79B9_7F4A_7C15);

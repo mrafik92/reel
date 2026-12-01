@@ -65,6 +65,8 @@ The admin **Retry all** action in Requests → Problems is deployed (`b12243d`) 
 
 ## Built but not exercised for real (🧪)
 
+- **Home feed API** (#175, epic #349): `GET /home/feed` is built, not deployed, and not used by the web app yet (the TV Home reads it in wave 2 of #349). API tests cover library + IPTV de-duplication, the rows and paging, the type filter, the 60 s cache and its invalidation on progress and My List changes, restricted users, *Because you watched* from cached TMDB recommendations, and gzip. Measured on a fixture of 60k IPTV films, 15k series and 3k library films (release build, a Mac): first page 206 ms with the catalog built from cold, 14 ms with the catalog warm, under 1 ms from the per-user cache; 60 KB of JSON, 9 KB gzipped (budget: 300 ms, 60 KB compressed). Still to measure on CT 113 with the real IPTV catalog. Category tiles (#351), badges and Top 10 (#352), and logo art and taglines (#350) are still empty in the response.
+
 - **Chromium 68 web build** (#304, deployed in `4c73e9d`): the production bundle supplies the built-ins it needs and targets Chromium 68 syntax. The clients job rejects chunks with newer syntax (optional chaining, `??`, class fields) and checks Home, IPTV browsing and Live TV in current Chromium with newer APIs removed. A native Chromium 68 engine and real TV playback still need verification.
 
 - **Client API declarations (#105, #275; deployed in `4c73e9d`):** both the SDK and web now generate from the committed OpenAPI spec. CI rejects drift in either declaration.

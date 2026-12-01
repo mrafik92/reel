@@ -707,6 +707,7 @@ pub async fn playback_progress(
             .execute(&st.db)
             .await?;
     }
+    st.feed.invalidate(info.user_id);
     let _ = sqlx::query("UPDATE playback_sessions SET last_ping = ? WHERE session_key = ?")
         .bind(ts)
         .bind(&sid)
@@ -993,6 +994,7 @@ pub async fn mark_played(
         .await?;
     }
     tx.commit().await?;
+    st.feed.invalidate(u.id());
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1018,6 +1020,7 @@ pub async fn mark_unplayed(
             .await?;
     }
     tx.commit().await?;
+    st.feed.invalidate(u.id());
     Ok(StatusCode::NO_CONTENT)
 }
 
