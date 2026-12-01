@@ -29,6 +29,7 @@ import { toast } from "../lib/toast";
 import { ErrorState } from "../components/States";
 import { CtlButton, Osd, Scrubber, Transport, Volume, useOsd, type ScrubberApi } from "../components/player/Controls";
 import { playerHeading, volumeIcon } from "../lib/playerChrome";
+import { overlayStep, type OverlayEvent } from "../lib/playerOverlay";
 import { TracksMenu } from "../components/player/TracksMenu";
 import { playHref, toPath } from "../lib/links";
 import { createDoubleTap, createTapToggle, pointerKind, zoneOf, type TapResult } from "../lib/tap";
@@ -443,6 +444,14 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
 
   function wire(a: PlayerAdapter, startAt: number): void {
     let first = true;
+    let lastPos: number | undefined;
+    /** The spinner overlay follows this source's events (#133). */
+    const overlay = (e: OverlayEvent) => {
+      const next = overlayStep({ buffering: buffering(), recovering: recovering(), lastPos }, e);
+      lastPos = next.lastPos;
+      setBuffering(next.buffering);
+      setRecovering(next.recovering);
+    };
     offs.push(
       a.on("timeupdate", (t) => {
         // Stale resume point past the real end (file replaced, bad progress) → start over.
@@ -453,8 +462,13 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
             a.play().catch(() => undefined);
           }
         }
-        // An automatic restart is over once the picture moves.
-        if (recovering() && t.positionSec > startAt + 0.2 && !video.paused) setRecovering(undefined);
+        // A restart or a stall is over once the picture moves.
+        overlay({
+          type: "time",
+          pos: t.positionSec,
+          paused: nativePlane() ? !playing() : video.paused,
+          seeking: !nativePlane() && video.seeking,
+        });
         // Direct play: hls.js isn't there to measure, so refresh a stale estimate with a short probe.
         const s = session();
         if (!probed && s?.mode === "direct_play" && t.positionSec > startAt + 8 && playsHlsWithHlsJs(video) && probeDue()) {
@@ -468,7 +482,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       a.on("buffered", (b) => setBuffered(b.endSec)),
       a.on("play", () => {
         setPlaying(true);
-        setBuffering(false);
+        overlay({ type: "play" });
         held = false;
         // Back from a long pause: make sure the server still has the session (a 404 reopens it).
         if (pausedAt && Date.now() - pausedAt > RESUME_CHECK_MS) report(false);
@@ -484,7 +498,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         report(true);
       }),
       a.on("buffering", (b) => {
-        setBuffering(b);
+        overlay({ type: "buffering", on: b });
         if (b) directStall();
       }),
       a.on("variant", (v) => setVariantId(v.id)),
@@ -497,7 +511,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       // Tizen AVPlay can't show <track>s: the adapter emits cues and we draw them.
       a.on("cue", (c) => setCueHtml(c.text ? cueToHtml(c.text) : "")),
       a.on("tracks", (t) => syncNativeAudio(a, t)),
-      a.on("recovering", (r) => setRecovering(r ? r.reason : undefined)),
+      a.on("recovering", (r) => overlay({ type: "recovering", reason: r?.reason })),
       a.on("error", (e) => {
         if (e.fatal) {
           if (a === adapter) timing?.finish("failed");
