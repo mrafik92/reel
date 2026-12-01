@@ -26,10 +26,27 @@ pub struct VodContinueEntry {
     pub position_s: f64,
 }
 
+/// History whose title no enabled source has now (provider replaced or title removed, #140).
+/// It re-attaches by itself when a source lists the title again.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct VodUnavailableEntry {
+    /// `movie` | `series`
+    pub kind: String,
+    pub title: String,
+    pub year: Option<i64>,
+    /// The episode last watched (series).
+    pub season_no: Option<i64>,
+    pub episode_no: Option<i64>,
+    pub played: bool,
+    pub last_played_at: Option<i64>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct VodContinuation {
     pub continue_watching: Vec<VodContinueEntry>,
     pub recently_watched: Vec<VodContinueEntry>,
+    /// Newest first, one per title.
+    pub unavailable: Vec<VodUnavailableEntry>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -115,6 +132,7 @@ pub async fn vod_continuation(
     let mut result = VodContinuation {
         continue_watching: Vec::new(),
         recently_watched: Vec::new(),
+        unavailable: unavailable(&st, u.id(), kind).await?,
     };
     for row in rows {
         let kind: String = row.get("kind");
@@ -132,4 +150,54 @@ pub async fn vod_continuation(
         }
     }
     Ok(Json(result))
+}
+
+/// Detached history (no enabled, present row for it), one entry per title.
+async fn unavailable(
+    st: &AppState,
+    uid: i64,
+    kind: Option<&str>,
+) -> ApiResult<Vec<VodUnavailableEntry>> {
+    let rows = sqlx::query(
+        "SELECT w.kind, w.title, w.title_norm, w.year, w.season_no, w.episode_no, w.played, \
+           w.last_played_at FROM vod_watch w \
+         WHERE w.user_id = ?1 AND w.title IS NOT NULL \
+           AND (?2 IS NULL OR w.kind = CASE ?2 WHEN 'movie' THEN 'movie' ELSE 'episode' END) \
+           AND NOT CASE w.kind \
+             WHEN 'movie' THEN EXISTS (SELECT 1 FROM vod_movies m \
+               JOIN iptv_sources src ON src.id = m.source_id \
+               WHERE m.id = w.item_id AND m.missing = 0 AND src.enabled = 1) \
+             ELSE EXISTS (SELECT 1 FROM vod_episodes e JOIN vod_series s ON s.id = e.series_pk \
+               JOIN iptv_sources src ON src.id = s.source_id \
+               WHERE e.id = w.item_id AND s.missing = 0 AND src.enabled = 1) END \
+         ORDER BY COALESCE(w.last_played_at, 0) DESC, w.season_no DESC, w.episode_no DESC \
+         LIMIT 500",
+    )
+    .bind(uid)
+    .bind(kind)
+    .fetch_all(&st.db)
+    .await?;
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for r in rows {
+        let kind: String = r.get("kind");
+        let year: Option<i64> = r.get("year");
+        if !seen.insert((kind.clone(), r.get::<Option<String>, _>("title_norm"), year)) {
+            continue;
+        }
+        let series = kind == "episode";
+        out.push(VodUnavailableEntry {
+            kind: if series { "series" } else { "movie" }.into(),
+            title: r.get("title"),
+            year,
+            season_no: r.get("season_no"),
+            episode_no: r.get("episode_no"),
+            played: r.get::<i64, _>("played") != 0,
+            last_played_at: r.get("last_played_at"),
+        });
+        if out.len() >= LANE_ITEMS {
+            break;
+        }
+    }
+    Ok(out)
 }

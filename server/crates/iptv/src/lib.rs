@@ -13,6 +13,7 @@ pub mod limits;
 pub mod live;
 pub mod m3u;
 pub mod net;
+pub mod portable;
 pub mod service;
 pub mod store;
 pub mod transcode;

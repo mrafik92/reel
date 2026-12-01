@@ -955,6 +955,8 @@ pub async fn vod_series_detail(
             reel_iptv::net::redact_text(&e.to_string())
         );
     }
+    // Episode lists load lazily: progress from an old provider can only re-attach now (#140).
+    reel_iptv::portable::reattach(&st.db).await?;
     let mut card = one_card(&st, &u, "series", id).await?;
     let row = sqlx::query("SELECT overview, backdrop, cast_json FROM vod_series WHERE id = ?")
         .bind(id)
@@ -1776,6 +1778,9 @@ pub(crate) async fn record_progress(st: &AppState, vs: &VodSession, pos: f64) ->
             .await?;
     }
     tx.commit().await?;
+    // Remember what was watched, so it survives a provider change (#140). Sibling versions
+    // (#137) get their identity at the next `reattach`, which fills every row first.
+    reel_iptv::portable::stamp_watch(&st.db, vs.user_id, vs.kind, vs.item_id).await?;
     Ok(())
 }
 

@@ -4820,6 +4820,8 @@ export interface components {
         VodContinuation: {
             continue_watching: components["schemas"]["VodContinueEntry"][];
             recently_watched: components["schemas"]["VodContinueEntry"][];
+            /** @description Newest first, one per title. */
+            unavailable: components["schemas"]["VodUnavailableEntry"][];
         };
         VodContinueEntry: {
             card: components["schemas"]["VodCard"];
@@ -4940,6 +4942,27 @@ export interface components {
             seasons: components["schemas"]["VodSeason"][];
             /** @description Every version of this show, best first; empty when there's only this one (#137). */
             versions?: components["schemas"]["VodVersion"][];
+        };
+        /**
+         * @description History whose title no enabled source has now (provider replaced or title removed, #140).
+         *     It re-attaches by itself when a source lists the title again.
+         */
+        VodUnavailableEntry: {
+            /** Format: int64 */
+            episode_no?: number | null;
+            /** @description `movie` | `series` */
+            kind: string;
+            /** Format: int64 */
+            last_played_at?: number | null;
+            played: boolean;
+            /**
+             * Format: int64
+             * @description The episode last watched (series).
+             */
+            season_no?: number | null;
+            title: string;
+            /** Format: int64 */
+            year?: number | null;
         };
         /**
          * @description One catalog entry of a title the provider lists several times (#137). The tags come from the
