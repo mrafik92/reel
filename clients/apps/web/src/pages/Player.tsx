@@ -30,6 +30,7 @@ import { ErrorState } from "../components/States";
 import { CtlButton, Osd, Scrubber, Transport, Volume, useOsd, type ScrubberApi } from "../components/player/Controls";
 import { playerHeading, volumeIcon } from "../lib/playerChrome";
 import { skipMarkerAt } from "../lib/skipMarkers";
+import { episodeSegment, resumePosition, segmentAfter } from "../lib/episodeSegments";
 import { TracksMenu } from "../components/player/TracksMenu";
 import { playHref, toPath } from "../lib/links";
 import { createDoubleTap, createTapToggle, pointerKind, zoneOf, type TapResult } from "../lib/tap";
@@ -239,12 +240,10 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       .then((show) => setSeries(show.title), () => undefined);
   }
 
-  const resumeAt = () => {
-    if (search.start === "0") return 0;
-    if (search.t) return Number(search.t) || 0;
-    const p = props.item.progress;
-    return p && p < 0.95 && file ? p * file.duration_s : 0;
-  };
+  // Multi-episode files (#25): this episode's stretch of the file, and the one after it.
+  const segment = episodeSegment(file, props.item.id);
+  const following = segment && segmentAfter(file, segment);
+  const resumeAt = () => resumePosition(file, props.item.id, { start: search.start, t: search.t, progress: props.item.progress });
 
   // ---- session lifecycle -------------------------------------------------
   const report = (paused: boolean, keepalive = false) => {
@@ -990,6 +989,16 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
 
   // ---- skip intro / credits (#23): the cue shows the controls; on TV the remote lands on it ----
   let skipBtn: HTMLButtonElement | undefined;
+  // Playing on past this episode's end in a shared file: the next episode takes over (title,
+  // Next, progress) from the same spot.
+  let handedOff = false;
+  createEffect(() => {
+    const at = pos();
+    if (!following || handedOff || cast() || at < following.start_s || !playing()) return;
+    handedOff = true;
+    navigate(toPath(href(`/play/${following.item_id}?file=${file!.id}&t=${Math.floor(at * 10) / 10}`)), { replace: true });
+  });
+
   const skipMarker = createMemo(() => skipMarkerAt(session()?.skip_markers, pos()));
   const skipKind = createMemo(() => skipMarker()?.kind);
   createEffect(() => {
