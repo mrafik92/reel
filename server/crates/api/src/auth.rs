@@ -566,8 +566,8 @@ async fn me_dto(st: &AppState, u: &User) -> ApiResult<Me> {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LoginResponse {
-    /// Opaque bearer token: send as `Authorization: Bearer <token>`
-    /// (or `?token=` on the `/events` WebSocket).
+    /// Opaque bearer token: send as `Authorization: Bearer <token>`. The `/events` WebSocket
+    /// takes a one-time ticket from `POST /auth/ws-ticket` instead.
     pub token: String,
     /// Session expiry (unix seconds); extended on use.
     pub expires_at: i64,

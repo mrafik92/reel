@@ -827,7 +827,8 @@ pub fn app(state: AppState) -> Router {
             let index: PathBuf = dir.join("index.html");
             let web = axum::Router::new()
                 .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
-                .layer(axum::middleware::from_fn(web_cache_headers));
+                .layer(axum::middleware::from_fn(web_cache_headers))
+                .layer(axum::middleware::from_fn(api_not_found));
             router.fallback_service(web)
         }
         None => router,
@@ -965,6 +966,19 @@ async fn media_cors(req: axum::extract::Request, next: axum::middleware::Next) -
     res
 }
 
+/// An unknown `/api/...` path is a JSON 404, not the web app's `index.html` with a 200 (#128):
+/// clients and scanners shouldn't mistake a missing endpoint for a working one.
+async fn api_not_found(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let p = req.uri().path();
+    if p == "/api" || p.starts_with("/api/") {
+        return error::ApiError::NotFound.into_response();
+    }
+    next.run(req).await
+}
+
 /// Same-origin by default; with `cors_origins` set, those origins may call the API.
 /// Cache policy for the bundled web client: Vite's hashed `/assets/*` are immutable; everything else
 /// (index.html and the SPA fallback for deep links) must be revalidated so a deploy is picked up
@@ -1054,6 +1068,62 @@ mod tests {
         assert!(v.get("version").is_none());
         assert!(v.get("git_sha").is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn unknown_api_paths_are_404_not_the_web_app() {
+        let db = reel_core::db::connect_url("sqlite::memory:").await.unwrap();
+        let dir = std::env::temp_dir().join(format!("reel-spa-{}", std::process::id()));
+        let web = dir.join("web");
+        std::fs::create_dir_all(&web).unwrap();
+        std::fs::write(web.join("index.html"), "<!doctype html>reel").unwrap();
+        let cfg = reel_core::Config {
+            data_dir: dir.clone(),
+            web_dir: Some(web),
+            ..Default::default()
+        };
+        let app = app(AppState::new(db, cfg));
+        let call = |uri: &'static str| {
+            let app = app.clone();
+            async move {
+                let res = app
+                    .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+                    .await
+                    .unwrap();
+                let status = res.status();
+                let body = res.into_body().collect().await.unwrap().to_bytes();
+                (status, String::from_utf8_lossy(&body).into_owned())
+            }
+        };
+        for uri in ["/api/v1/no-such-endpoint", "/api/v2/items", "/api"] {
+            let (s, body) = call(uri).await;
+            assert_eq!(s, 404, "{uri}");
+            assert!(body.contains("\"error\""), "{uri}: {body}");
+        }
+        // deep links of the web app still get index.html
+        for uri in ["/", "/movies/12", "/apiary"] {
+            let (s, body) = call(uri).await;
+            assert_eq!(s, 200, "{uri}");
+            assert!(body.contains("reel"), "{uri}: {body}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn arr_error_pages_stay_in_the_log() {
+        let e: error::ApiError = reel_requests::Error::Remote {
+            status: 500,
+            body: "System.Exception at /opt/radarr/Radarr.dll, ApiKey=abc".into(),
+        }
+        .into();
+        match e {
+            error::ApiError::Status(code, msg) => {
+                assert_eq!(code, 502);
+                assert!(msg.contains("HTTP 500"), "{msg}");
+                assert!(!msg.contains("radarr/Radarr.dll") && !msg.contains("ApiKey"), "{msg}");
+            }
+            _ => panic!("unexpected mapping"),
+        }
     }
 
     #[test]

@@ -302,12 +302,28 @@ fn is_image_magic(h: &[u8]) -> bool {
 }
 
 /// Filesystem-safe key for a source string.
+/// Cache file name for a source. A TMDB path (`/abc.jpg`) is already safe and keeps its name.
+/// Anything `sanitize` would change, local artwork in particular, gets a digest of the whole
+/// source in front: `/m/a_b/poster.jpg` and `/m/a/b_poster.jpg` used to share one file (#128).
 fn file_key(source: &str) -> String {
-    if let Some(p) = source.strip_prefix("file://") {
-        // hash-ish: sanitized full path
-        return sanitize(p);
+    let raw = source
+        .strip_prefix("file://")
+        .unwrap_or_else(|| source.trim_start_matches('/'));
+    let clean = sanitize(raw);
+    if !source.starts_with("file://") && clean == raw {
+        return clean;
     }
-    sanitize(source.trim_start_matches('/'))
+    use sha2::{Digest, Sha256};
+    let digest: String = Sha256::digest(source.as_bytes())[..12]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    // the end of the name (with its extension) stays readable; the length stays bounded
+    let tail: String = {
+        let chars: Vec<char> = clean.chars().collect();
+        chars[chars.len().saturating_sub(48)..].iter().collect()
+    };
+    format!("{digest}-{tail}")
 }
 
 fn sanitize(s: &str) -> String {
@@ -379,6 +395,19 @@ mod tests {
             .write_image(img.as_raw(), w, h, image::ExtendedColorType::Rgb8)
             .unwrap();
         buf
+    }
+
+    #[test]
+    fn cache_keys_dont_collide() {
+        // these two sanitize to the same name
+        let (a, b) = ("file:///m/a_b/poster.jpg", "file:///m/a/b_poster.jpg");
+        assert_eq!(sanitize(&a[7..]), sanitize(&b[7..]));
+        assert_ne!(file_key(a), file_key(b));
+        assert!(file_key(a).ends_with("poster.jpg"));
+        // TMDB paths keep their plain names, so existing cache entries stay valid
+        assert_eq!(file_key("/abc123.jpg"), "abc123.jpg");
+        assert_ne!(file_key("/a b.jpg"), file_key("/a_b.jpg"));
+        assert!(file_key(&format!("file:///{}", "x".repeat(500))).len() < 80);
     }
 
     #[test]
