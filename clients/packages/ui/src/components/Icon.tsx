@@ -49,6 +49,8 @@ const PATHS = {
   eyeoff: "M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3 3.8M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 4.4-1M9.9 9.9a3 3 0 0 0 4.2 4.2",
   key: "M15 9a4 4 0 1 1-1.2-2.8L21 3M17 5l2 2M8.5 15.5 3 21",
   server: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
+  // A flag on a pole: "Report a problem" (#144).
+  flag: "M5 21V4M5 4h12l-2.5 4 2.5 4H5",
   bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
   download: "M12 4v12M7 11l5 5 5-5M5 20h14",
   chip: "M7 7h10v10H7zM9 3v4M15 3v4M9 17v4M15 17v4M3 9h4M3 15h4M17 9h4M17 15h4",

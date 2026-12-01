@@ -680,7 +680,9 @@ html[data-input="key"] .req__main:focus {
   color: var(--ink-3);
   font-size: 0.82rem;
 }
-.req__status--stalled strong { color: var(--warn); }
+.req__status--stalled strong,
+.req__status--import_blocked strong { color: var(--warn); }
+.req__status .req__import { display: block; margin-top: 0.2rem; }
 .req__status--failed strong,
 .req__status--not_found strong { color: var(--danger); }
 .req__status--declined strong { color: var(--ink-3); }
@@ -1236,4 +1238,130 @@ html.reel-avplay-active .grain {
   .auth__panel {
     padding: 1.75rem 1.4rem;
   }
+}
+
+/* "Report a problem" (#144): the details form inside a sheet, the title-page status line and the
+   admin Reports list. */
+.report__form {
+  display: grid;
+  gap: 0.9rem;
+  padding: 0.4rem 1.4rem 1.4rem;
+}
+.report__form .field {
+  display: grid;
+  gap: 0.4rem;
+}
+.report__form .btn {
+  justify-self: start;
+}
+.report__error {
+  margin: 0;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+.report__search {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.4rem;
+}
+.report__search .btn {
+  justify-self: start;
+}
+.report__note {
+  padding: 0 1.4rem 1rem;
+  color: var(--ink-3);
+}
+.report__status {
+  margin: 0.4rem 0;
+  color: var(--ink-2);
+}
+.report__status svg {
+  margin-right: 0.3rem;
+  color: var(--warn);
+  vertical-align: -0.15em;
+}
+.report__message,
+.report__outcome {
+  margin: 0.4rem 0 0;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+.report__message {
+  font-style: italic;
+}
+.report__actions {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+}
+.pill--report-open,
+.pill--report-replacing { color: var(--accent-hi); }
+.pill--report-failed { color: var(--danger); }
+.pill--report-resolved,
+.pill--report-dismissed { color: var(--ink-3); }
+
+/* ---------- Colour-key legend (TV, #134) ---------------------------------- */
+/* The remote's own button colours, not the theme's: they have to match the hardware. */
+.keylegend {
+  --key-red: #e5383b;
+  --key-green: #2fb35a;
+  --key-yellow: #f2c230;
+  --key-blue: #3a7bf0;
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink-2);
+  font: 500 0.85rem/1.2 var(--font-body);
+  letter-spacing: normal;
+  text-transform: none;
+  pointer-events: none;
+}
+/* Corner pill, for screens without a slot. */
+.keylegend--float {
+  position: fixed;
+  right: var(--gutter);
+  bottom: 1.25rem;
+  z-index: 90;
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--glass-line);
+  border-radius: 999px;
+  background: var(--glass-strong);
+  animation: keylegend-in 220ms var(--ease-out) both;
+}
+.keylegend--inline {
+  margin-left: auto;
+  padding-left: 1.5rem;
+}
+.rowlabel__hint + .keylegend--inline {
+  margin-left: 0;
+}
+.live__top .keylegend--inline {
+  margin: 0 0.4rem 0 0;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+.keylegend__item {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.keylegend__item + .keylegend__item {
+  margin-left: 1.2rem;
+}
+.keylegend__dot {
+  flex-shrink: 0;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+.keylegend__dot--red { background: var(--key-red); }
+.keylegend__dot--green { background: var(--key-green); }
+.keylegend__dot--yellow { background: var(--key-yellow); }
+.keylegend__dot--blue { background: var(--key-blue); }
+@keyframes keylegend-in {
+  from { opacity: 0; transform: translateY(0.4rem); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .keylegend--float { animation: none; }
 }

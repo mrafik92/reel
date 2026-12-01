@@ -493,19 +493,17 @@ async fn cast_urls_are_absolute_long_lived_and_use_the_chromecast_profile() {
             .unwrap()
             .starts_with("http://10.10.10.207:8420/api/v1/subs/")
     }));
-    // only the owner (or an admin) may ask
+    // only someone allowed to cast (#128) …
     let dana = user(&e, "dana").await;
-    assert_eq!(
-        send(
-            &dana,
-            "POST",
-            &format!("/api/v1/playback/{sid}/cast-url"),
-            None
-        )
+    let uri = format!("/api/v1/playback/{sid}/cast-url");
+    let ask = || send(&dana, "POST", &uri, None);
+    assert_eq!(ask().await.0, StatusCode::FORBIDDEN);
+    // … and only the owner (or an admin)
+    sqlx::query("UPDATE users SET can_cast = 1 WHERE username = 'dana'")
+        .execute(&e.db)
         .await
-        .0,
-        StatusCode::NOT_FOUND
-    );
+        .unwrap();
+    assert_eq!(ask().await.0, StatusCode::NOT_FOUND);
     assert_eq!(
         send(
             &e.raw,

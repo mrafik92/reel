@@ -136,14 +136,49 @@ impl AppState {
         self.iptv.live.vod_reap(&alive)
     }
 
-    /// Background task: [`Self::vod_reap`] every few seconds.
+    /// Delete `playback_sessions` rows whose session is gone (idle-reaped without an explicit
+    /// stop). They used to stay until an admin opened the sessions list (#128).
+    pub async fn prune_session_rows(&self) -> usize {
+        let alive: Vec<String> = self
+            .playback
+            .list()
+            .await
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        let alive = serde_json::to_string(&alive).unwrap_or_else(|_| "[]".into());
+        // a row inserted after `alive` was read is younger than a minute: leave it for next time
+        let stale = "started_at < unixepoch() - 60 AND (session_key IS NULL \
+                     OR session_key NOT IN (SELECT value FROM json_each(?)))";
+        // read first: an idle server shouldn't take the SQLite writer every minute
+        let n: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM playback_sessions WHERE {stale}"
+        ))
+        .bind(&alive)
+        .fetch_one(&self.db)
+        .await
+        .unwrap_or(0);
+        if n == 0 {
+            return 0;
+        }
+        sqlx::query(&format!("DELETE FROM playback_sessions WHERE {stale}"))
+            .bind(&alive)
+            .execute(&self.db)
+            .await
+            .map_or(0, |r| r.rows_affected() as usize)
+    }
+
+    /// Background task: [`Self::vod_reap`] every few seconds, stale session rows every minute.
     pub fn spawn_vod_reaper(&self) {
         let st = self.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(5));
-            loop {
+            for n in 0u64.. {
                 tick.tick().await;
                 st.vod_reap().await;
+                if n % 12 == 11 {
+                    st.prune_session_rows().await;
+                }
             }
         });
     }
@@ -562,7 +597,7 @@ async fn list(
     kind: &'static str,
     q: VodListQuery,
 ) -> ApiResult<VodPage> {
-    let sg = st.signer(u.id());
+    let sg = st.signer(u);
     let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let (key, desc, text) = match q.sort.as_deref().unwrap_or("added") {
         "added" => ("COALESCE(m.added_at, 0)", true, false),
@@ -689,7 +724,7 @@ async fn one_card(st: &AppState, u: &AuthUser, kind: &'static str, id: i64) -> A
     .fetch_optional(&st.db)
     .await?
     .ok_or(ApiError::NotFound)?;
-    let mut cards = vec![card_from_row(kind, &row, &st.signer(u.id()))];
+    let mut cards = vec![card_from_row(kind, &row, &st.signer(u))];
     attach_library(st, u, &mut cards).await?;
     Ok(cards.remove(0))
 }
@@ -837,7 +872,7 @@ pub async fn vod_movie(
     .bind(id)
     .fetch_one(&st.db)
     .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let mut overview: Option<String> = row.get("overview");
     let mut backdrop = row
         .get::<Option<String>, _>("backdrop")
@@ -898,7 +933,7 @@ pub async fn vod_series_detail(
         .bind(id)
         .fetch_one(&st.db)
         .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let mut overview: Option<String> = row.get("overview");
     let mut backdrop = row
         .get::<Option<String>, _>("backdrop")
@@ -1060,7 +1095,7 @@ async fn lane_cards(
         q = q.bind(c);
     }
     let rows = q.fetch_all(&st.db).await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(u);
     let mut cards: Vec<VodCard> = rows.iter().map(|r| card_from_row(kind, r, &sg)).collect();
     attach_library(st, u, &mut cards).await?;
     Ok(cards)
@@ -1165,7 +1200,7 @@ pub(crate) async fn search_cards(
     if needle.is_empty() {
         return Ok(vec![]);
     }
-    let sg = st.signer(u.id());
+    let sg = st.signer(u);
     let like = format!(
         "%{}%",
         needle
@@ -1389,7 +1424,7 @@ pub async fn vod_play(
             )));
         }
     };
-    let cast = crate::prefs::cast_ctx(&st, req.for_cast.unwrap_or(false), sender.0)?;
+    let cast = crate::prefs::cast_ctx(&st, &u.user, req.for_cast.unwrap_or(false), sender.0)?;
     let profile = match (req.profile.clone(), req.preset.as_deref()) {
         (Some(p), _) => crate::prefs::sanitize_profile(&u.user, p),
         (None, name) => {
@@ -1423,21 +1458,7 @@ pub async fn vod_play(
     let target = targets.swap_remove(pick);
     // re-deciding the same title on the same device replaces the previous playback
     crate::playback::replace_previous(&st, u.id(), &req.device_id, vod_file_id(kind, req.id)).await;
-    let limits = &u.user.limits;
-    let mine: Vec<_> = st
-        .playback
-        .list()
-        .await
-        .into_iter()
-        .filter(|s| s.user_id == u.id())
-        .collect();
-    if let Some(max) = limits.max_streams {
-        if mine.len() as i64 >= max {
-            return Err(ApiError::TooManyRequests(format!(
-                "You reached your limit of {max} concurrent stream(s); stop another stream first"
-            )));
-        }
-    }
+    let mine = crate::playback::check_stream_caps(&st, &u.user).await?;
     // provider connection budget (shared with live TV)
     let takeover = u.is_admin() && req.takeover.unwrap_or(false);
     let release_cb: Arc<dyn Fn(Option<String>) + Send + Sync> = {
@@ -1597,7 +1618,7 @@ async fn vod_play_inner(
             user_agent: target.user_agent.clone(),
         })
         .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(u);
     let ttl = if cast.is_some() {
         crate::prefs::Cast::ttl(st)
     } else {
@@ -1674,6 +1695,7 @@ async fn vod_play_inner(
             quality_options,
             variants,
             start_variant: None,
+            skip_markers: Vec::new(),
         },
         vs,
     ))

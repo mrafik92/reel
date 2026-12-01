@@ -124,6 +124,9 @@ pub struct DecideResponse {
     /// The variant the player should start on (prestarted by the server); adaptive sessions only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_variant: Option<Quality>,
+    /// Effective intro and credits ranges in source-file seconds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip_markers: Vec<crate::skip_markers::Marker>,
 }
 
 /// A multi-variant session plan (#111).
@@ -234,6 +237,30 @@ pub(crate) fn single_variant(
     }]
 }
 
+/// Refuse a new playback session past the user's `max_streams` or the server-wide
+/// `max_sessions` (#128): every live library/VOD session counts, transcoded or not. Returns the
+/// user's live sessions.
+pub(crate) async fn check_stream_caps(
+    st: &AppState,
+    user: &reel_auth::User,
+) -> ApiResult<Vec<reel_playback::session::SessionInfo>> {
+    let all = st.playback.list().await;
+    if let Some(max) = user.limits.max_streams {
+        if all.iter().filter(|s| s.user_id == user.id).count() as i64 >= max {
+            return Err(ApiError::TooManyRequests(format!(
+                "You reached your limit of {max} concurrent stream(s); stop another stream first"
+            )));
+        }
+    }
+    let cap = st.config.max_sessions;
+    if cap > 0 && all.len() >= cap {
+        return Err(ApiError::TooManyRequests(format!(
+            "The server is playing its maximum of {cap} streams; try again when one ends"
+        )));
+    }
+    Ok(all.into_iter().filter(|s| s.user_id == user.id).collect())
+}
+
 /// Re-deciding for the same file on the same device (quality switch, resume position) replaces
 /// the previous session: it neither counts against stream/transcode limits nor lingers.
 pub(crate) async fn replace_previous(
@@ -262,6 +289,7 @@ pub(crate) async fn replace_previous(
     responses(
         (status = 200, body = DecideResponse),
         (status = 400, body = ErrorBody),
+        (status = 403, description = "`for_cast` without the casting permission", body = ErrorBody),
         (status = 404, body = ErrorBody),
         (status = 429, description = "Transcode limit reached", body = ErrorBody)
     )
@@ -273,7 +301,7 @@ pub async fn decide_playback(
     Path(file_id): Path<i64>,
     Json(req): Json<DecideRequest>,
 ) -> ApiResult<Json<DecideResponse>> {
-    let cast = crate::prefs::cast_ctx(&st, req.for_cast.unwrap_or(false), sender.0)?;
+    let cast = crate::prefs::cast_ctx(&st, &u.user, req.for_cast.unwrap_or(false), sender.0)?;
     let profile = match (req.profile, req.preset.as_deref()) {
         (Some(p), _) => crate::prefs::sanitize_profile(&u.user, p),
         (None, name) => {
@@ -310,24 +338,13 @@ pub async fn decide_playback(
     let (file, streams) = model::load_file(&st.db, file_id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    // Multi-episode files: make sure progress can be credited per episode (#25).
+    crate::episode_segments::ensure(&st, file_id).await?;
+    let skip_markers = crate::skip_markers::for_playback(&st.db, file_id, watched_item).await?;
     replace_previous(&st, u.id(), &req.device_id, file_id).await;
     let limits = &u.user.limits;
     let max_bitrate_kbps = limits.max_bitrate_kbps;
-    // Concurrent-stream limit (every live session of this user counts).
-    let mine: Vec<_> = st
-        .playback
-        .list()
-        .await
-        .into_iter()
-        .filter(|s| s.user_id == u.id())
-        .collect();
-    if let Some(max) = limits.max_streams {
-        if mine.len() as i64 >= max {
-            return Err(ApiError::TooManyRequests(format!(
-                "You reached your limit of {max} concurrent stream(s); stop another stream first"
-            )));
-        }
-    }
+    let mine = check_stream_caps(&st, &u.user).await?;
     // automatic audio/subtitle choice (client indexes override)
     let prefs = crate::prefs::load(&st, u.id()).await;
     let original = if crate::prefs::wants_original(&prefs) {
@@ -488,7 +505,7 @@ pub async fn decide_playback(
             None,
         ),
     };
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let ttl = if cast.is_some() {
         crate::prefs::Cast::ttl(&st)
     } else {
@@ -581,6 +598,7 @@ pub async fn decide_playback(
         quality_options,
         variants,
         start_variant,
+        skip_markers,
     }))
 }
 
@@ -631,15 +649,8 @@ pub async fn playback_progress(
             .await?
             .flatten()
             .unwrap_or(primary);
-    let duration: Option<f64> =
-        sqlx::query_scalar("SELECT duration_s FROM media_files WHERE id = ?")
-            .bind(info.file_id)
-            .fetch_one(&st.db)
-            .await?;
-    let finished = duration.is_some_and(|d| d > 0.0 && pos >= d * 0.9);
     let ts = now();
-    // `played` is sticky: re-watching never un-marks an item. Finishing a multi-episode file
-    // marks every episode in it played.
+    // `played` is sticky: re-watching never un-marks an item.
     let upsert = "INSERT INTO watch_state (user_id, item_id, position_s, played, play_count, last_played_at) \
          VALUES (?1, ?2, ?3, ?4, ?4, ?5) \
          ON CONFLICT(user_id, item_id) DO UPDATE SET \
@@ -647,32 +658,54 @@ pub async fn playback_progress(
            play_count = play_count + (CASE WHEN excluded.played = 1 AND played = 0 THEN 1 ELSE 0 END), \
            played = MAX(played, excluded.played), \
            last_played_at = excluded.last_played_at";
+    // Only episodes not yet played: a finished episode keeps its place in the history.
+    let mark_played = "INSERT INTO watch_state (user_id, item_id, position_s, played, play_count, last_played_at) \
+         VALUES (?1, ?2, 0, 1, 1, ?3) \
+         ON CONFLICT(user_id, item_id) DO UPDATE SET position_s = 0, played = 1, \
+           play_count = play_count + 1, last_played_at = excluded.last_played_at \
+         WHERE watch_state.played = 0";
+    let segments = crate::episode_segments::stored(&st.db, info.file_id).await?;
+    let (item_id, position, finished, done) = if segments.is_empty() {
+        let duration: Option<f64> =
+            sqlx::query_scalar("SELECT duration_s FROM media_files WHERE id = ?")
+                .bind(info.file_id)
+                .fetch_one(&st.db)
+                .await?;
+        let finished = duration.is_some_and(|d| d > 0.0 && pos >= d * 0.9);
+        // Finishing a multi-episode file without offsets marks every episode in it played.
+        let done: Vec<i64> = if finished {
+            sqlx::query_scalar(
+                "SELECT item_id FROM media_file_links WHERE file_id = ?1 UNION \
+                 SELECT item_id FROM media_files WHERE id = ?1",
+            )
+            .bind(info.file_id)
+            .fetch_all(&st.db)
+            .await?
+        } else {
+            Vec::new()
+        };
+        (item_id, pos, finished, done)
+    } else {
+        // Each episode owns a stretch of the file (#25): credit the one playing at `pos`, and
+        // the ones played through since the session's episode.
+        let c = crate::episode_segments::credit(&segments, item_id, pos);
+        (c.item, c.position_s, c.finished, c.passed)
+    };
     sqlx::query(upsert)
         .bind(info.user_id)
         .bind(item_id)
-        .bind(pos)
+        .bind(position)
         .bind(i64::from(finished))
         .bind(ts)
         .execute(&st.db)
         .await?;
-    if finished {
-        let others: Vec<i64> = sqlx::query_scalar(
-            "SELECT item_id FROM media_file_links WHERE file_id = ?1 UNION \
-             SELECT item_id FROM media_files WHERE id = ?1",
-        )
-        .bind(info.file_id)
-        .fetch_all(&st.db)
-        .await?;
-        for o in others.into_iter().filter(|o| *o != item_id) {
-            sqlx::query(upsert)
-                .bind(info.user_id)
-                .bind(o)
-                .bind(0.0_f64)
-                .bind(1_i64)
-                .bind(ts)
-                .execute(&st.db)
-                .await?;
-        }
+    for o in done.into_iter().filter(|o| *o != item_id) {
+        sqlx::query(mark_played)
+            .bind(info.user_id)
+            .bind(o)
+            .bind(ts)
+            .execute(&st.db)
+            .await?;
     }
     let _ = sqlx::query("UPDATE playback_sessions SET last_ping = ? WHERE session_key = ?")
         .bind(ts)

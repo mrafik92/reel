@@ -11,6 +11,7 @@ pub mod downloads;
 mod error;
 pub mod models;
 pub mod notify;
+pub mod replace;
 pub mod reviews;
 mod service;
 mod shared;

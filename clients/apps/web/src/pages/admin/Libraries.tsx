@@ -4,11 +4,23 @@ import { api, invalidateLibrary, type LibraryKind } from "../../api";
 import { scans } from "../../lib/downloads";
 import { toast } from "../../lib/toast";
 import { Field } from "../../components/Form";
-import { Panel } from "../../components/AdminKit";
+import { Panel, Toggle } from "../../components/AdminKit";
 import { ErrorState } from "../../components/States";
 
 export default function Libraries(): JSX.Element {
   const [libs, { refetch }] = createResource(() => api.libraries());
+  const [detection, { mutate: setDetection, refetch: retryDetection }] = createResource(() => api.skipDetection());
+  const [savingDetection, setSavingDetection] = createSignal(false);
+  const changeDetection = async (enabled: boolean) => {
+    setSavingDetection(true);
+    try {
+      setDetection(await api.setSkipDetection(enabled));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn't save skip detection settings", "error");
+    } finally {
+      setSavingDetection(false);
+    }
+  };
   const [adding, setAdding] = createSignal(false);
 
   const scan = async (id: number, name: string) => {
@@ -81,6 +93,13 @@ export default function Libraries(): JSX.Element {
               }}
             </For>
           </ul>
+        </Show>
+      </Panel>
+      <Panel title="Episode skip markers" icon="skip">
+        <Show when={!detection.error} fallback={<ErrorState error={detection.error} onRetry={retryDetection} />}>
+          <Show when={detection()}>
+            {(settings) => <Toggle label="Detect intros and credits" checked={settings().enabled} onChange={changeDetection} disabled={savingDetection()} />}
+          </Show>
         </Show>
       </Panel>
     </>

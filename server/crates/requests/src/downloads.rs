@@ -30,6 +30,7 @@ pub struct DownloadItem {
     pub id: String,
     pub arr_server_id: i64,
     pub arr_name: String,
+    pub download_id: Option<String>,
     pub media_type: MediaType,
     pub title: String,
     pub release_title: Option<String>,
@@ -255,7 +256,8 @@ async fn build_snapshot(s: &SharedRef, cache: &mut DlCache) -> Result<Vec<Downlo
             let mut state = classify(q);
             let mut progress = item_progress(q);
             let size = q.size.max(0.0);
-            if size <= 0.0 && state == RequestState::Importing {
+            if size <= 0.0 && matches!(state, RequestState::Importing | RequestState::ImportBlocked)
+            {
                 progress = 1.0;
             }
             let mut eta = matches!(state, RequestState::Downloading | RequestState::Queued)
@@ -310,6 +312,7 @@ async fn build_snapshot(s: &SharedRef, cache: &mut DlCache) -> Result<Vec<Downlo
                 id,
                 arr_server_id: srv.id,
                 arr_name: srv.name.clone(),
+                download_id: q.download_id.clone().filter(|id| !id.is_empty()),
                 media_type: match srv.kind {
                     ArrKind::Radarr => MediaType::Movie,
                     ArrKind::Sonarr => MediaType::Tv,

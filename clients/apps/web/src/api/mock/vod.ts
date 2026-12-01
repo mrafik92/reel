@@ -366,13 +366,13 @@ export function searchVod(q: string, limit = 30): VodCard[] {
   const n = fold(q.trim());
   if (!n) return [];
   const db = vodDb();
-  const hits = (db.movies as (VodCard & VersionInfo)[]).concat(db.series).filter((x) => !isExtraVersion(x) && fold(x.title).indexOf(n) >= 0);
+  const hits = ([...db.movies, ...db.series] as (VodCard & VersionInfo)[]).filter((x) => !isExtraVersion(x) && fold(x.title).indexOf(n) >= 0);
   hits.sort((a, b) => Number(fold(b.title).indexOf(n) === 0) - Number(fold(a.title).indexOf(n) === 0));
   return hits.slice(0, limit).map(card);
 }
 
 /** Discover cards: the IPTV twin of a TMDB title, if the provider carries it. */
-export function vodIdsFor(tmdbId: number): { vod_movie_id?: VodId; vod_series_id?: VodId } {
+export function vodIdsFor(tmdbId: number): { vod_movie_id?: number; vod_series_id?: number } {
   const db = vodDb();
   const m = db.movies.find((x) => x.tmdb_id === tmdbId && !x.library_item_id);
   if (m) return { vod_movie_id: m.id };
@@ -489,28 +489,33 @@ export function mockVod(): VodApi {
       const sid = `vod-${Math.random().toString(36).slice(2, 10)}`;
       sessions.add(sid);
       const arabic = /[\u0600-\u06ff]/.test(title);
-      const res: DecideResponse = {
-        session_id: sid,
+      const decision: DecideResponse["decision"] = {
         mode: "remux",
+        reasons: ["IPTV source: container repackaged for this device"],
+        audio_index: body.audio_index ?? 1,
+        subtitle_index: body.subtitle_index ?? null,
+        video: { type: "copy" },
+        audio: { type: "copy" },
+        subtitle: body.subtitle_index === 3 ? { type: "sidecar", format: "vtt" } : { type: "none" },
+      };
+      // Provider files are typically 1080p H.264 at ~4.5 Mbps.
+      const quality = mockQuality({ width: 1920, height: 1080, hdr: "none", kbps: 4500 }, body, decision);
+      return {
+        session_id: sid,
+        ...quality,
         url: SAMPLE_VIDEO,
         audio: [
           { index: 1, codec: "aac", channels: 2, language: arabic ? "ara" : "eng", title: null, default: true },
           ...(arabic ? [] : [{ index: 2, codec: "ac3", channels: 6, language: "fre", title: "Français", default: false }]),
         ],
         subtitles: arabic ? [] : [{ index: 3, stream_id: 1, language: "ara", title: null, forced: false, external: false, url: "/mock-media/subs.vtt?lang=ara" }],
-        decision: {
-          mode: "remux",
-          reasons: ["IPTV source: container repackaged for this device"],
-          audio_index: body.audio_index ?? 1,
-          subtitle_index: body.subtitle_index ?? null,
-          video: { type: "copy" },
-          audio: { type: "copy" },
-          subtitle: body.subtitle_index === 3 ? { type: "sidecar", format: "vtt" } : { type: "none" },
+        selected: {
+          audio_index: decision.audio_index,
+          subtitle_index: decision.subtitle_index,
+          reason: "IPTV playback",
         },
+        variants: [],
       };
-      // Provider files are typically 1080p H.264 at ~4.5 Mbps.
-      const qd = mockQuality({ width: 1920, height: 1080, hdr: "none", kbps: 4500 }, body, res.decision);
-      return Object.assign(res, { mode: qd.mode, decision: qd.decision, quality: qd.quality, bitrate_kbps: qd.bitrate_kbps, quality_options: qd.quality_options });
     },
     async stopHolder(h) {
       await sleep(300);

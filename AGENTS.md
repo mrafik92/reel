@@ -59,8 +59,12 @@ cargo run -q -p reel-api --bin export-openapi > openapi.json   # after any API c
 
 # clients (bun workspaces; pnpm is not installed)
 cd clients && bun install && bun run typecheck && bun run build
-# regenerate API types after server API changes:
-#   apps/web: src/api/openapi.d.ts from server/openapi.json (see the package scripts)
+# Chromium 68 (webOS 5) guard over the build (#304); locally, point REEL_CHROME at an installed Chrome
+cd apps/web && REEL_CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" bun run check:chromium68
+cd ../..
+# From clients/, regenerate and commit both API declarations after updating server/openapi.json:
+bun run --filter @reel/sdk generate
+bun run --filter @reel/web gen:api
 ```
 
 ```sh
@@ -108,8 +112,8 @@ scripts/tests/android-release-test.sh
   (Technitium) and the Arr stack (CT 105). Read-only inspection is fine.
 - Reel stays **private** (LAN + Tailscale) until the security tickets in milestone *M2 – Security gate*
   are done and re-reviewed. Don't add public exposure.
-- The IPTV provider rate-limits (HTTP 46x) and allows **one connection**. Don't hammer its API, and don't
-  tune channels while someone is watching (`GET /api/v1/admin/iptv/hub`).
+- The IPTV provider rate-limits (HTTP 46x) and allows **one connection**. Don't hammer its API. Reel is in
+  development: deploys and channel tuning don't wait for viewers, so don't check who is watching first.
 - **`main` is protected** by the *Protect main* ruleset (#283): changes land only through a PR with passing
   `changes`, `server`, `clients`, `android-web` and `docs` checks. Force-pushes and deletion are blocked, and
   nobody can bypass it. Don't disable or edit the ruleset unless the owner asks. A PR that renames or removes
