@@ -227,13 +227,15 @@ async fn user_report_waits_for_admin_then_replaces_through_radarr() {
         "Release blocklisted, file deleted, new search started in Radarr."
     );
     let rid = v["request_id"].as_i64().expect("replacement request");
-    let (status, arr_item): (String, Option<i64>) =
-        sqlx::query_as("SELECT status, arr_item_id FROM requests WHERE id = ?")
-            .bind(rid)
-            .fetch_one(&e.state.db)
-            .await
-            .unwrap();
+    let (status, arr_item, owner): (String, Option<i64>, String) = sqlx::query_as(
+        "SELECT r.status, r.arr_item_id, u.username FROM requests r JOIN users u ON u.id = r.user_id WHERE r.id = ?",
+    )
+    .bind(rid)
+    .fetch_one(&e.state.db)
+    .await
+    .unwrap();
     assert_eq!((status.as_str(), arr_item), ("searching", Some(7)));
+    assert_eq!(owner, "zed", "the reporter follows the replacement");
     let actions = audit_actions(&e.admin).await;
     for a in [
         "report_create",

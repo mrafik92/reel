@@ -483,10 +483,15 @@ async fn replace(st: &AppState, report_id: i64, item: &Reported, actor: &User) -
         .await?;
         return Err(ApiError::BadGateway(msg));
     }
+    // The reporter follows the new download in their own Requests.
+    let reporter: i64 = sqlx::query_scalar("SELECT user_id FROM item_reports WHERE id = ?")
+        .bind(report_id)
+        .fetch_one(&st.db)
+        .await?;
     let req = st
         .requests
         .track_replacement(
-            actor.id,
+            reporter,
             &target,
             &out,
             &format!("Replacing (report #{report_id})"),
