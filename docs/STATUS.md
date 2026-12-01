@@ -1,4 +1,4 @@
-# Status: 2026-12-01
+# Status: 2026-12-02
 
 The repo is public (#268) so GitHub-hosted Actions minutes are free again; private-repo minutes ran out on 2026-11-18, which stopped CI and image builds. The self-hosted deploy runner is gone: unregistered from GitHub, its deploy access removed, container CT 116 destroyed, and the `deploy` workflow removed, because fork PRs could run code on a self-hosted runner of a public repo. Deploys now run from the owner's Mac with `deploy/ct113/deploy.py`, which still moves shipped tickets to Deployed. `ci.yml` runs on PRs again and `image.yml` skips docs-only pushes. A full-history secrets scan found no live secrets, and the repo's unused Actions secrets are deleted. The default `GITHUB_TOKEN` is read-only and fork PR workflows from all external contributors need approval. Still to do: the owner revokes the old `PROJECT_TOKEN` PAT if it still exists. The public face of the repo is refreshed (#295): a README with screenshots from sample data, the About description and topics, a social preview image in `.github/social-preview.png` (uploaded by hand in Settings → General), and a `SECURITY.md` pointing to GitHub's private vulnerability reporting, which is now turned on.
 
@@ -60,6 +60,8 @@ The admin **Retry all** action in Requests → Problems is built as part of #67.
 - **Network:** Tailscale now **direct** (UDP 41641 static-port rule on OPNsense) → 9–15 Mbps remote, up from 3.5 Mbps over the DERP relay.
 
 ## Built but not exercised for real (🧪)
+
+- **Streaming-style Home, TV row engine (#354, epic #349):** built behind `?next=1` and off by default. Rows snap, focus stays in the first slot, Back returns to the first row, a held arrow moves at most one step per 120 ms; geometry, row memory and the key limiter are unit-tested. In desktop Chrome at 1920×1080 with 4× and 6× CPU throttling (mock mode, dev build), a row step and a snap ran at 60 fps and the movement started 2–11 ms after the key. Not yet measured on the webOS TV or the Google TV app (#360), not checked against the live server.
 
 - **Chromium 68 web build** (#304): the production bundle supplies the built-ins it needs and targets Chromium 68 syntax. The clients job rejects chunks with newer syntax (optional chaining, `??`, class fields) and checks Home, IPTV browsing and Live TV in current Chromium with newer APIs removed. A native Chromium 68 engine and real TV playback still need verification.
 
