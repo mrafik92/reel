@@ -23,6 +23,7 @@ import { currentUser } from "../lib/auth";
 import { createTapToggle } from "../lib/tap";
 import { createSwipe } from "../lib/swipe";
 import { TV } from "../lib/mode";
+import { focusInPage, liveLanding } from "../lib/landing";
 
 const STATS_KEY = "reel.live.stats";
 const ZAP_DEBOUNCE = 320;
@@ -253,7 +254,9 @@ function Watch(): JSX.Element {
     setParams({ ch: undefined }, { replace: true });
     enterFull();
   });
-  // Land the remote on the tuned channel's card (or the first one) once the row has rendered.
+  // Land the remote on the page once the row has rendered (#243): Watch in the hero when nothing is
+  // tuned, else the tuned channel's card (or the first one). Focus the rail kept from opening Live
+  // TV doesn't count as the viewer's choice.
   let landed = false;
   createEffect(() => {
     const l = shownList();
@@ -261,14 +264,17 @@ function Watch(): JSX.Element {
     landed = true;
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
-        const a = document.activeElement;
-        if (isFull() || (a && a !== document.body && a.tagName !== "MAIN")) return;
-        if (idle()) {
-          const w = document.querySelector<HTMLElement>(".live__watch");
-          if (w) return w.focus({ preventScroll: true });
-        }
-        const id = tuner.channelId() ?? tunedCh()?.id;
-        listApi?.reveal(id != null && l.some((c) => c.id === id) ? id : l[0]!.id, true);
+        const watch = document.querySelector<HTMLElement>(".live__watch");
+        const to = liveLanding({
+          full: isFull(),
+          inPage: focusInPage(document.activeElement, document.querySelector(".live-page")),
+          idle: idle(),
+          hasWatch: !!watch,
+          tunedId: tuner.channelId() ?? tunedCh()?.id,
+          ids: l.map((c) => c.id),
+        });
+        if (to.kind === "watch") watch!.focus({ preventScroll: true });
+        else if (to.kind === "channel") listApi?.reveal(to.id, true);
       }),
     );
   });
