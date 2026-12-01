@@ -34,7 +34,8 @@ export function LibraryContinue(props: { items?: ItemSummary[] }): JSX.Element {
 /** A title only an old source had: a card that says so and searches for it everywhere. */
 function Unavailable(props: { entry: VodUnavailableEntry; index: number }): JSX.Element {
   const e = () => props.entry;
-  const card = (): Card => ({ id: `gone-${props.index}`, kind: e().kind, title: e().title, year: e().year, played: e().played }) as Card;
+  // Not a catalog row: the string id never reaches the API (the card links to search).
+  const card = (): Card => ({ id: `gone-${props.index}`, kind: e().kind, title: e().title, year: e().year, played: e().played }) as unknown as Card;
   return (
     <VodCard
       card={card()}

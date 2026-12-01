@@ -268,7 +268,7 @@ async fn load(
     .fetch_all(&st.db)
     .await?;
 
-    let sg = st.signer(u.id());
+    let sg = st.signer(u);
     // library summaries, one query
     let lib_ids: Vec<i64> = rows.iter().filter_map(|r| r.get("lib_now")).collect();
     let mut library: HashMap<i64, ItemSummary> = HashMap::new();

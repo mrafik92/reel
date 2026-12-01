@@ -7,6 +7,7 @@ pub mod matcher;
 pub mod nfo;
 pub mod tmdb;
 pub mod trailers;
+pub mod vod_match;
 
 pub use enricher::{Enricher, TmdbEnricher};
 pub use images::{ImageCache, ImageKind};

@@ -1,4 +1,6 @@
+import "./lib/tvPolyfills";
 import "./lib/startupTiming";
+import { installStaleBuildReload } from "./lib/staleBuild";
 import { rememberPoster } from "./lib/posterMotion";
 import { render } from "solid-js/web";
 import { lazy } from "solid-js";
@@ -32,6 +34,8 @@ const VodSeries = lazy(() => import("./pages/VodSeries"));
 const VodPlayer = lazy(() => import("./pages/VodPlayer"));
 const DevRings = lazy(() => import("./pages/DevRings"));
 const NotFound = lazy(() => import("./pages/NotFound"));
+
+installStaleBuildReload();
 
 const root = document.documentElement;
 if (TV) root.classList.add("tv");

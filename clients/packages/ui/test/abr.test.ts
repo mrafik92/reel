@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { abrConfig, fragmentKbps, planLevels, variantIdOf } from "../src/abr";
+import { abrConfig, fragmentKbps, planLevels, refusalLimits, variantIdOf } from "../src/abr";
 import { HlsJsAdapter } from "../src/player";
 
 describe("variantIdOf", () => {
@@ -212,5 +212,30 @@ describe("HlsJsAdapter multi-variant (#111)", () => {
     await a.load("http://s/api/v1/stream/x/master.m3u8");
     expect(FakeHls.last.config.autoStartLoad).toBeUndefined();
     expect(a.selectVariant({})).toBe(false);
+  });
+});
+
+describe("refusalLimits (#246)", () => {
+  // 480p / 720p / 1080p, as hls.js orders them
+  const rates = [816_000, 1_536_000, 3_096_000];
+  test("nothing refused: the selection's cap, no floor", () => {
+    expect(refusalLimits(rates, new Set(), -1)).toEqual({ cap: -1, minAutoBitrate: 0 });
+    expect(refusalLimits(rates, new Set(), 1)).toEqual({ cap: 1, minAutoBitrate: 0 });
+  });
+  test("a refused lowest rung raises ABR's floor past it", () => {
+    expect(refusalLimits(rates, new Set([0]), -1)).toEqual({ cap: -1, minAutoBitrate: 1_536_000 });
+    expect(refusalLimits(rates, new Set([0, 1]), -1)).toEqual({ cap: -1, minAutoBitrate: 3_096_000 });
+  });
+  test("a refused top rung lowers the cap", () => {
+    expect(refusalLimits(rates, new Set([2]), -1)).toEqual({ cap: 1, minAutoBitrate: 0 });
+    // under a 720p cap, a refused 720p leaves 480p
+    expect(refusalLimits(rates, new Set([1]), 1)).toEqual({ cap: 0, minAutoBitrate: 0 });
+  });
+  test("a refused middle rung can't be excluded", () => {
+    expect(refusalLimits(rates, new Set([1]), -1)).toEqual({ cap: -1, minAutoBitrate: 0 });
+  });
+  test("every allowed level refused: left to hls.js", () => {
+    expect(refusalLimits(rates, new Set([0, 1, 2]), -1)).toEqual({ cap: -1, minAutoBitrate: 0 });
+    expect(refusalLimits(rates, new Set([0, 1]), 1)).toEqual({ cap: 1, minAutoBitrate: 0 });
   });
 });

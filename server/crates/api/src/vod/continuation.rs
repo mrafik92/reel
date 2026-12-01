@@ -128,7 +128,7 @@ pub async fn vod_continuation(
     .bind(LANE_ITEMS as i64)
     .fetch_all(&st.db)
     .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let mut result = VodContinuation {
         continue_watching: Vec::new(),
         recently_watched: Vec::new(),

@@ -102,7 +102,7 @@ pub struct ExternalIds {
     pub tvdb_id: Option<i64>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct CastMember {
     pub id: i64,
     pub name: String,

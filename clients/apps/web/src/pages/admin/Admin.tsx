@@ -11,6 +11,7 @@ const Arr = lazy(() => import("./Arr"));
 const DownloadClients = lazy(() => import("./DownloadClients"));
 const Notifications = lazy(() => import("./Notifications"));
 const Sessions = lazy(() => import("./Sessions"));
+const Reports = lazy(() => import("./Reports"));
 const OidcProviders = lazy(() => import("./OidcProviders"));
 const Hardware = lazy(() => import("./Hardware"));
 const Iptv = lazy(() => import("./Iptv"));
@@ -27,6 +28,7 @@ const SECTIONS: { id: string; label: string; icon: IconName; blurb: string }[] =
   { id: "notifications", label: "Notifications", icon: "bell", blurb: "Discord, Telegram, webhooks" },
   { id: "iptv", label: "Live TV", icon: "live", blurb: "IPTV providers, channels, guide" },
   { id: "sessions", label: "Now playing", icon: "activity", blurb: "Active streams" },
+  { id: "reports", label: "Reports", icon: "flag", blurb: "Problems people reported" },
   { id: "hardware", label: "Transcoding", icon: "chip", blurb: "Hardware acceleration" },
 ];
 
@@ -121,6 +123,7 @@ export default function Admin(props: { section?: string }): JSX.Element {
             <Match when={section() === "downloads"}><DownloadClients /></Match>
             <Match when={section() === "notifications"}><Notifications /></Match>
             <Match when={section() === "sessions"}><Sessions /></Match>
+            <Match when={section() === "reports"}><Reports /></Match>
             <Match when={section() === "hardware"}><Hardware /></Match>
             <Match when={section() === "iptv"}><Iptv /></Match>
           </Switch>
