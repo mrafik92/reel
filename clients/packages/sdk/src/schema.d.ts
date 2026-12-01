@@ -129,6 +129,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/files/{file_id}/episode-starts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set where each episode of a multi-episode file starts (seconds of the file), or go back to
+         *     automatic offsets with `{"starts": null}`. Every episode of the file must be listed once.
+         */
+        put: operations["put_episode_starts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/hwaccel": {
         parameters: {
             query?: never;
@@ -3260,6 +3280,26 @@ export interface components {
             /** @description Guide URL (credentials masked). */
             url: string;
         };
+        /** @description Where one episode of a multi-episode file starts and ends, in seconds of the file. */
+        EpisodeSegment: {
+            /** Format: double */
+            end_s: number;
+            /** Format: int64 */
+            item_id: number;
+            source: components["schemas"]["SegmentSource"];
+            /** Format: double */
+            start_s: number;
+        };
+        EpisodeStart: {
+            /** Format: int64 */
+            item_id: number;
+            /** Format: double */
+            start_s: number;
+        };
+        /** @description Where each episode starts; `null` goes back to automatic detection. */
+        EpisodeStarts: {
+            starts?: components["schemas"]["EpisodeStart"][] | null;
+        };
         ErrorBody: {
             error: string;
         };
@@ -3670,6 +3710,12 @@ export interface components {
              *     `/playback/{file}/decide` so progress is credited to it.
              */
             item_ids?: number[];
+            /**
+             * @description Multi-episode files (#25): where each episode starts and ends, in seconds of the file.
+             *     Start an episode at its `start_s`; positions sent to `/playback/{session}/progress` stay on
+             *     the file's clock and are credited to the episode playing at that point.
+             */
+            segments?: components["schemas"]["EpisodeSegment"][];
             /** Format: int64 */
             size: number;
             subtitles: components["schemas"]["SubtitleStream"][];
@@ -4161,6 +4207,8 @@ export interface components {
             /** @description Query string for `GET /libraries/{library_id}/items`. */
             query: string;
         };
+        /** @enum {string} */
+        SegmentSource: "chapter" | "split" | "manual";
         Selected: {
             /**
              * Format: int64
@@ -5051,6 +5099,47 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    put_episode_starts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EpisodeStarts"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EpisodeSegment"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             404: {
                 headers: {
