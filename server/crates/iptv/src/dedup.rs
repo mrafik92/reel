@@ -144,6 +144,8 @@ pub async fn refresh(pool: &SqlitePool) -> Result<DedupReport> {
             "IPTV logins on the same provider merged"
         );
     }
+    // Which rows are visible just changed, so the title groups (#137) follow.
+    crate::grouping::refresh(pool).await?;
     Ok(rep)
 }
 

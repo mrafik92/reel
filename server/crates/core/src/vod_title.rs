@@ -1,4 +1,7 @@
 //! Identity and version hints from the tokens used in Xtream catalog titles.
+//!
+//! Shared by TMDB matching (`reel_metadata::vod_match`, #138), catalog grouping
+//! (`reel_iptv::grouping`, #137) and anything else that needs one identity per IPTV title.
 
 use crate::text::fold;
 
@@ -9,12 +12,29 @@ pub struct VodTitle<'a> {
     pub language: Option<&'static str>,
     pub quality: Option<&'static str>,
     pub codec: Option<&'static str>,
+    pub hdr: Option<&'static str>,
     pub cut: Option<&'static str>,
 }
 
 impl VodTitle<'_> {
     pub fn normalized(&self) -> String {
         fold(self.title)
+    }
+
+    /// Higher is better; an entry without a quality tag ranks between SD and HD.
+    pub fn quality_rank(&self) -> u8 {
+        match self.quality {
+            Some("4K") => 5,
+            Some("1080p") => 4,
+            Some("HD" | "720p") => 3,
+            Some("SD") => 1,
+            _ => 2,
+        }
+    }
+
+    /// 0 for a codec every client decodes (H.264 or untagged), 1 for HEVC / AV1.
+    pub fn codec_cost(&self) -> u8 {
+        u8::from(matches!(self.codec, Some("HEVC" | "AV1")))
     }
 }
 
@@ -49,12 +69,17 @@ fn set_suffix(parsed: &mut VodTitle<'_>, tag: &str, delimited: bool) -> bool {
         "hevc" | "h265" | "h.265" | "x265" => (&mut parsed.codec, "HEVC"),
         "avc" | "h264" | "h.264" | "x264" => (&mut parsed.codec, "H.264"),
         "av1" => (&mut parsed.codec, "AV1"),
+        "hdr" | "hdr10" | "hdr10+" => (&mut parsed.hdr, "HDR"),
+        "dv" | "dolby vision" | "dovi" => (&mut parsed.hdr, "Dolby Vision"),
         "extended" | "extended cut" | "extended edition" => (&mut parsed.cut, "Extended cut"),
         "directors cut" | "director's cut" | "director’s cut" => {
             (&mut parsed.cut, "Director’s cut")
         }
         "theatrical" | "theatrical cut" => (&mut parsed.cut, "Theatrical cut"),
         "unrated" => (&mut parsed.cut, "Unrated"),
+        "remastered" => (&mut parsed.cut, "Remastered"),
+        "imax" => (&mut parsed.cut, "IMAX"),
+        "3d" => (&mut parsed.cut, "3D"),
         _ => {
             if delimited {
                 if let Ok(year @ 1888..=2100) = tag.parse::<i32>() {
@@ -154,5 +179,85 @@ mod tests {
         assert_eq!(parse("IT (2017)").title, "IT");
         assert_eq!(parse("Blade Runner 2049").title, "Blade Runner 2049");
         assert_eq!(parse("Dune: Part Two").title, "Dune: Part Two");
+    }
+
+    #[test]
+    fn reads_messy_provider_names() {
+        // name → title, year, language, quality, cut
+        type Case<'a> = (
+            &'a str,
+            &'a str,
+            Option<i32>,
+            Option<&'a str>,
+            Option<&'a str>,
+            Option<&'a str>,
+        );
+        let cases: [Case; 8] = [
+            (
+                "FR - Dune : Deuxième Partie (2024)",
+                "Dune : Deuxième Partie",
+                Some(2024),
+                Some("French"),
+                None,
+                None,
+            ),
+            (
+                "The Thing (1982) FHD",
+                "The Thing",
+                Some(1982),
+                None,
+                Some("1080p"),
+                None,
+            ),
+            (
+                "Blade Runner (1982) [Theatrical]",
+                "Blade Runner",
+                Some(1982),
+                None,
+                None,
+                Some("Theatrical cut"),
+            ),
+            (
+                "Oppenheimer (2023) 4K HDR [IMAX]",
+                "Oppenheimer",
+                Some(2023),
+                None,
+                Some("4K"),
+                Some("IMAX"),
+            ),
+            (
+                "AR | The Thing",
+                "The Thing",
+                None,
+                Some("Arabic"),
+                None,
+                None,
+            ),
+            ("1917 (2019)", "1917", Some(2019), None, None, None),
+            (
+                "Avatar (2009) Extended Edition SD",
+                "Avatar",
+                Some(2009),
+                None,
+                Some("SD"),
+                Some("Extended cut"),
+            ),
+            ("4K", "4K", None, None, None, None),
+        ];
+        for (name, title, year, language, quality, cut) in cases {
+            let p = parse(name);
+            assert_eq!(
+                (p.title, p.year, p.language, p.quality, p.cut),
+                (title, year, language, quality, cut),
+                "{name}"
+            );
+        }
+        assert_eq!(parse("Oppenheimer (2023) 4K HDR").hdr, Some("HDR"));
+        assert!(parse("X 4K").quality_rank() > parse("X FHD").quality_rank());
+        assert!(parse("X").quality_rank() > parse("X SD").quality_rank());
+        assert_eq!(
+            (parse("X [HEVC]").codec_cost(), parse("X").codec_cost()),
+            (1, 0)
+        );
     }
 }
