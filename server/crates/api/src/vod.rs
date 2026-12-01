@@ -135,14 +135,49 @@ impl AppState {
         self.iptv.live.vod_reap(&alive)
     }
 
-    /// Background task: [`Self::vod_reap`] every few seconds.
+    /// Delete `playback_sessions` rows whose session is gone (idle-reaped without an explicit
+    /// stop). They used to stay until an admin opened the sessions list (#128).
+    pub async fn prune_session_rows(&self) -> usize {
+        let alive: Vec<String> = self
+            .playback
+            .list()
+            .await
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        let alive = serde_json::to_string(&alive).unwrap_or_else(|_| "[]".into());
+        // a row inserted after `alive` was read is younger than a minute: leave it for next time
+        let stale = "started_at < unixepoch() - 60 AND (session_key IS NULL \
+                     OR session_key NOT IN (SELECT value FROM json_each(?)))";
+        // read first: an idle server shouldn't take the SQLite writer every minute
+        let n: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM playback_sessions WHERE {stale}"
+        ))
+        .bind(&alive)
+        .fetch_one(&self.db)
+        .await
+        .unwrap_or(0);
+        if n == 0 {
+            return 0;
+        }
+        sqlx::query(&format!("DELETE FROM playback_sessions WHERE {stale}"))
+            .bind(&alive)
+            .execute(&self.db)
+            .await
+            .map_or(0, |r| r.rows_affected() as usize)
+    }
+
+    /// Background task: [`Self::vod_reap`] every few seconds, stale session rows every minute.
     pub fn spawn_vod_reaper(&self) {
         let st = self.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(5));
-            loop {
+            for n in 0u64.. {
                 tick.tick().await;
                 st.vod_reap().await;
+                if n % 12 == 11 {
+                    st.prune_session_rows().await;
+                }
             }
         });
     }
@@ -1253,20 +1288,7 @@ pub async fn vod_play(
     // re-deciding the same title on the same device replaces the previous playback
     crate::playback::replace_previous(&st, u.id(), &req.device_id, vod_file_id(kind, req.id)).await;
     let limits = &u.user.limits;
-    let mine: Vec<_> = st
-        .playback
-        .list()
-        .await
-        .into_iter()
-        .filter(|s| s.user_id == u.id())
-        .collect();
-    if let Some(max) = limits.max_streams {
-        if mine.len() as i64 >= max {
-            return Err(ApiError::TooManyRequests(format!(
-                "You reached your limit of {max} concurrent stream(s); stop another stream first"
-            )));
-        }
-    }
+    crate::playback::check_stream_caps(&st, &u.user).await?;
     // provider connection budget (shared with live TV)
     let takeover = u.is_admin() && req.takeover.unwrap_or(false);
     let release_cb: Arc<dyn Fn(Option<String>) + Send + Sync> = {

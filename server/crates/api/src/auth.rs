@@ -1013,6 +1013,8 @@ pub struct CreateUserBody {
     pub username: String,
     pub password: String,
     pub role: Option<RoleDto>,
+    /// Omitted: the same conservative preset as an invite (2 streams, 1 transcode, 8 Mbps,
+    /// 3 + 3 requests a week); admins get no limits.
     pub limits: Option<LimitsDto>,
     #[serde(default)]
     pub library_ids: Vec<i64>,
@@ -1038,7 +1040,15 @@ pub async fn create_user(
             username: b.username,
             password: b.password,
             role: b.role.map_or(Role::User, Into::into),
-            limits: b.limits.map(Into::into).unwrap_or_default(),
+            // like an invite: an account without explicit limits gets the conservative preset,
+            // so it can't open any number of streams (#128). Admins stay unlimited.
+            limits: b.limits.map(Into::into).unwrap_or_else(|| {
+                if b.role.is_some_and(|r| Role::from(r) == Role::Admin) {
+                    reel_auth::Limits::default()
+                } else {
+                    reel_auth::Limits::invite_default()
+                }
+            }),
             library_ids: b.library_ids,
         })
         .await?;

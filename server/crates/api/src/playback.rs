@@ -234,6 +234,26 @@ pub(crate) fn single_variant(
     }]
 }
 
+/// Refuse a new playback session past the user's `max_streams` or the server-wide
+/// `max_sessions` (#128): every live library/VOD session counts, transcoded or not.
+pub(crate) async fn check_stream_caps(st: &AppState, user: &reel_auth::User) -> ApiResult<()> {
+    let all = st.playback.list().await;
+    if let Some(max) = user.limits.max_streams {
+        if all.iter().filter(|s| s.user_id == user.id).count() as i64 >= max {
+            return Err(ApiError::TooManyRequests(format!(
+                "You reached your limit of {max} concurrent stream(s); stop another stream first"
+            )));
+        }
+    }
+    let cap = st.config.max_sessions;
+    if cap > 0 && all.len() >= cap {
+        return Err(ApiError::TooManyRequests(format!(
+            "The server is playing its maximum of {cap} streams; try again when one ends"
+        )));
+    }
+    Ok(())
+}
+
 /// Re-deciding for the same file on the same device (quality switch, resume position) replaces
 /// the previous session: it neither counts against stream/transcode limits nor lingers.
 pub(crate) async fn replace_previous(
@@ -313,21 +333,7 @@ pub async fn decide_playback(
     replace_previous(&st, u.id(), &req.device_id, file_id).await;
     let limits = &u.user.limits;
     let max_bitrate_kbps = limits.max_bitrate_kbps;
-    // Concurrent-stream limit (every live session of this user counts).
-    let mine: Vec<_> = st
-        .playback
-        .list()
-        .await
-        .into_iter()
-        .filter(|s| s.user_id == u.id())
-        .collect();
-    if let Some(max) = limits.max_streams {
-        if mine.len() as i64 >= max {
-            return Err(ApiError::TooManyRequests(format!(
-                "You reached your limit of {max} concurrent stream(s); stop another stream first"
-            )));
-        }
-    }
+    check_stream_caps(&st, &u.user).await?;
     // automatic audio/subtitle choice (client indexes override)
     let prefs = crate::prefs::load(&st, u.id()).await;
     let original = if crate::prefs::wants_original(&prefs) {

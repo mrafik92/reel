@@ -1322,6 +1322,61 @@ async fn stream_and_subtitle_urls_are_signed_and_owner_scoped() {
 }
 
 #[tokio::test]
+async fn server_session_cap_default_user_limits_and_stale_rows() {
+    // #128 item 3
+    let e = env_with(|c| c.max_sessions = 1, None).await;
+    let (_, _, file) = seed_library(&e, "Alpha").await;
+    let decide = |dev: &str| {
+        send(
+            &e.admin,
+            "POST",
+            &format!("/api/v1/playback/{file}/decide"),
+            Some(json!({"preset":"web_chrome","device_id":dev})),
+        )
+    };
+    let (s, first) = decide("tv").await;
+    assert_eq!(s, 200, "{first}");
+    // the same device re-deciding replaces its session; a second device is over the server cap,
+    // even for an admin without stream limits
+    assert_eq!(decide("tv").await.0, 200);
+    let (s, v) = decide("phone").await;
+    assert_eq!(s, 429, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("maximum of 1 streams"), "{v}");
+
+    // a user created by an admin without limits gets the invite preset, not "unlimited"
+    let (s, u) = send(
+        &e.admin,
+        "POST",
+        "/api/v1/admin/users",
+        Some(json!({"username":"carol","password":"a long enough password 1"})),
+    )
+    .await;
+    assert_eq!(s, 201, "{u}");
+    assert_eq!(u["limits"]["max_streams"], 2, "{u}");
+
+    // rows of sessions that ended without a stop are deleted without an admin opening the list
+    sqlx::query(
+        "INSERT INTO playback_sessions (user_id, file_id, mode, session_key, started_at) \
+         VALUES (1, ?, 'direct', 'reaped-long-ago', unixepoch() - 3600), \
+                (1, ?, 'direct', 'just-inserted', unixepoch())",
+    )
+    .bind(file)
+    .bind(file)
+    .execute(&e.pool)
+    .await
+    .unwrap();
+    assert_eq!(e.state.prune_session_rows().await, 1);
+    let keys: Vec<String> = sqlx::query_scalar("SELECT session_key FROM playback_sessions")
+        .fetch_all(&e.pool)
+        .await
+        .unwrap();
+    assert!(!keys.contains(&"reaped-long-ago".to_string()), "{keys:?}");
+    assert!(keys.contains(&"just-inserted".to_string()), "{keys:?}");
+    // the live session's row stays
+    assert!(keys.len() >= 2, "{keys:?}");
+}
+
+#[tokio::test]
 async fn max_streams_and_transcodes_limits() {
     let e = env().await;
     let (lib, _, file) = seed_library(&e, "Alpha").await;
