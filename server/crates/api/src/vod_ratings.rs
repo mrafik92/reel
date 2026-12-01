@@ -57,6 +57,7 @@ pub(crate) async fn backfill_batch(
     spacing: Duration,
 ) -> anyhow::Result<usize> {
     let mut worked = 0;
+    let mut matched = false;
     for (kind, table) in TABLES {
         // Titles that have a TMDB id but no fresh cached score, one lookup per identity.
         let ids: Vec<i64> = sqlx::query_scalar(&format!(
@@ -113,9 +114,14 @@ pub(crate) async fn backfill_batch(
             .bind(year)
             .execute(db)
             .await?;
+            matched |= found.is_some();
             worked += 1;
             tokio::time::sleep(spacing).await;
         }
+    }
+    if matched {
+        // A new TMDB id can join this row to a title group (#137).
+        reel_iptv::grouping::refresh(db).await?;
     }
     Ok(worked)
 }

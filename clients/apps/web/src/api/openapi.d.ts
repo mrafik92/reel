@@ -4734,9 +4734,16 @@ export interface components {
             container?: string | null;
             director?: string | null;
             overview?: string | null;
+            /**
+             * Format: int64
+             * @description The version this user last played, when it's one of `versions`.
+             */
+            preferred_version_id?: number | null;
             /** Format: int64 */
             runtime_s?: number | null;
             trailer_youtube_id?: string | null;
+            /** @description Every version of this title, best first; empty when there's only this one (#137). */
+            versions?: components["schemas"]["VodVersion"][];
         };
         VodPage: {
             items: components["schemas"]["VodCard"][];
@@ -4790,7 +4797,42 @@ export interface components {
             backdrop_url?: string | null;
             cast: components["schemas"]["CastMember"][];
             overview?: string | null;
+            /**
+             * Format: int64
+             * @description The version this user last played an episode of, when it's one of `versions`.
+             */
+            preferred_version_id?: number | null;
             seasons: components["schemas"]["VodSeason"][];
+            /** @description Every version of this show, best first; empty when there's only this one (#137). */
+            versions?: components["schemas"]["VodVersion"][];
+        };
+        /**
+         * @description One catalog entry of a title the provider lists several times (#137). The tags come from the
+         *     provider's name.
+         */
+        VodVersion: {
+            /** @description The provider category it's listed in. */
+            category?: string | null;
+            /** @description `HEVC` | `H.264` | `AV1` */
+            codec?: string | null;
+            container?: string | null;
+            /** @description e.g. `Director’s cut`, `Extended cut`, `IMAX` */
+            cut?: string | null;
+            /** @description `HDR` | `Dolby Vision` */
+            hdr?: string | null;
+            /**
+             * Format: int64
+             * @description Movie or series id of this entry.
+             */
+            id: number;
+            /** @description e.g. `English`, `Multi-audio` */
+            language?: string | null;
+            /** @description The provider's name, as listed. */
+            name: string;
+            /** @description `4K` | `1080p` | `HD` | `720p` | `SD` */
+            quality?: string | null;
+            /** Format: int64 */
+            runtime_s?: number | null;
         };
         VolumeBody: {
             /**

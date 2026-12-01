@@ -14981,6 +14981,14 @@
                   "null"
                 ]
               },
+              "preferred_version_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The version this user last played, when it's one of `versions`."
+              },
               "runtime_s": {
                 "type": [
                   "integer",
@@ -14993,6 +15001,13 @@
                   "string",
                   "null"
                 ]
+              },
+              "versions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/VodVersion"
+                },
+                "description": "Every version of this title, best first; empty when there's only this one (#137)."
               }
             }
           }
@@ -15191,15 +15206,104 @@
                   "null"
                 ]
               },
+              "preferred_version_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The version this user last played an episode of, when it's one of `versions`."
+              },
               "seasons": {
                 "type": "array",
                 "items": {
                   "$ref": "#/components/schemas/VodSeason"
                 }
+              },
+              "versions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/VodVersion"
+                },
+                "description": "Every version of this show, best first; empty when there's only this one (#137)."
               }
             }
           }
         ]
+      },
+      "VodVersion": {
+        "type": "object",
+        "description": "One catalog entry of a title the provider lists several times (#137). The tags come from the\nprovider's name.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider category it's listed in."
+          },
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HEVC` | `H.264` | `AV1`"
+          },
+          "container": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cut": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "e.g. `Director’s cut`, `Extended cut`, `IMAX`"
+          },
+          "hdr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HDR` | `Dolby Vision`"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Movie or series id of this entry."
+          },
+          "language": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "e.g. `English`, `Multi-audio`"
+          },
+          "name": {
+            "type": "string",
+            "description": "The provider's name, as listed."
+          },
+          "quality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`4K` | `1080p` | `HD` | `720p` | `SD`"
+          },
+          "runtime_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "VolumeBody": {
         "type": "object",
