@@ -189,6 +189,11 @@ export function createTuner(video: () => HTMLVideoElement | undefined): Tuner {
   const [samples, setSamples] = createSignal<ZapSample[]>([]);
   let adapter: PlayerAdapter | undefined;
   let gen = 0;
+  /**
+   * The tune whose source the player holds. A failed source can report twice (the load promise
+   * rejects and the element fires `error`); once a newer tune starts, the late report is stale (#89).
+   */
+  let loadedBy = 0;
   let last: IptvChannel | undefined;
   let beat: ReturnType<typeof setInterval> | undefined;
   const stopBeat = () => {
@@ -210,7 +215,7 @@ export function createTuner(video: () => HTMLVideoElement | undefined): Tuner {
     a.on("play", () => setBuffering(false));
     a.on("recovering", (r) => setRecovering(r ? r.reason : undefined));
     a.on("error", (e) => {
-      if (!e.fatal || phase() === "idle") return;
+      if (!e.fatal || phase() === "idle" || loadedBy !== gen) return;
       setRecovering(undefined);
       if (session()?.mode === "direct" && fallBack()) return;
       // The player's own retries are spent; the server may have ended the stream (reaped while
@@ -319,6 +324,7 @@ export function createTuner(video: () => HTMLVideoElement | undefined): Tuner {
     const a = ensureAdapter();
     if (!a) return;
     const v = video();
+    loadedBy = my;
     try {
       await a.load(mediaUrl(r.url)!, { autoplay: true, live: true });
     } catch (e) {

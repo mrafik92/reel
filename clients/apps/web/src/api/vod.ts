@@ -1,41 +1,22 @@
 /**
  * IPTV on-demand (Xtream VOD) — `/api/v1/vod/*`.
  *
- * Hand-written until the server's OpenAPI includes these. Same rules as the rest of the
- * client: HTTP by default, in-browser fixtures with `?mock=1` (code-split out of production).
+ * HTTP by default, in-browser fixtures with `?mock=1` (code-split out of production).
  */
 import type { CastMember, Page } from "@reel/ui";
 import { MOCK } from "../lib/mode";
 import { http } from "./http";
 import { iptv } from "./iptv";
-import type { DecideResponse, DiscoverCard, Quality, SearchAll } from "./types";
+import type { components } from "./openapi";
+import type { DecideResponse, Quality } from "./types";
 
 export type VodKind = "movie" | "series";
 /** Provider ids are opaque to the client. */
 export type VodId = number | string;
 
-export interface VodCategory {
-  id: VodId;
-  name: string;
-  count: number;
-}
+export type VodCategory = components["schemas"]["VodCategory"];
 
-export interface VodCard {
-  id: VodId;
-  kind: VodKind;
-  title: string;
-  year?: number | null;
-  poster_url?: string | null;
-  rating?: number | null;
-  genres?: string[] | null;
-  tmdb_id?: number | null;
-  category_id: VodId;
-  /** The same title is in the local library: prefer local playback. */
-  library_item_id?: number | null;
-  /** 0..1 */
-  progress?: number | null;
-  played?: boolean | null;
-}
+export type VodCard = Omit<components["schemas"]["VodCard"], "kind"> & { kind: VodKind };
 
 export interface VodMovie extends VodCard {
   overview?: string | null;
@@ -124,10 +105,6 @@ export interface VodHolder {
   title?: string | null;
   device?: string | null;
 }
-
-/** Discover cards and unified search, as extended by the VOD server round. */
-export type DiscoverCardVod = DiscoverCard & { vod_movie_id?: VodId | null; vod_series_id?: VodId | null };
-export type SearchAllVod = SearchAll & { vod?: VodCard[] | null };
 
 export interface VodApi {
   categories(type: VodKind): Promise<VodCategory[]>;

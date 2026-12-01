@@ -1,4 +1,4 @@
-import { detectDeviceProfile, type Id } from "@reel/ui";
+import { detectDeviceProfile, type DeviceProfile, type Id } from "@reel/ui";
 import { api, type DecideRequest, type DecideResponse, type DeviceProfileWire, type Quality } from "../api";
 import { clientInfo, deviceId } from "./device";
 import { estimateKbps } from "./abr";
@@ -8,9 +8,10 @@ import { estimateKbps } from "./abr";
  *
  * `detectDeviceProfile()` (platform lane) returns `{preset}` / `{profile}` on TVs and
  * the probed browser capabilities on the web; the latter is converted to the
- * server's DeviceProfile shape here.
+ * server's DeviceProfile shape here. `h264Only`: advertise only H.264 video, the fallback after a
+ * stream this browser said it could decode never started (#245).
  */
-export function decideProfile(): Pick<DecideRequest, "preset" | "profile"> {
+export function decideProfile(o: { h264Only?: boolean } = {}): Pick<DecideRequest, "preset" | "profile"> {
   let raw: ReturnType<typeof detectDeviceProfile> | undefined;
   try {
     raw = detectDeviceProfile();
@@ -22,16 +23,23 @@ export function decideProfile(): Pick<DecideRequest, "preset" | "profile"> {
   if ("preset" in raw) return { preset: raw.preset };
   if ("profile" in raw) return { profile: raw.profile as unknown as DeviceProfileWire };
   // Web: probed browser capabilities → server DeviceProfile, plus the preset as a fallback.
-  return { preset: clientInfo().preset, profile: fromBrowserProbe(raw as unknown as Record<string, unknown>) };
+  const profile = fromBrowserProbe(raw);
+  if (o.h264Only) profile.video = profile.video.filter((v) => v.codec === "h264");
+  return { preset: clientInfo().preset, profile };
 }
 
-function fromBrowserProbe(r: Record<string, unknown>): DeviceProfileWire {
-  const video = (r.video as string[]).map((codec) => ({
-    codec,
-    max_bit_depth: codec === "h264" ? 8 : 10,
-    hdr: [] as ("none" | "hdr10" | "hlg" | "dv")[],
-  }));
-  const audio = (r.audio as string[]).map((codec) => ({
+function fromBrowserProbe(r: DeviceProfile): DeviceProfileWire {
+  const video = r.video.map((codec) => {
+    const depth = r.bitDepth?.[codec] ?? 8;
+    return {
+      codec,
+      max_bit_depth: depth,
+      // Some existing probes have a profile but no explicit stream bit depth.
+      ...(codec === "hevc" ? { max_profile: depth >= 10 ? "main 10" : "main" } : {}),
+      hdr: [],
+    };
+  });
+  const audio: DeviceProfileWire["audio"] = r.audio.map((codec) => ({
     codec,
     // Browsers downmix multichannel AAC/Opus themselves, but Chrome's MSE AAC parser rejects 7.1
     // AAC (a program config element or channel config 12): the stream never starts. 7.1 Opus plays.
@@ -43,11 +51,11 @@ function fromBrowserProbe(r: Record<string, unknown>): DeviceProfileWire {
   if (!audio.some((a) => a.codec === "flac")) audio.push({ codec: "flac", max_channels: 6 });
   const dpr = typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
   const h = typeof screen !== "undefined" ? Math.round(screen.height * dpr) : 1080;
-  const maxH = Math.min(Number(r.maxHeight) || 2160, h >= 2000 ? 2160 : h >= 1400 ? 1440 : 1080);
+  const maxH = Math.min(r.maxHeight || 2160, h >= 2000 ? 2160 : h >= 1400 ? 1440 : 1080);
   return {
     name: `${clientInfo().client}-browser`,
     player: typeof MediaSource !== "undefined" ? "mse" : "native",
-    containers: (r.containers as string[]) ?? ["mp4"],
+    containers: r.containers,
     video,
     audio,
     subtitles: { text: ["vtt"], image: [] },
@@ -64,6 +72,7 @@ function fromBrowserProbe(r: Record<string, unknown>): DeviceProfileWire {
  * device default or the player's pick (#87); omitted = the server's Auto. `adaptive`: this player
  * switches variants itself (hls.js, #111): ask for a multi-variant session and send the bandwidth
  * estimate, which picks the start variant (and direct play vs remux) but caps nothing.
+ * `h264Only`: see `decideProfile`.
  */
 export async function decide(
   fileId: Id,
@@ -75,10 +84,11 @@ export async function decide(
     forCast?: "chromecast" | "airplay";
     quality?: Quality;
     adaptive?: boolean;
+    h264Only?: boolean;
   },
 ): Promise<DecideResponse> {
   const body: DecideRequest = {
-    ...(o.forCast ? { preset: o.forCast } : decideProfile()),
+    ...(o.forCast ? { preset: o.forCast } : decideProfile({ h264Only: o.h264Only })),
     item_id: o.itemId ?? null,
     device_id: deviceId(),
     audio_index: o.audio ?? null,

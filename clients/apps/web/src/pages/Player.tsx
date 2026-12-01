@@ -138,6 +138,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   const [recovering, setRecovering] = createSignal<string>();
   /** Last automatic session restart after the player gave up (at most one per minute). */
   let autoRestartAt = 0;
+  /** A stream never started on this browser (#245): later sessions ask for H.264 video only. */
+  let h264Only = false;
   /**
    * The viewer paused (#100). Automatic restarts (a reopened session, a track change) keep the
    * player paused instead of starting it; only the viewer's play does that.
@@ -292,7 +294,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     const adaptive = !forCast && !props.source && playsHlsWithHlsJs(video) && singleFor !== quality();
     return props.source
       ? props.source.decide({ audio: o.audio, subtitle: o.subtitle ?? -1, subtitleIndex: o.subtitle, start: o.start, forCast, quality: q })
-      : decide(file!.id, { itemId: creditItem(file!, props.item.id), audio: o.audio, subtitle: o.subtitle, start: o.start, forCast, quality: q, adaptive });
+      : decide(file!.id, { itemId: creditItem(file!, props.item.id), audio: o.audio, subtitle: o.subtitle, start: o.start, forCast, quality: q, adaptive, h264Only: h264Only && !forCast });
   };
 
   /** (Re)start playback: decide → load. Used on open and when audio/burn-in subs change. */
@@ -410,7 +412,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       }
       const est = bandwidthEstimate();
       const variants = isAdaptive(d)
-        ? { start: d.start_variant, estimateBps: est ? est * 1000 : undefined, select: select ?? undefined }
+        ? { start: d.start_variant ?? undefined, estimateBps: est ? est * 1000 : undefined, select: select ?? undefined }
         : undefined;
       await a.load(mediaUrl(d.url)!, { startPositionSec: at || undefined, autoplay: !held, textTracks, variants });
       if (held) {
@@ -502,9 +504,17 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         if (e.fatal) {
           if (a === adapter) timing?.finish("failed");
           setRecovering(undefined);
+          // The stream never started (#245: no variant this browser decodes, or no video was ever
+          // requested). Ask the server once more for H.264, which every browser decodes.
+          if (e.startup && !h264Only && !props.source && !closed) {
+            h264Only = true;
+            setRecovering("Converting to a format this device plays");
+            void start(pos() || startAt);
+            return;
+          }
           // The player's own retries are spent. The server session may be gone too (reaped while
           // the stream was stuck): open a fresh one at the same spot, once a minute at most.
-          if (Date.now() - autoRestartAt > 60_000 && !closed) {
+          if (!e.startup && Date.now() - autoRestartAt > 60_000 && !closed) {
             autoRestartAt = Date.now();
             setRecovering("Reconnecting to the server");
             void start(pos() || startAt);
