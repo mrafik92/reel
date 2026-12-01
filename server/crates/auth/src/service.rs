@@ -1,4 +1,9 @@
-use std::{path::Path, sync::Arc, time::Duration};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use rand::RngCore;
@@ -68,6 +73,12 @@ pub struct LoginOutcome {
     pub password_weak: bool,
 }
 
+#[derive(Default)]
+struct LoginAudit {
+    seen: HashMap<String, Instant>,
+    last_sweep: Option<Instant>,
+}
+
 #[derive(Clone)]
 pub struct AuthService {
     pool: SqlitePool,
@@ -80,7 +91,7 @@ pub struct AuthService {
     epochs: Arc<std::sync::RwLock<std::collections::HashMap<i64, i64>>>,
     /// One-time token printed at first boot: required for `/setup` from non-LAN clients.
     setup_token: Arc<std::sync::Mutex<Option<String>>>,
-    audit_seen: Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    login_audit: Arc<Mutex<LoginAudit>>,
     mfa: Arc<mfa::MfaState>,
     devices: Arc<device::DeviceState>,
 }
@@ -221,7 +232,7 @@ impl AuthService {
             dummy: Arc::default(),
             epochs: Arc::default(),
             setup_token: Arc::default(),
-            audit_seen: Arc::default(),
+            login_audit: Arc::default(),
         }
     }
 
@@ -472,28 +483,30 @@ impl AuthService {
         Ok((token, expires))
     }
 
-    /// Audit a failed login at most once a minute per (username, ip): a guessing run must not
-    /// flood the audit table.
-    async fn audit_failure(&self, action: &str, name: &str, ip: Option<&str>) {
-        let key = format!("{action}|{name}|{}", ip_bucket(ip));
-        {
-            let mut m = self.audit_seen.lock().unwrap();
-            let now = std::time::Instant::now();
-            if m.len() > 5_000 {
-                m.retain(|_, t| now.duration_since(*t) < Duration::from_secs(60));
-            }
-            if m.len() > 20_000 {
-                m.clear();
-            }
-            if m.get(&key)
-                .is_some_and(|t| now.duration_since(*t) < Duration::from_secs(60))
-            {
-                return;
-            }
-            m.insert(key, now);
+    /// Reserve one audit entry per key per minute. At capacity, drop new entries until
+    /// existing keys expire, so eviction cannot reset an active sampling window.
+    fn should_audit_login(&self, key: String) -> bool {
+        let mut audit = self.login_audit.lock().unwrap();
+        let now = Instant::now();
+        let recent = |at| now.duration_since(at) < Duration::from_secs(60);
+        if audit.last_sweep.is_none_or(|at| !recent(at)) {
+            audit.seen.retain(|_, at| recent(*at));
+            audit.last_sweep = Some(now);
         }
-        self.audit(None, Some(name), action, None, Value::Null, ip)
-            .await;
+        if audit.seen.get(&key).is_some_and(|at| recent(*at)) || audit.seen.len() >= 20_000 {
+            return false;
+        }
+        audit.seen.insert(key, now);
+        true
+    }
+
+    /// Sample failed authentication attempts per action, username and IP bucket.
+    async fn audit_failure(&self, action: &str, name: &str, ip: Option<&str>) {
+        let key = format!("{action}|{}|{}", name.to_lowercase(), ip_bucket(ip));
+        if self.should_audit_login(key) {
+            self.audit(None, Some(name), action, None, Value::Null, ip)
+                .await;
+        }
     }
 
     pub async fn login(
@@ -524,15 +537,17 @@ impl AuthService {
                 if k == &user_key {
                     self.limiter.refund(&ip_key, ip_max);
                 }
-                self.audit(
-                    None,
-                    Some(&name),
-                    "login_locked",
-                    None,
-                    json!({"retry_after_s": wait.as_secs()}),
-                    dev.ip.as_deref(),
-                )
-                .await;
+                if self.should_audit_login(format!("locked|{bucket}")) {
+                    self.audit(
+                        None,
+                        Some(&name),
+                        "login_locked",
+                        None,
+                        json!({"retry_after_s": wait.as_secs()}),
+                        dev.ip.as_deref(),
+                    )
+                    .await;
+                }
                 return Err(AuthError::Locked(wait));
             }
         }
@@ -1271,6 +1286,23 @@ impl AuthService {
         .await;
         if let Err(e) = r {
             tracing::warn!("audit log write failed: {e}");
+        }
+    }
+
+    /// Delete expired audit entries in batches to release SQLite's writer between deletes.
+    pub async fn prune_audit(&self, retention_days: u32) -> AuthResult<()> {
+        let cutoff = now_unix() - i64::from(retention_days.max(1)) * 86_400;
+        loop {
+            let removed = sqlx::query(
+                "DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log WHERE ts < ? LIMIT 1000)",
+            )
+            .bind(cutoff)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+            if removed < 1000 {
+                return Ok(());
+            }
         }
     }
 

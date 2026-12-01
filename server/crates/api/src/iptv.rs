@@ -19,7 +19,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     AppState,
-    auth::{AdminUser, AuthUser, SignedQuery},
+    auth::{AdminUser, AuthUser, Peer, SignedQuery, direct_live_allowed},
     error::{ApiError, ApiResult, ErrorBody},
 };
 
@@ -421,6 +421,7 @@ fn snake<T: Serialize>(v: &T) -> String {
     request_body = TuneBody,
     responses(
         (status = 200, body = TuneResponse),
+        (status = 403, description = "Direct playback is unavailable for this client", body = ErrorBody),
         (status = 404, body = ErrorBody),
         (status = 429, description = "Provider connection limit, user stream limit, or user/server transcode limit reached", body = ErrorBody),
         (status = 503, description = "Channel did not deliver a stream", body = ErrorBody)
@@ -429,11 +430,26 @@ fn snake<T: Serialize>(v: &T) -> String {
 pub async fn tune(
     State(st): State<AppState>,
     u: AuthUser,
+    Peer(peer): Peer,
+    headers: HeaderMap,
     sender: crate::prefs::CastSender,
     Path(id): Path<i64>,
     body: Option<Json<TuneBody>>,
 ) -> ApiResult<Json<TuneResponse>> {
     let b = body.map(|b| b.0).unwrap_or_default();
+    let mode: LiveMode = b.mode.unwrap_or(LiveModeDto::Hls).into();
+    if mode == LiveMode::Direct {
+        if !direct_live_allowed(&st.config, &u.user, peer, &headers) {
+            return Err(ApiError::Forbidden(
+                "Direct Live TV requires server opt-in, IPTV access and a LAN or Tailscale connection".into(),
+            ));
+        }
+        if b.for_cast.unwrap_or(false) {
+            return Err(ApiError::BadRequest(
+                "direct playback can't be combined with for_cast".into(),
+            ));
+        }
+    }
     if let Some(max) = u.user.limits.max_streams {
         let playing = st
             .playback
@@ -469,19 +485,6 @@ pub async fn tune(
         video_copy: p.video.iter().map(|v| v.codec.clone()).collect(),
         audio_copy: p.audio.iter().map(|a| a.codec.clone()).collect(),
     });
-    let mode: LiveMode = b.mode.unwrap_or(LiveModeDto::Hls).into();
-    if mode == LiveMode::Direct {
-        if !st.config.allow_direct_live {
-            return Err(ApiError::Forbidden(
-                "Direct Live TV is not enabled on this server (REEL_ALLOW_DIRECT_LIVE)".into(),
-            ));
-        }
-        if cast.is_some() {
-            return Err(ApiError::BadRequest(
-                "direct playback can't be combined with for_cast".into(),
-            ));
-        }
-    }
     let takeover = u.is_admin() && b.takeover.unwrap_or(false);
     // a live HLS session that re-encodes video is a transcode like a playback one (#13)
     let (user_max, global_max) = st.playback.transcode_caps(

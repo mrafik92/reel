@@ -418,6 +418,17 @@ async fn rate_limit_lockout_per_user_and_per_ip() {
     assert_eq!(s, 429, "{v}");
     let retry: u64 = h[header::RETRY_AFTER].to_str().unwrap().parse().unwrap();
     assert!((1..=2).contains(&retry));
+    assert_eq!(login("admin", PW, "1.1.1.1").await.0, 429);
+    let (_, audit) = get(&e.admin, "/api/v1/admin/audit?limit=200").await;
+    assert_eq!(
+        audit
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["action"] == "login_locked")
+            .count(),
+        1
+    );
     // the lock is keyed on (username, ip): attackers elsewhere cannot lock the real admin out
     assert_eq!(login("admin", PW, "2.2.2.2").await.0, 200);
     tokio::time::sleep(Duration::from_millis(600)).await;
@@ -452,6 +463,20 @@ async fn rate_limit_lockout_per_user_and_per_ip() {
         .find(|a| a["action"] == "login_failure")
         .unwrap();
     assert!(failure["ip"].is_string());
+}
+
+#[tokio::test]
+async fn audit_retention_keeps_recent_entries() {
+    let e = env().await;
+    sqlx::query("INSERT INTO audit_log (ts, action) VALUES (unixepoch() - 172800, 'expired')")
+        .execute(&e.pool)
+        .await
+        .unwrap();
+
+    e.state.auth.prune_audit(1).await.unwrap();
+    let rows = e.state.auth.list_audit(100, None).await.unwrap();
+    assert!(rows.iter().any(|row| row.action == "setup"));
+    assert!(rows.iter().all(|row| row.action != "expired"));
 }
 
 #[tokio::test]

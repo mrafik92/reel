@@ -1509,3 +1509,60 @@ async fn cast_urls_and_provider_artwork_follow_the_permissions() {
         assert_eq!(s, StatusCode::FORBIDDEN, "{uri}: {v}");
     }
 }
+
+#[tokio::test]
+async fn direct_live_capability_follows_the_request_network() {
+    let e = env_with(
+        |c| {
+            c.allow_direct_live = true;
+            c.trusted_proxies = vec!["10.10.10.73".into()];
+        },
+        opts(5, 100),
+        true,
+    )
+    .await;
+    let token = e
+        .state
+        .auth
+        .login("admin", PW, Device::default())
+        .await
+        .unwrap()
+        .token;
+    let authed = common::with_token(e.raw.clone(), &token);
+    let known_proxy = "10.10.10.73";
+    let public_headers = [("x-forwarded-for", "203.0.113.8")];
+    let (status, login) = call(
+        &e.raw,
+        known_proxy,
+        "POST",
+        "/api/v1/auth/login",
+        Some(json!({"username": "admin", "password": PW})),
+        &public_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(login["user"]["direct_live"], false);
+
+    for (peer, headers, expected) in [
+        (known_proxy, public_headers.as_slice(), false),
+        (known_proxy, &[], false),
+        (known_proxy, &[("x-forwarded-for", "10.10.10.50")], true),
+        ("100.100.1.1", &[], true),
+        ("192.168.1.20", &[], true),
+    ] {
+        let (status, me) = call(&authed, peer, "GET", "/api/v1/me", None, headers).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(me["direct_live"], expected, "{peer}");
+    }
+
+    let (status, _) = call(
+        &authed,
+        known_proxy,
+        "POST",
+        "/api/v1/iptv/channels/1/tune",
+        Some(json!({"mode": "direct"})),
+        &public_headers,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

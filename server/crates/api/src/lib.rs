@@ -279,11 +279,15 @@ impl AppState {
         });
     }
 
-    /// Reconcile libraries periodically, including changes the watcher misses on network mounts.
+    /// Prune audit history and periodically reconcile changes the library watcher misses.
     pub fn spawn_library_reconciliation(&self) {
-        let (scanner, db) = (self.scanner.clone(), self.db.clone());
+        let (scanner, db, auth) = (self.scanner.clone(), self.db.clone(), self.auth.clone());
+        let retention_days = self.config.audit_retention_days;
         tokio::spawn(async move {
             loop {
+                if let Err(e) = auth.prune_audit(retention_days).await {
+                    tracing::warn!("audit log pruning failed: {e}");
+                }
                 tokio::time::sleep(Duration::from_secs(6 * 60 * 60)).await;
                 match sqlx::query_scalar::<_, i64>("SELECT id FROM libraries ORDER BY id")
                     .fetch_all(&db)
