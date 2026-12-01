@@ -189,6 +189,11 @@ export function createTuner(video: () => HTMLVideoElement | undefined): Tuner {
   const [samples, setSamples] = createSignal<ZapSample[]>([]);
   let adapter: PlayerAdapter | undefined;
   let gen = 0;
+  /**
+   * The tune whose source the player holds. A failed source can report twice (the load promise
+   * rejects and the element fires `error`); once a newer tune starts, the late report is stale (#89).
+   */
+  let loadedBy = 0;
   let last: IptvChannel | undefined;
   let beat: ReturnType<typeof setInterval> | undefined;
   const stopBeat = () => {
@@ -210,7 +215,7 @@ export function createTuner(video: () => HTMLVideoElement | undefined): Tuner {
     a.on("play", () => setBuffering(false));
     a.on("recovering", (r) => setRecovering(r ? r.reason : undefined));
     a.on("error", (e) => {
-      if (!e.fatal || phase() === "idle") return;
+      if (!e.fatal || phase() === "idle" || loadedBy !== gen) return;
       setRecovering(undefined);
       if (session()?.mode === "direct" && fallBack()) return;
       // The player's own retries are spent; the server may have ended the stream (reaped while
@@ -267,8 +272,8 @@ export function createTuner(video: () => HTMLVideoElement | undefined): Tuner {
     await Promise.race([endSession(), sleep(500)]);
     if (my !== gen) return;
     let r: TuneResponse;
+    const body = tuneBody({ viaServer: o.viaServer });
     try {
-      const body = tuneBody({ viaServer: o.viaServer });
       const send = () => iptv.tune(c.id, o.takeover ? ({ ...body, takeover: true } as TuneBody) : body);
       // Back from the background, the network may not be restored yet (#248): one more try.
       r = o.resume
@@ -277,6 +282,8 @@ export function createTuner(video: () => HTMLVideoElement | undefined): Tuner {
     } catch (e) {
       if (o.resume && my === gen) setRecovering(undefined);
       if (my !== gen) return;
+      // The server no longer offers direct playback here, e.g. this device left the home network (#126).
+      if (body.mode === "direct" && e instanceof ApiError && e.status === 403) return tune(c, { ...o, viaServer: true });
       // The previous session is already stopped: don't leave its last frames running.
       try {
         video()?.pause();
@@ -319,6 +326,7 @@ export function createTuner(video: () => HTMLVideoElement | undefined): Tuner {
     const a = ensureAdapter();
     if (!a) return;
     const v = video();
+    loadedBy = my;
     try {
       await a.load(mediaUrl(r.url)!, { autoplay: true, live: true });
     } catch (e) {

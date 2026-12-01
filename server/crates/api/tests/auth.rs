@@ -418,6 +418,17 @@ async fn rate_limit_lockout_per_user_and_per_ip() {
     assert_eq!(s, 429, "{v}");
     let retry: u64 = h[header::RETRY_AFTER].to_str().unwrap().parse().unwrap();
     assert!((1..=2).contains(&retry));
+    assert_eq!(login("admin", PW, "1.1.1.1").await.0, 429);
+    let (_, audit) = get(&e.admin, "/api/v1/admin/audit?limit=200").await;
+    assert_eq!(
+        audit
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["action"] == "login_locked")
+            .count(),
+        1
+    );
     // the lock is keyed on (username, ip): attackers elsewhere cannot lock the real admin out
     assert_eq!(login("admin", PW, "2.2.2.2").await.0, 200);
     tokio::time::sleep(Duration::from_millis(600)).await;
@@ -452,6 +463,20 @@ async fn rate_limit_lockout_per_user_and_per_ip() {
         .find(|a| a["action"] == "login_failure")
         .unwrap();
     assert!(failure["ip"].is_string());
+}
+
+#[tokio::test]
+async fn audit_retention_keeps_recent_entries() {
+    let e = env().await;
+    sqlx::query("INSERT INTO audit_log (ts, action) VALUES (unixepoch() - 172800, 'expired')")
+        .execute(&e.pool)
+        .await
+        .unwrap();
+
+    e.state.auth.prune_audit(1).await.unwrap();
+    let rows = e.state.auth.list_audit(100, None).await.unwrap();
+    assert!(rows.iter().any(|row| row.action == "setup"));
+    assert!(rows.iter().all(|row| row.action != "expired"));
 }
 
 #[tokio::test]
@@ -514,6 +539,10 @@ async fn invite_restricts_libraries_and_blocks_admin() {
         .collect();
     assert!(st.contains(&"expired") && st.contains(&"used"));
 
+    sqlx::query("UPDATE libraries SET paths_json = '[\"/srv/media\"]'")
+        .execute(&e.pool)
+        .await
+        .unwrap();
     // bob sees only library A
     let (_, me) = get(&bob, "/api/v1/me").await;
     assert_eq!(me["role"], "user");
@@ -521,6 +550,16 @@ async fn invite_restricts_libraries_and_blocks_admin() {
     let (_, libs) = get(&bob, "/api/v1/libraries").await;
     assert_eq!(libs.as_array().unwrap().len(), 1);
     assert_eq!(libs[0]["id"], lib_a);
+    // … without the server's folders, which only admins see (#128)
+    assert_eq!(libs[0]["paths"], json!([]));
+    let (_, all) = get(&e.admin, "/api/v1/libraries").await;
+    assert!(
+        all.as_array()
+            .unwrap()
+            .iter()
+            .all(|l| !l["paths"].as_array().unwrap().is_empty()),
+        "{all}"
+    );
     assert_eq!(
         get(&bob, &format!("/api/v1/libraries/{lib_a}/items"))
             .await
@@ -877,12 +916,85 @@ async fn user_management_and_guards() {
 }
 
 #[tokio::test]
+async fn signed_urls_end_with_the_session_that_got_them() {
+    // #128: signing out or revoking one device ends that device's media URLs, not the others'
+    let e = env().await;
+    let (_, item, _) = seed_library(&e, "Alpha").await;
+    let device = |id: &'static str| {
+        let raw = e.raw.clone();
+        async move {
+            let (s, v) = send(
+                &raw,
+                "POST",
+                "/api/v1/auth/login",
+                Some(json!({"username":"admin","password":PW,"device_id":id})),
+            )
+            .await;
+            assert_eq!(s, 200, "{v}");
+            v["token"].as_str().unwrap().to_string()
+        }
+    };
+    let (phone, tv) = (device("phone").await, device("tv").await);
+    let url_for = |token: String| {
+        let app = as_token(&e, &token);
+        async move {
+            let (_, d) = get(&app, &format!("/api/v1/items/{item}")).await;
+            d["files"][0]["url"].as_str().unwrap().to_string()
+        }
+    };
+    let (phone_url, tv_url) = (url_for(phone.clone()).await, url_for(tv.clone()).await);
+    let status = |u: &str| {
+        let req = Request::get(u)
+            .header(header::RANGE, "bytes=0-9")
+            .body(Body::empty())
+            .unwrap();
+        let raw = e.raw.clone();
+        async move { raw_call(&raw, req).await.status() }
+    };
+    assert_eq!(status(&phone_url).await, 206);
+    assert_eq!(status(&tv_url).await, 206);
+
+    let (s, _) = send(&as_token(&e, &phone), "POST", "/api/v1/auth/logout", None).await;
+    assert_eq!(s, 204);
+    assert_eq!(status(&phone_url).await, 401, "signed out");
+    assert_eq!(status(&tv_url).await, 206, "the TV keeps playing");
+    // the session id can't be dropped or swapped to revive the URL (direct URLs also carry the
+    // playback session as `s=`: the two must not clash)
+    let s_param = |u: &str| {
+        u.split('&')
+            .find(|p| p.starts_with("ses="))
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(
+        status(&phone_url.replace(&format!("&{}", s_param(&phone_url)), "")).await,
+        401
+    );
+    assert_eq!(
+        status(&phone_url.replace(&s_param(&phone_url), &s_param(&tv_url))).await,
+        401
+    );
+
+    // revoking a session from another device ends its URLs too
+    let tv_session: i64 = s_param(&tv_url)[4..].parse().unwrap();
+    let (s, _) = send(
+        &e.admin,
+        "DELETE",
+        &format!("/api/v1/me/sessions/{tv_session}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, 204);
+    assert_eq!(status(&tv_url).await, 401, "revoked");
+}
+
+#[tokio::test]
 async fn signed_urls_valid_expired_tampered() {
     let e = env().await;
     let (_, item, file) = seed_library(&e, "Alpha").await;
     let (_, d) = get(&e.admin, &format!("/api/v1/items/{item}")).await;
     let url = d["files"][0]["url"].as_str().unwrap().to_string();
-    assert!(url.contains("?exp=") && url.contains("&u=1&sig="), "{url}");
+    assert!(url.contains("?exp=") && url.contains("&u=1&ses="), "{url}");
 
     let fetch = |u: String| async {
         raw_call(
@@ -935,6 +1047,7 @@ async fn signed_urls_valid_expired_tampered() {
         e.state.auth.signing_key(),
         &format!("direct:{file}"),
         1,
+        None,
         0,
         now - 10,
     );
@@ -950,7 +1063,11 @@ async fn signed_urls_valid_expired_tampered() {
     // a signed URL stops working once the user is disabled
     let (token, uid) = invited_user(&e, "bob", &[], json!({})).await;
     let _ = token;
-    let bobsig = e.state.signer(uid).query(&format!("direct:{file}"), 600, 1);
+    let bobsig = e
+        .state
+        .auth
+        .signer(uid, None)
+        .query(&format!("direct:{file}"), 600, 1);
     // bob has no library access → 404 even with a valid signature
     assert_eq!(
         fetch(format!("/api/v1/direct/{file}?{bobsig}"))
@@ -1249,6 +1366,67 @@ async fn stream_and_subtitle_urls_are_signed_and_owner_scoped() {
             .status(),
         401
     );
+}
+
+#[tokio::test]
+async fn server_session_cap_default_user_limits_and_stale_rows() {
+    // #128 item 3
+    let e = env_with(|c| c.max_sessions = 1, None).await;
+    let (_, _, file) = seed_library(&e, "Alpha").await;
+    let decide = |dev: &str| {
+        send(
+            &e.admin,
+            "POST",
+            &format!("/api/v1/playback/{file}/decide"),
+            Some(json!({"preset":"web_chrome","device_id":dev})),
+        )
+    };
+    let (s, first) = decide("tv").await;
+    assert_eq!(s, 200, "{first}");
+    // the same device re-deciding replaces its session; a second device is over the server cap,
+    // even for an admin without stream limits
+    assert_eq!(decide("tv").await.0, 200);
+    let (s, v) = decide("phone").await;
+    assert_eq!(s, 429, "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap()
+            .contains("maximum of 1 streams"),
+        "{v}"
+    );
+
+    // a user created by an admin without limits gets the invite preset, not "unlimited"
+    let (s, u) = send(
+        &e.admin,
+        "POST",
+        "/api/v1/admin/users",
+        Some(json!({"username":"carol","password":"a long enough password 1"})),
+    )
+    .await;
+    assert_eq!(s, 201, "{u}");
+    assert_eq!(u["limits"]["max_streams"], 2, "{u}");
+
+    // rows of sessions that ended without a stop are deleted without an admin opening the list
+    sqlx::query(
+        "INSERT INTO playback_sessions (user_id, file_id, mode, session_key, started_at) \
+         VALUES (1, ?, 'direct', 'reaped-long-ago', unixepoch() - 3600), \
+                (1, ?, 'direct', 'just-inserted', unixepoch())",
+    )
+    .bind(file)
+    .bind(file)
+    .execute(&e.pool)
+    .await
+    .unwrap();
+    assert_eq!(e.state.prune_session_rows().await, 1);
+    let keys: Vec<String> = sqlx::query_scalar("SELECT session_key FROM playback_sessions")
+        .fetch_all(&e.pool)
+        .await
+        .unwrap();
+    assert!(!keys.contains(&"reaped-long-ago".to_string()), "{keys:?}");
+    assert!(keys.contains(&"just-inserted".to_string()), "{keys:?}");
+    // the live session's row stays
+    assert!(keys.len() >= 2, "{keys:?}");
 }
 
 #[tokio::test]

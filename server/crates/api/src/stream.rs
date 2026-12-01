@@ -93,10 +93,10 @@ pub async fn stream_guard(State(st): State<AppState>, req: Request, next: Next) 
             _ => return ApiError::NotFound.into_response(),
         }
     } else if let (Some(exp), Some(u), Some(s)) = (sig.exp, sig.u, sig.sig.as_deref()) {
-        if let Err(e) = st.auth.verify_signature(&scope, u, exp, s).await {
+        if let Err(e) = st.auth.verify_signature(&scope, u, sig.ses, exp, s).await {
             return ApiError::from(e).into_response();
         }
-        signed_query = Some(format!("exp={exp}&u={u}&sig={s}"));
+        signed_query = sig.as_query();
     } else {
         return ApiError::Unauthorized("authentication required (token or signed URL)".into())
             .into_response();

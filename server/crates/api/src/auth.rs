@@ -141,11 +141,20 @@ pub fn resolve_client_ip(
     peer: Option<std::net::IpAddr>,
     headers: &HeaderMap,
 ) -> Option<std::net::IpAddr> {
+    resolve_client_ip_with_policy(cfg, peer, headers, false)
+}
+
+fn resolve_client_ip_with_policy(
+    cfg: &reel_core::Config,
+    peer: Option<std::net::IpAddr>,
+    headers: &HeaderMap,
+    require_forwarded_client: bool,
+) -> Option<std::net::IpAddr> {
     use crate::netutil::{is_private, normalize, parse_cidrs};
     let cidrs = parse_cidrs(&cfg.trusted_proxies);
     let alias = cfg.trust_proxy_headers;
-    let trusted =
-        |ip: std::net::IpAddr| cidrs.iter().any(|c| c.contains(ip)) || (alias && is_private(ip));
+    let configured_proxy = |ip| cidrs.iter().any(|c| c.contains(ip));
+    let trusted = |ip| configured_proxy(ip) || (alias && is_private(ip));
     // no socket info (in-process tests): only the deprecated blanket switch believes headers
     let peer_trusted = match peer {
         Some(p) => trusted(p),
@@ -173,7 +182,13 @@ pub fn resolve_client_ip(
         .iter()
         .rev()
         .find(|ip| !trusted(**ip))
-        .or_else(|| chain.first())
+        .or_else(|| {
+            if require_forwarded_client && peer.is_some_and(configured_proxy) {
+                None
+            } else {
+                chain.first()
+            }
+        })
         .copied()
         .map(normalize)
 }
@@ -186,14 +201,33 @@ pub fn on_admin_network(
     headers: &HeaderMap,
 ) -> bool {
     let client = resolve_client_ip(cfg, peer, headers);
+    client.is_none() && peer.is_none() || is_local_client(client, peer, headers)
+}
+
+fn is_local_client(
+    client: Option<std::net::IpAddr>,
+    peer: Option<std::net::IpAddr>,
+    headers: &HeaderMap,
+) -> bool {
     let forwarded = ["x-forwarded-for", "x-real-ip", "forwarded"]
         .iter()
         .any(|h| headers.contains_key(*h));
     let unbelieved = forwarded && peer.map(crate::netutil::normalize) == client;
-    match client {
-        Some(c) => crate::netutil::is_admin_network(c) && !unbelieved,
-        None => peer.is_none(), // in-process (tests)
+    client.is_some_and(crate::netutil::is_admin_network) && !unbelieved
+}
+
+/// Direct Live TV exposes provider credentials, so require a known LAN or Tailscale client.
+pub(crate) fn direct_live_allowed(
+    cfg: &reel_core::Config,
+    user: &User,
+    peer: Option<std::net::IpAddr>,
+    headers: &HeaderMap,
+) -> bool {
+    if !cfg.allow_direct_live || !user.can_iptv() || peer.is_none() {
+        return false;
     }
+    let client = resolve_client_ip_with_policy(cfg, peer, headers, true);
+    is_local_client(client, peer, headers)
 }
 
 /// The socket peer recorded on a request.
@@ -231,8 +265,21 @@ pub struct SignedQuery {
     pub exp: Option<i64>,
     /// User the URL was signed for.
     pub u: Option<i64>,
+    /// Session the URL was signed for: the URL stops working when that session ends.
+    pub ses: Option<i64>,
     /// HMAC-SHA256 signature (base64url).
     pub sig: Option<String>,
+}
+
+impl SignedQuery {
+    /// The signature as a query string, passed on to the URIs of a signed playlist.
+    pub fn as_query(&self) -> Option<String> {
+        let (exp, u, sig) = (self.exp?, self.u?, self.sig.as_deref()?);
+        Some(match self.ses {
+            Some(s) => format!("exp={exp}&u={u}&ses={s}&sig={sig}"),
+            None => format!("exp={exp}&u={u}&sig={sig}"),
+        })
+    }
 }
 
 impl AppState {
@@ -250,9 +297,9 @@ impl AppState {
         Ok(())
     }
 
-    /// URL signer for `user_id`.
-    pub fn signer(&self, user_id: i64) -> reel_auth::UrlSigner {
-        self.auth.signer(user_id)
+    /// URL signer for the caller: its URLs end with the caller's session (#128).
+    pub fn signer(&self, u: &AuthUser) -> reel_auth::UrlSigner {
+        self.auth.signer(u.id(), Some(u.session_id))
     }
 
     /// TTL (seconds) of signed stream/direct/subtitle URLs.
@@ -291,9 +338,13 @@ impl AppState {
         q: &SignedQuery,
         scope: &str,
     ) -> ApiResult<User> {
-        let feature = if scope.starts_with("live:") {
+        // every IPTV/VOD-backed scope, artwork included (#128)
+        let feature = if scope.starts_with("live:") || scope.starts_with("logo:") {
             Some(Feature::Iptv)
-        } else if scope.starts_with("vod:") || scope.starts_with("vodsub:") {
+        } else if ["vod:", "vodsub:", "vodimg:"]
+            .iter()
+            .any(|p| scope.starts_with(p))
+        {
             Some(Feature::Vod)
         } else {
             None
@@ -308,7 +359,10 @@ impl AppState {
         }
         match (q.exp, q.u, q.sig.as_deref()) {
             (Some(exp), Some(u), Some(sig)) => {
-                let user = self.auth.verify_signature(scope, u, exp, sig).await?;
+                let user = self
+                    .auth
+                    .verify_signature(scope, u, q.ses, exp, sig)
+                    .await?;
                 check_feature(&user, feature)?;
                 Ok(user)
             }
@@ -524,14 +578,19 @@ pub struct Me {
     /// Effective permissions (all true for admins).
     pub permissions: PermissionsDto,
     /// The server lets this user play Live TV directly from the provider
-    /// (`REEL_ALLOW_DIRECT_LIVE` and IPTV access).
+    /// (enabled by the server, with IPTV access, from the LAN or Tailscale).
     pub direct_live: bool,
     /// Visible library ids; absent = all libraries (admin).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library_ids: Option<Vec<i64>>,
 }
 
-async fn me_dto(st: &AppState, u: &User) -> ApiResult<Me> {
+async fn me_dto(
+    st: &AppState,
+    u: &User,
+    peer: Option<std::net::IpAddr>,
+    headers: &HeaderMap,
+) -> ApiResult<Me> {
     Ok(Me {
         id: u.id,
         username: u.username.clone(),
@@ -542,15 +601,15 @@ async fn me_dto(st: &AppState, u: &User) -> ApiResult<Me> {
         has_password: st.auth.has_password(u.id).await?,
         limits: u.limits.clone().into(),
         permissions: effective(u),
-        direct_live: st.config.allow_direct_live && u.can_iptv(),
+        direct_live: direct_live_allowed(&st.config, u, peer, headers),
         library_ids: st.visible(u).await?,
     })
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LoginResponse {
-    /// Opaque bearer token: send as `Authorization: Bearer <token>`
-    /// (or `?token=` on the `/events` WebSocket).
+    /// Opaque bearer token: send as `Authorization: Bearer <token>`. The `/events` WebSocket
+    /// takes a one-time ticket from `POST /auth/ws-ticket` instead.
     pub token: String,
     /// Session expiry (unix seconds); extended on use.
     pub expires_at: i64,
@@ -567,7 +626,7 @@ pub(crate) async fn login_response(
 ) -> ApiResult<LoginResponse> {
     st.grant_admin_powers(&mut o.user, peer, headers).await?;
     Ok(LoginResponse {
-        user: me_dto(st, &o.user).await?,
+        user: me_dto(st, &o.user, peer, headers).await?,
         token: o.token,
         expires_at: o.expires_at,
         password_weak: o.password_weak,
@@ -743,8 +802,13 @@ pub async fn logout(State(st): State<AppState>, u: AuthUser) -> ApiResult<Status
 
 /// The current user.
 #[utoipa::path(get, path = "/me", responses((status = 200, body = Me), (status = 401, body = ErrorBody)))]
-pub async fn me(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Me>> {
-    Ok(Json(me_dto(&st, &u.user).await?))
+pub async fn me(
+    State(st): State<AppState>,
+    u: AuthUser,
+    Peer(peer): Peer,
+    headers: HeaderMap,
+) -> ApiResult<Json<Me>> {
+    Ok(Json(me_dto(&st, &u.user, peer, &headers).await?))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -1000,6 +1064,8 @@ pub struct CreateUserBody {
     pub username: String,
     pub password: String,
     pub role: Option<RoleDto>,
+    /// Omitted: the same conservative preset as an invite (2 streams, 1 transcode, 8 Mbps,
+    /// 3 + 3 requests a week); admins get no limits.
     pub limits: Option<LimitsDto>,
     #[serde(default)]
     pub library_ids: Vec<i64>,
@@ -1025,7 +1091,15 @@ pub async fn create_user(
             username: b.username,
             password: b.password,
             role: b.role.map_or(Role::User, Into::into),
-            limits: b.limits.map(Into::into).unwrap_or_default(),
+            // like an invite: an account without explicit limits gets the conservative preset,
+            // so it can't open any number of streams (#128). Admins stay unlimited.
+            limits: b.limits.map(Into::into).unwrap_or_else(|| {
+                if b.role.is_some_and(|r| Role::from(r) == Role::Admin) {
+                    reel_auth::Limits::default()
+                } else {
+                    reel_auth::Limits::invite_default()
+                }
+            }),
             library_ids: b.library_ids,
         })
         .await?;

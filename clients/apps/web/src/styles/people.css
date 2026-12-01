@@ -271,6 +271,10 @@ html[data-input="key"] .review:focus {
   color: var(--ink-2);
   font-weight: 700;
 }
+.detail__activity-note {
+  margin: 0.3rem 0;
+  color: var(--ink-2);
+}
 .detail__activity a {
   margin-left: 0.8rem;
   color: var(--accent-hi);
@@ -497,6 +501,8 @@ html[data-input="key"] .dl-row__inner:focus {
 .dl-row__state .ring {
   margin-bottom: 0.3rem;
 }
+.dl-row--import_blocked .dl-row__title { white-space: normal; }
+.dl-row__state--import_blocked,
 .dl-row__state--stalled { color: var(--warn); }
 .dl-row__state--failed { color: var(--danger); }
 .dl-group {

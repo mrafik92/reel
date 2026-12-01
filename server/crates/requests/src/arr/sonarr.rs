@@ -17,6 +17,8 @@ pub struct SonarrEpisode {
     pub title: Option<String>,
     pub monitored: bool,
     pub has_file: bool,
+    /// The file holding this episode (`0` or absent when there is none).
+    pub episode_file_id: Option<i64>,
 }
 
 /// Options for adding a series.

@@ -1,6 +1,5 @@
 /**
  * Wire types, generated from `server/openapi.json` (`bun run gen:api` in apps/web).
- * Switch these imports to `@reel/sdk` once its schema is regenerated.
  */
 import type { components } from "./openapi";
 
@@ -16,63 +15,18 @@ export type InviteInfo = S["InviteInfoDto"];
 export type MediaType = S["MediaTypeDto"];
 export type DiscoverCard = S["DiscoverCardDto"];
 export type DiscoverPage = S["DiscoverPageDto"];
-/** `trailer_youtube_id` is added by hand until the generated types catch up with the server (#105). */
-export type DiscoverDetail = S["DiscoverDetailDto"] & { trailer_youtube_id?: string | null };
+export type DiscoverDetail = S["DiscoverDetailDto"];
 export type DiscoverList = "trending" | "popular" | "upcoming";
 export type RequestDto = S["RequestDto"];
 export type RequestState = S["RequestState"];
 export type ProgressDto = S["ProgressDto"];
 export type CreateRequest = S["CreateRequestBody"];
 
-/**
- * Playback quality (#87): `auto` | `original` | a ladder rung. In `server/openapi.json` since #48;
- * added by hand here because a full `gen:api` regeneration pulls in unrelated schema drift.
- */
-export type Quality = "auto" | "original" | "1080p" | "720p" | "480p";
-export interface QualityOption {
-  id: Quality;
-  label: string;
-  /** Expected total bitrate (kbit/s) of this choice. */
-  bitrate_kbps: number;
-  /** False when it would upscale, change nothing, or exceed the user's bitrate limit. */
-  available: boolean;
-}
-/** One variant of an HLS session's master playlist (#111), in master order (ascending bandwidth). */
-export interface VariantOption {
-  /** `original` or a rung; also the variant's URL path segment (`…/{id}/index.m3u8`). */
-  id: Quality;
-  label: string;
-  width: number;
-  height: number;
-  /** Peak bitrate (kbit/s): the master's `BANDWIDTH`. */
-  bandwidth_kbps: number;
-  /** Average bitrate (kbit/s): the master's `AVERAGE-BANDWIDTH`. */
-  average_kbps: number;
-  codecs?: string;
-  /** The picture is re-encoded. */
-  transcode: boolean;
-}
-export type DecideRequest = S["DecideRequest"] & {
-  quality?: Quality | null;
-  /** Client bandwidth hint; the server caps it by the user's limit. */
-  max_bitrate_kbps?: number | null;
-  for_cast?: boolean | null;
-  /** The player switches variants itself (hls.js): ask for a multi-variant master (#111). */
-  adaptive?: boolean | null;
-  /** Measured throughput (kbit/s): picks the start variant; caps nothing. */
-  bandwidth_kbps?: number | null;
-};
-/** Older servers (and some mocks) omit the quality fields: treat them as optional. */
-export type DecideResponse = S["DecideResponse"] & {
-  /** Resolved: `original` or a rung, never `auto`. */
-  quality?: Quality;
-  bitrate_kbps?: number;
-  quality_options?: QualityOption[];
-  /** The master playlist's variants (several for an adaptive session, #111). */
-  variants?: VariantOption[];
-  /** Adaptive sessions: the variant to start on (the server prestarted it). */
-  start_variant?: Quality;
-};
+export type Quality = S["Quality"];
+export type QualityOption = S["QualityOption"];
+export type VariantOption = S["VariantOption"];
+export type DecideRequest = S["DecideRequest"];
+export type DecideResponse = S["DecideResponse"];
 export type DeviceProfileWire = S["DeviceProfile"];
 export type PlaybackMode = S["PlaybackMode"];
 export type PlaybackDecision = S["PlaybackDecision"];
@@ -254,3 +208,10 @@ export interface LoginOptions {
 
 export type TrickplayIndex = S["TrickplayIndex"];
 export type TrickplaySettings = S["TrickplaySettings"];
+
+/** "Report a problem" (#144). */
+export type ReportReason = S["ReportReason"];
+export type ReportStatus = S["ReportStatus"];
+export type ReportDto = S["ReportDto"];
+export type CreateReport = S["CreateReport"];
+export type ReportCreated = S["ReportCreated"];

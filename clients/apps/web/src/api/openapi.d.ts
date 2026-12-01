@@ -4,22 +4,6 @@
  */
 
 export interface paths {
-    "/api/v1/vod/genres": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["vod_genres"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/admin/arr-servers": {
         parameters: {
             query?: never;
@@ -84,6 +68,26 @@ export interface paths {
         get: operations["audit_log"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/cast/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a TV by IP: probes the usual description URLs (Samsung `:9197/dmr`, LG `:1x99/`, …).
+         *     The device is remembered across restarts.
+         */
+        post: operations["add_device"];
         delete?: never;
         options?: never;
         head?: never;
@@ -339,6 +343,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/iptv/sources/{id}/refresh-epg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Re-run only the guide (EPG) import of a source, in the background. Poll the source:
+         *     `refreshing`, `last_epg_at`, `last_error` (set when the guide was empty or unusable) and the
+         *     `epg_*` counters.
+         */
+        post: operations["refresh_source_epg"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/iptv/sources/{id}/test": {
         parameters: {
             query?: never;
@@ -353,6 +378,26 @@ export interface paths {
          *     (expiry, allowed and active connections).
          */
         post: operations["test_source"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/items/{id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix match: point a movie (or an episode's show) at the right TMDB entry and refresh its
+         *     metadata. No file is touched. Open "wrong title or details" reports on it are resolved.
+         */
+        post: operations["fix_match"];
         delete?: never;
         options?: never;
         head?: never;
@@ -405,6 +450,93 @@ export interface paths {
         put?: never;
         /** Send a test message to one target (single attempt). */
         post: operations["test_notification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/oidc/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Configured sign-in providers. */
+        get: operations["admin_list"];
+        put?: never;
+        /** Add a provider. */
+        post: operations["admin_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/oidc/providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a provider and the sign-ins linked through it. */
+        delete: operations["admin_delete"];
+        options?: never;
+        head?: never;
+        /** Change a provider. */
+        patch: operations["admin_patch"];
+        trace?: never;
+    };
+    "/api/v1/admin/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All reports, newest first (admin). */
+        get: operations["list_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close a report as resolved (fixed by hand) or dismissed (nothing to do). */
+        post: operations["close_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/reports/{id}/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve a wrong-file or broken report: blocklist the release, delete the file, search again. */
+        post: operations["replace_report"];
         delete?: never;
         options?: never;
         head?: never;
@@ -482,6 +614,23 @@ export interface paths {
         patch: operations["patch_user"];
         trace?: never;
     };
+    "/api/v1/admin/users/{id}/second-factor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove all of a user's second factors and sign them out (they lost their device). */
+        delete: operations["admin_reset_second_factor"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/users/{id}/sessions": {
         parameters: {
             query?: never;
@@ -494,6 +643,40 @@ export interface paths {
         post?: never;
         /** Sign a user out of every device. */
         delete: operations["revoke_user_sessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/device/poll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Poll for approval. The session is delivered once. */
+        post: operations["device_poll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/device/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start signing in a TV: returns a code to show and a secret to poll with. */
+        post: operations["device_start"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -556,6 +739,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/login/mfa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish signing in with a second factor. Failures count towards the account's lockout. */
+        post: operations["login_mfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login/mfa/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** WebAuthn options for the passkey option of login step two. */
+        post: operations["login_mfa_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/login/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Emergency sign-in with a Reel passkey, for when the provider is unavailable. LAN or Tailscale
+         *     only.
+         */
+        post: operations["login_passkey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/logout": {
         parameters: {
             query?: never;
@@ -573,6 +810,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where the provider sends the browser back. */
+        get: operations["callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish a provider sign-in. An identity that isn't linked to a Reel account is refused. */
+        post: operations["exchange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sign-in providers to offer on the login page. */
+        get: operations["public_providers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/{slug}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start signing in with a provider. */
+        post: operations["start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How people can sign in from here. */
+        get: operations["login_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/ws-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A 60-second, single-use ticket for opening the `/events` WebSocket without putting the session
+         *     token in the URL.
+         */
+        post: operations["ws_ticket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/browse/lanes": {
         parameters: {
             query?: never;
@@ -584,6 +926,98 @@ export interface paths {
         get: operations["browse_lanes"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cast/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** DLNA renderers (TVs) currently known: found by SSDP (refreshed every minute) or added by IP. */
+        get: operations["list_devices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cast/devices/{id}/play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start something on a TV. Uses the TV-friendly `dlna` preset and absolute signed URLs on
+         *     `cast_base_url` (the TV is on the server's LAN); provider-budget rules are those of the normal playback endpoints (same-user
+         *     newest wins, 429, admin 409 + `takeover`).
+         */
+        post: operations["play_on_device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cast/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Poll the TV (GetTransportInfo + GetPositionInfo). A TV that went back to idle ends the cast and
+         *     frees its provider slot.
+         */
+        get: operations["get_session"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cast/sessions/{id}/volume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set the TV volume (RenderingControl). */
+        post: operations["set_volume"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/cast/sessions/{id}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `play` | `pause` | `stop` | `seek` (body `{position_s}`). `stop` also releases the provider slot. */
+        post: operations["control"];
         delete?: never;
         options?: never;
         head?: never;
@@ -726,7 +1160,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Liveness check. */
+        /**
+         * Liveness check. Anyone gets `{status}`; signed-in callers also see version, git SHA and build
+         *     date (so an unauthenticated scanner learns nothing about the build).
+         */
         get: operations["health"];
         put?: never;
         post?: never;
@@ -950,6 +1387,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/iptv/sessions/{id}/keepalive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Heartbeat of a `direct` session (the server doesn't see its video). Without one for 45 s the
+         *     session ends and its provider slot is released. 404 means the session is gone: tune again.
+         */
+        post: operations["keepalive_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{id}": {
         parameters: {
             query?: never;
@@ -997,6 +1454,29 @@ export interface paths {
         post: operations["mark_played"];
         /** Mark an item unplayed and reset its progress (cascades like `POST`). */
         delete: operations["mark_unplayed"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open and in-progress reports on one title (for its page). */
+        get: operations["item_reports"];
+        put?: never;
+        /**
+         * Report a problem with a movie or episode.
+         * @description Admin reports of a wrong or broken file replace it at once (blocklist the release in
+         *     Radarr/Sonarr, delete the file, search again); other users' reports wait for an admin.
+         *     A second report for the same title and reason while one is open returns the open one.
+         */
+        post: operations["create_report"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1071,6 +1551,193 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/device-link/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve the code: that device gets its own session on this account. */
+        post: operations["link_approve"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/device-link/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refuse the code. */
+        post: operations["link_deny"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/device-link/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** What's asking to sign in with this code. */
+        post: operations["link_lookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/identities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Provider sign-ins linked to this account. */
+        get: operations["my_identities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/identities/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Finish linking: the provider login becomes a way into this account. */
+        post: operations["link_complete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/identities/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a linked provider sign-in. */
+        post: operations["unlink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/identities/{slug}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start linking a provider sign-in to this account. */
+        post: operations["link_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/passkeys/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Store the new passkey. */
+        post: operations["passkey_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/passkeys/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start adding a passkey: options for `navigator.credentials.create()`. */
+        post: operations["passkey_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Rename a passkey. */
+        patch: operations["passkey_rename"];
+        trace?: never;
+    };
+    "/api/v1/me/passkeys/{id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a passkey. */
+        post: operations["passkey_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/password": {
         parameters: {
             query?: never;
@@ -1082,6 +1749,61 @@ export interface paths {
         put?: never;
         /** Change the password; all other sessions are signed out. */
         post: operations["change_password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The signed-in user's playback preferences. */
+        get: operations["get_preferences"];
+        /**
+         * Replace the preferences (missing fields fall back to the defaults). Language codes are
+         *     normalised to ISO 639-1 where one exists (`eng`/`English` → `en`).
+         */
+        put: operations["put_preferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace all recovery codes. */
+        post: operations["new_recovery_codes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The current user's sign-in methods. */
+        get: operations["security"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1117,6 +1839,57 @@ export interface paths {
         post?: never;
         /** Sign a device out. */
         delete: operations["revoke_my_session"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/totp/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate the authenticator app with its first code. */
+        post: operations["totp_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/totp/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove the authenticator app. */
+        post: operations["totp_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/totp/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start adding an authenticator app. It's active once `/me/totp/confirm` gets a valid code. */
+        post: operations["totp_start"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1185,6 +1958,28 @@ export interface paths {
         post?: never;
         /** Stop a playback session (kills ffmpeg, removes temp files). */
         delete: operations["stop_playback"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playback/{session_id}/cast-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Absolute, long-lived (8 h) signed URLs of a running playback session for a Chromecast /
+         *     AirPlay receiver. Start the session with `preset: "chromecast"` (or `for_cast: true`, which
+         *     defaults to it) so the decision suits the receiver. The sender must keep pinging
+         *     `/playback/{id}/progress`; media requests from the receiver also keep the session alive.
+         */
+        post: operations["cast_url"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1419,6 +2214,203 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vod/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** VOD categories with item counts. */
+        get: operations["vod_categories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/direct/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Direct play of a VOD stream: proxied through Reel with `Range` forwarded; the provider URL
+         *     and credentials stay on the server. Signed URL (scope `vod:{session}`) or bearer token.
+         */
+        get: operations["vod_direct"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/genres": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["vod_genres"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/images/{what}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Provider artwork (poster, backdrop, season poster, episode still), fetched once and cached. */
+        get: operations["vod_image_route"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/lanes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lanes for a VOD tab: recently added, top rated (unwatched first), then the biggest categories. */
+        get: operations["vod_lanes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/movies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browse VOD movies. */
+        get: operations["vod_movies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/movies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A VOD movie (provider details are loaded on first view; TMDB adds cast with person links). */
+        get: operations["vod_movie"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start playing a VOD movie or episode. Same answer as `POST /playback/{file}/decide`; progress
+         *     and stop use `/playback/{session}/progress` and `DELETE /playback/{session}`. The stream counts
+         *     against the provider's connection limit like live TV (your older streams are stopped first;
+         *     other users' streams → 429, or 409 + `takeover` for admins).
+         */
+        post: operations["vod_play"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browse VOD series. */
+        get: operations["vod_series"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/series/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A VOD series with seasons and episodes (loaded from the provider on first view). */
+        get: operations["vod_series_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/subs/{session_id}/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An embedded text subtitle of a VOD playback as WebVTT (extracted from the provider file with
+         *     the player User-Agent, cached). Signed URL (scope `vodsub:{session}:{index}`) or bearer token.
+         */
+        get: operations["vod_subs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/arr": {
         parameters: {
             query?: never;
@@ -1478,8 +2470,15 @@ export interface components {
             client?: string | null;
             device_id?: string | null;
             device_name?: string | null;
-            /** @description At least 8 characters. */
-            password: string;
+            /** @description The browser secret that goes with `oidc_ticket`. */
+            oidc_binding?: string | null;
+            /** @description Ticket from a provider sign-in, to link it to the new account (#149). */
+            oidc_ticket?: string | null;
+            /**
+             * @description At least 12 characters, and not a common password. Not used with a provider sign-in, and
+             *     refused without one once a provider is configured.
+             */
+            password?: string | null;
             username: string;
         };
         AccountDto: {
@@ -1492,6 +2491,10 @@ export interface components {
             /** Format: int32 */
             max_connections?: number | null;
             status?: string | null;
+        };
+        AddDeviceRequest: {
+            /** @description TV address: `192.168.1.40`, or `192.168.1.40:9197` to probe one port only. */
+            ip: string;
         };
         AdminChannel: {
             /** @description Failover aliases `(channel id, priority)`. */
@@ -1520,6 +2523,8 @@ export interface components {
             /** Format: int32 */
             bitrate_kbps?: number | null;
             decision: components["schemas"]["PlaybackDecision"];
+            /** @description The variant the player is being sent (of its most recent segment request). */
+            delivering?: string | null;
             device_id?: string | null;
             /** @description Video encoder of a transcode, e.g. `h264_vaapi (low power)`; absent when the video is copied. */
             encoder?: string | null;
@@ -1546,6 +2551,8 @@ export interface components {
             /** Format: int64 */
             user_id: number;
             username?: string | null;
+            /** @description Multi-variant sessions (#111): each variant and whether its ffmpeg runs; empty otherwise. */
+            variants?: components["schemas"]["VariantStatus"][];
         };
         AliasDto: {
             /** Format: int64 */
@@ -1620,6 +2627,22 @@ export interface components {
         };
         /** @enum {string} */
         Availability: "available" | "partially" | "requested" | "none";
+        /** @description A TV / speaker that can be cast to. */
+        CastDeviceDto: {
+            /** @description Absolute icon URL on the device. */
+            icon?: string | null;
+            /** @description Stable id (derived from the device UDN). */
+            id: string;
+            ip: string;
+            /** @description Added by IP rather than found by SSDP. */
+            manual: boolean;
+            manufacturer?: string | null;
+            model?: string | null;
+            name: string;
+            /** @description Always `dlna` here. */
+            protocol: string;
+            supports_volume: boolean;
+        };
         CastMember: {
             character?: string | null;
             name: string;
@@ -1629,6 +2652,60 @@ export interface components {
              */
             person_tmdb_id?: number | null;
             photo_url?: string | null;
+        };
+        CastPlayRequest: {
+            /** Format: int64 */
+            audio_index?: number | null;
+            /** Format: int64 */
+            file_id?: number | null;
+            /**
+             * Format: int64
+             * @description Item: file id (or `file_id`). Vod: vod movie/episode id. Channel: channel id.
+             */
+            id?: number | null;
+            /** @description `item` (library file), `vod` (provider movie/episode) or `channel` (live TV). */
+            kind: string;
+            /** Format: double */
+            start_s?: number | null;
+            /**
+             * Format: int64
+             * @description `-1` = no subtitles, omitted = automatic.
+             */
+            subtitle_index?: number | null;
+            /** @description Admins only: take over a provider slot held by other users (answer to a 409). */
+            takeover?: boolean | null;
+            /** @description Vod only: `movie` (default) or `episode`. */
+            vod_kind?: string | null;
+        };
+        CastPlayResponse: {
+            cast_session_id: string;
+        };
+        CastSessionState: {
+            /** Format: double */
+            duration_s?: number | null;
+            /** Format: double */
+            position_s: number;
+            /** @description `playing` | `paused` | `buffering` | `stopped` */
+            state: string;
+        };
+        CastSubtitle: {
+            forced: boolean;
+            /** Format: int64 */
+            index: number;
+            language?: string | null;
+            /** @description Absolute WebVTT URL (absent for image subtitles or when extraction is unavailable). */
+            url?: string | null;
+        };
+        CastUrl: {
+            base_url: string;
+            content_type: string;
+            /** Format: int64 */
+            expires_in_s: number;
+            mode: components["schemas"]["PlaybackMode"];
+            session_id: string;
+            subtitles: components["schemas"]["CastSubtitle"][];
+            /** @description Absolute signed media URL on the cast base (`cast_base_url` or `public_url`, #309; HLS master playlist, or the direct/proxied file). */
+            url: string;
         };
         ChannelMetricsDto: {
             /** @description 0 = primary, n = nth alias. */
@@ -1702,6 +2779,18 @@ export interface components {
              */
             number?: number | null;
         };
+        CloseReport: {
+            note?: string | null;
+            /** @description `resolved` or `dismissed`. */
+            status: components["schemas"]["ReportStatus"];
+        };
+        ControlBody: {
+            /**
+             * Format: double
+             * @description `seek` only: target position in seconds.
+             */
+            position_s?: number | null;
+        };
         CreateArrServer: {
             api_key: string;
             /** Format: int64 */
@@ -1729,6 +2818,7 @@ export interface components {
             /** @description Libraries the new user may access. */
             library_ids?: number[];
             limits?: null | components["schemas"]["LimitsDto"];
+            permissions?: null | components["schemas"]["PermissionsDto"];
         };
         CreateLibrary: {
             kind: components["schemas"]["LibraryKind"];
@@ -1741,6 +2831,23 @@ export interface components {
             events?: string[];
             /** @description `discord` (`webhook_url`), `telegram` (`bot_token`, `chat_id`) or `webhook` (`url`, `headers?`). */
             kind: string;
+        };
+        CreateOidcProviderBody: {
+            client_id: string;
+            client_secret: string;
+            /** @description Issuer URL; required for `custom`. */
+            issuer?: string | null;
+            /** @description Display name; required for `custom`. */
+            name?: string | null;
+            /** @description `google`, `microsoft` (personal accounts) or `custom`. */
+            preset: string;
+        };
+        CreateReport: {
+            /** @description Subtitle language the report is about (`subtitles`), e.g. `en` or `English`. */
+            language?: string | null;
+            /** @description What's wrong, in the reporter's words (required for `other`). */
+            message?: string | null;
+            reason: components["schemas"]["ReportReason"];
         };
         CreateRequestBody: {
             /** Format: int64 */
@@ -1758,25 +2865,50 @@ export interface components {
             library_ids?: number[];
             limits?: null | components["schemas"]["LimitsDto"];
             password: string;
+            permissions?: null | components["schemas"]["PermissionsDto"];
             role?: null | components["schemas"]["RoleDto"];
             username: string;
         };
         DecideRequest: {
             /**
+             * @description The player switches between variants itself (hls.js): ask for a multi-variant master
+             *     playlist, the original plus lazily transcoded rungs (#111). Ignored for casts, IPTV VOD
+             *     and when the server's `REEL_ABR` is off.
+             */
+            adaptive?: boolean | null;
+            /**
              * Format: int64
-             * @description ffprobe stream index of the audio track to use.
+             * @description ffprobe stream index of the audio track to use. Omit to let the server choose from the
+             *     user's preferences (`GET /me/preferences`).
              */
             audio_index?: number | null;
+            /**
+             * Format: int32
+             * @description Measured throughput (kbit/s) of adaptive players. It picks the start variant and whether
+             *     a direct-playable file is direct played; unlike `max_bitrate_kbps` it caps nothing.
+             */
+            bandwidth_kbps?: number | null;
             device_id?: string | null;
+            /**
+             * @description Receiver is a Chromecast/AirPlay device: defaults the preset to `chromecast` and returns
+             *     absolute, 8-hour signed URLs on `cast_base_url`.
+             */
+            for_cast?: boolean | null;
             /**
              * Format: int64
              * @description Multi-episode files: the episode being watched (one of the file's `item_ids`); watch
              *     progress is credited to it. Defaults to the file's first item.
              */
             item_id?: number | null;
+            /**
+             * Format: int32
+             * @description Client bandwidth estimate (kbit/s). The effective cap is `min(this, your bitrate limit)`.
+             */
+            max_bitrate_kbps?: number | null;
             /** @description Built-in preset: web_chrome (default), web_safari, webos, tizen, android_exoplayer. */
             preset?: string | null;
             profile?: null | components["schemas"]["DeviceProfile"];
+            quality?: null | components["schemas"]["Quality"];
             /**
              * Format: double
              * @description Start position in seconds (transcode sessions start there).
@@ -1784,21 +2916,62 @@ export interface components {
             start_s?: number | null;
             /**
              * Format: int64
-             * @description ffprobe stream index of the subtitle track to use.
+             * @description ffprobe stream index of the subtitle track to use. Omit for the automatic choice, `-1`
+             *     for no subtitles.
              */
             subtitle_index?: number | null;
         };
         DecideResponse: {
             audio: components["schemas"]["AudioStream"][];
+            /**
+             * Format: int32
+             * @description Expected bitrate (kbit/s) of the chosen output (source bitrate for direct play/remux).
+             */
+            bitrate_kbps: number;
             decision: components["schemas"]["PlaybackDecision"];
             mode: components["schemas"]["PlaybackMode"];
+            /** @description Resolved quality: `original` or a ladder rung (never `auto`). */
+            quality: components["schemas"]["Quality"];
+            /**
+             * @description Choices for a quality menu, with expected bitrates and availability (never upscales,
+             *     respects the user's bitrate limit).
+             */
+            quality_options: components["schemas"]["QualityOption"][];
+            /** @description The tracks chosen automatically (or taken from the request) and why. */
+            selected: components["schemas"]["Selected"];
             session_id: string;
+            start_variant?: null | components["schemas"]["Quality"];
             subtitles: components["schemas"]["SubtitleOption"][];
             /** @description `/api/v1/direct/{id}` for direct play, else `/api/v1/stream/{session}/master.m3u8`. */
             url: string;
+            /**
+             * @description Variants of the master playlist (several for an adaptive session, #111; one otherwise;
+             *     none for direct play). `decision`, `quality` and `bitrate_kbps` describe the top one.
+             */
+            variants: components["schemas"]["VariantOption"][];
         };
         DeclineBody: {
             note?: string | null;
+        };
+        DeviceLinkBody: {
+            /** @description The code shown on the TV. */
+            user_code: string;
+        };
+        DeviceLinkInfoDto: {
+            client?: string | null;
+            device_name?: string | null;
+            /** Format: int64 */
+            expires_in_s: number;
+            /** @description Address the request came from, so the person can spot one that isn't theirs. */
+            ip?: string | null;
+        };
+        /** @description Returned with 202 while nobody has approved the code yet. */
+        DevicePendingDto: {
+            /** @description Always `pending`. */
+            status: string;
+        };
+        DevicePollBody: {
+            device_code: string;
         };
         DeviceProfile: {
             audio: components["schemas"]["AudioCodecSupport"][];
@@ -1818,6 +2991,29 @@ export interface components {
             subtitles?: components["schemas"]["SubtitleSupport"];
             video: components["schemas"]["VideoCodecSupport"][];
         };
+        DeviceStartBody: {
+            client?: string | null;
+            device_id?: string | null;
+            /** @description Shown to the person approving, e.g. "Living Room TV". */
+            device_name?: string | null;
+        };
+        DeviceStartDto: {
+            /** @description Secret to poll with. Don't display it. */
+            device_code: string;
+            /** Format: int64 */
+            expires_in_s: number;
+            /**
+             * Format: int64
+             * @description Seconds to wait between polls.
+             */
+            interval_s: number;
+            /** @description Short code to display, e.g. `BCDF-GHJK`. */
+            user_code: string;
+            /** @description Page where the code is approved. */
+            verification_uri: string;
+            /** @description The same page with the code filled in, for a QR code. */
+            verification_uri_complete: string;
+        };
         DiscoverCardDto: {
             backdrop_url?: string | null;
             /**
@@ -1834,6 +3030,13 @@ export interface components {
             title: string;
             /** Format: int64 */
             tmdb_id: number;
+            /**
+             * Format: int64
+             * @description Xtream VOD catalog entry for this title (play it from `/vod/movies/{id}`).
+             */
+            vod_movie_id?: number | null;
+            /** Format: int64 */
+            vod_series_id?: number | null;
             /** Format: double */
             vote_average?: number | null;
             /** Format: int32 */
@@ -1849,6 +3052,8 @@ export interface components {
             runtime_minutes?: number | null;
             /** @description Season numbers (TV; specials excluded). */
             seasons: number[];
+            /** @description YouTube id of the title's main trailer on TMDB; embed it from `youtube-nocookie.com`. */
+            trailer_youtube_id?: string | null;
             /** Format: int64 */
             tvdb_id?: number | null;
         };
@@ -1877,6 +3082,8 @@ export interface components {
             arr_server_id: number;
             /** @description Raw torrent-client state (`metaDL`, `stalledDL`, …); needs a download client configured. */
             client_state?: string | null;
+            /** @description Arr download identifier, shared by episode records for a season pack. */
+            download_id?: string | null;
             /** Format: int64 */
             episode?: number | null;
             episode_title?: string | null;
@@ -1912,7 +3119,7 @@ export interface components {
              * @description Needs a torrent client configured (admin → download clients).
              */
             speed_bps?: number | null;
-            /** @description queued | downloading | stalled | importing | failed */
+            /** @description queued | downloading | stalled | importing | import_blocked | failed */
             state: components["schemas"]["RequestState"];
             /**
              * @description Most specific human-readable reason (Arr message, else torrent-client state such as
@@ -1937,8 +3144,46 @@ export interface components {
             /** Format: int64 */
             to: number;
         };
+        EpgSourceDto: {
+            /**
+             * Format: int64
+             * @description This source's channels that have a name/id match in this guide, even if an earlier guide
+             *     supplies them.
+             */
+            available: number;
+            /**
+             * Format: int64
+             * @description Guide channels this import delivered (channels already carried by an earlier guide excluded).
+             */
+            channels: number;
+            /** Format: int64 */
+            last_at?: number | null;
+            last_error?: string | null;
+            /**
+             * Format: int64
+             * @description This source's channels that end up using a channel of this guide (the earliest guide that
+             *     has programmes for a channel supplies it).
+             */
+            matched: number;
+            /**
+             * Format: int64
+             * @description Programmes stored from this guide.
+             */
+            programmes: number;
+            /** @description The provider's own XMLTV (Xtream `xmltv.php` / playlist `x-tvg-url`) rather than an added URL. */
+            provider: boolean;
+            /** @description Guide URL (credentials masked). */
+            url: string;
+        };
         ErrorBody: {
             error: string;
+        };
+        FixMatch: {
+            /**
+             * Format: int64
+             * @description The right TMDB id for the movie, or for the show an episode belongs to.
+             */
+            tmdb_id: number;
         };
         GenreCount: {
             /**
@@ -1952,8 +3197,13 @@ export interface components {
         Hdr: "none" | "hdr10" | "hlg" | "dv";
         /** @description Health response. */
         Health: {
+            /** @description Build timestamp (UTC, RFC 3339), when known. */
+            build_date?: string | null;
+            /** @description Git commit the server was built from (short SHA), when known. */
+            git_sha?: string | null;
             status: string;
-            version: string;
+            /** @description Server version (signed-in callers only). */
+            version?: string | null;
         };
         HlsDetailDto: {
             /** @description `copy` | `aac` | `none` */
@@ -2013,6 +3263,17 @@ export interface components {
             notes: string[];
             selected: components["schemas"]["HwAccel"];
         };
+        IdentityDto: {
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            id: number;
+            /** @description The provider account's email, for recognizing it. */
+            label?: string | null;
+            /** Format: int64 */
+            last_used_at?: number | null;
+            provider: string;
+        };
         InviteDto: {
             code: string;
             /** Format: int64 */
@@ -2021,6 +3282,8 @@ export interface components {
             id: number;
             library_ids: number[];
             limits: components["schemas"]["LimitsDto"];
+            /** @description Permissions of the account the invite creates. */
+            permissions: components["schemas"]["PermissionsDto"];
             /** @description `pending` | `used` | `expired` */
             status: string;
             /** @description Shareable link: `{public_url}/invite/{code}`. */
@@ -2071,6 +3334,11 @@ export interface components {
             runtime_s?: number | null;
             /** Format: int64 */
             tmdb_id?: number | null;
+            /**
+             * @description YouTube id of the title's main trailer (movies and shows, from TMDB); embed it from
+             *     `youtube-nocookie.com`. Absent when TMDB has none or it hasn't been looked up yet.
+             */
+            trailer_youtube_id?: string | null;
         };
         /** @enum {string} */
         ItemKind: "movie" | "show" | "season" | "episode";
@@ -2154,6 +3422,7 @@ export interface components {
             item_count: number;
             kind: components["schemas"]["LibraryKind"];
             name: string;
+            /** @description Folders on the server. Admins only: empty for everyone else (#128). */
             paths: string[];
         };
         /** @enum {string} */
@@ -2199,6 +3468,10 @@ export interface components {
              */
             request_quota_tv: number | null;
         };
+        LinkStartBody: {
+            binding_hash: string;
+            password: string;
+        };
         /** @enum {string} */
         LiveModeDto: "passthrough" | "hls" | "direct";
         LiveSessionDto: {
@@ -2227,17 +3500,25 @@ export interface components {
             password: string;
             username: string;
         };
+        /** @description What the login page should offer. */
+        LoginOptionsDto: {
+            /** @description Emergency passkey sign-in is available from this address. */
+            passkey_login: boolean;
+            /** @description Some account still signs in with a password, or no provider is configured. */
+            password_login: boolean;
+            providers: components["schemas"]["OidcProviderPublicDto"][];
+        };
         LoginResponse: {
-            /** @description The password used still works but wouldn't be accepted as a new one: suggest changing it. */
-            password_weak?: boolean;
             /**
              * Format: int64
              * @description Session expiry (unix seconds); extended on use.
              */
             expires_at: number;
+            /** @description The password used still works but wouldn't be accepted as a new one: suggest changing it. */
+            password_weak: boolean;
             /**
-             * @description Opaque bearer token: send as `Authorization: Bearer <token>`
-             *     (or `?token=` on the `/events` WebSocket).
+             * @description Opaque bearer token: send as `Authorization: Bearer <token>`. The `/events` WebSocket
+             *     takes a one-time ticket from `POST /auth/ws-ticket` instead.
              */
             token: string;
             user: components["schemas"]["Me"];
@@ -2253,24 +3534,30 @@ export interface components {
         };
         /** @description The signed-in user. */
         Me: {
-            /** @description This session can use admin actions right now. False for an admin on a public address: they
-             *     keep every library and feature, but admin actions need the LAN or Tailscale. */
-            admin_powers?: boolean;
-            /** @description The account has a passkey or authenticator app. */
-            second_factor?: boolean;
-            /** @description An admin who must add a second factor before getting admin powers. */
-            must_enroll_second_factor?: boolean;
+            /**
+             * @description This session can use admin actions right now. False for an admin on a public address: they
+             *     keep every library and feature, but admin actions need the LAN or Tailscale.
+             */
+            admin_powers: boolean;
+            /**
+             * @description The server lets this user play Live TV directly from the provider
+             *     (enabled by the server, with IPTV access, from the LAN or Tailscale).
+             */
+            direct_live: boolean;
             /** @description The account still has a stored password. False once it signs in through its provider. */
-            has_password?: boolean;
-            /** @description The server lets this user play Live TV directly from the provider
-             *     (`REEL_ALLOW_DIRECT_LIVE` and IPTV access). */
-            direct_live?: boolean;
+            has_password: boolean;
             /** Format: int64 */
             id: number;
             /** @description Visible library ids; absent = all libraries (admin). */
             library_ids?: number[] | null;
             limits: components["schemas"]["LimitsDto"];
+            /** @description An admin who must add a second factor before getting admin powers. */
+            must_enroll_second_factor: boolean;
+            /** @description Effective permissions (all true for admins). */
+            permissions: components["schemas"]["PermissionsDto"];
             role: components["schemas"]["RoleDto"];
+            /** @description The account has a passkey or authenticator app. */
+            second_factor: boolean;
             username: string;
         };
         MediaFile: {
@@ -2295,6 +3582,27 @@ export interface components {
         };
         /** @enum {string} */
         MediaTypeDto: "movie" | "tv";
+        /** @description Returned with 202 by `/auth/login` when the account has a second factor. */
+        MfaChallengeDto: {
+            /** Format: int64 */
+            expires_in_s: number;
+            /** @description Available methods: `totp`, `passkey`, `recovery`. */
+            methods: string[];
+            /** @description Send to `/auth/login/mfa`. It can't be used as a session. */
+            mfa_token: string;
+        };
+        MfaLoginBody: {
+            /** @description 6-digit authenticator code. */
+            code?: string | null;
+            mfa_token: string;
+            /** @description The browser's WebAuthn assertion. */
+            passkey?: Record<string, never> | null;
+            /** @description Single-use recovery code. */
+            recovery_code?: string | null;
+        };
+        MfaPasskeyBody: {
+            mfa_token: string;
+        };
         NotificationDto: {
             /** @description Target configuration with secrets masked. */
             config: Record<string, never>;
@@ -2311,10 +3619,85 @@ export interface components {
             next?: null | components["schemas"]["Program"];
             now?: null | components["schemas"]["Program"];
         };
+        OidcExchangeBody: {
+            /** @description The secret whose hash was sent to `/start`. */
+            binding: string;
+            ticket: string;
+        };
+        /** @description A provider as admins see it; the client secret is never returned. */
+        OidcProviderDto: {
+            client_id: string;
+            enabled: boolean;
+            /** Format: int64 */
+            id: number;
+            issuer: string;
+            name: string;
+            /** @description Register this redirect URI at the provider. */
+            redirect_uri?: string | null;
+            secret_set: boolean;
+            slug: string;
+        };
+        OidcProviderPublicDto: {
+            name: string;
+            slug: string;
+        };
+        OidcStartBody: {
+            /** @description base64url SHA-256 of a random secret the browser keeps until it returns. */
+            binding_hash: string;
+            client?: string | null;
+            device_id?: string | null;
+            device_name?: string | null;
+            /** @description `login` (default) or `invite`. */
+            purpose?: string | null;
+        };
+        OidcStartDto: {
+            /** @description Send the browser here. */
+            authorization_url: string;
+        };
+        PasskeyDto: {
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            id: number;
+            /** Format: int64 */
+            last_used_at?: number | null;
+            name: string;
+        };
+        PasskeyFinishBody: {
+            /** @description The browser's WebAuthn attestation. */
+            credential: Record<string, never>;
+        };
+        PasskeyLoginBody: {
+            client?: string | null;
+            device_id?: string | null;
+            device_name?: string | null;
+            username: string;
+        };
+        PasskeyLoginDto: {
+            /** @description Send to `/auth/login/mfa` with the passkey assertion. */
+            mfa_token: string;
+            /** @description WebAuthn options for `navigator.credentials.get()`. */
+            options: Record<string, never>;
+        };
+        PasskeyRenameBody: {
+            name: string;
+        };
+        PasskeyStartBody: {
+            /** @description Label shown in the list, e.g. "MacBook". */
+            name: string;
+            password: string;
+        };
         PasswordBody: {
             current_password: string;
-            /** @description At least 8 characters. */
+            /** @description At least 12 characters, and not a common password. */
             new_password: string;
+        };
+        PatchOidcProviderBody: {
+            client_id?: string | null;
+            /** @description Omit or leave empty to keep the current secret. */
+            client_secret?: string | null;
+            enabled?: boolean | null;
+            name?: string | null;
         };
         PatchUserBody: {
             /** @description Disabling signs the user out everywhere. */
@@ -2324,8 +3707,20 @@ export interface components {
             limits?: null | components["schemas"]["LimitsDto"];
             /** @description Admin password reset; signs the user out everywhere. */
             password?: string | null;
+            permissions?: null | components["schemas"]["PermissionsDto"];
             role?: null | components["schemas"]["RoleDto"];
             username?: string | null;
+        };
+        /** @description What a user may use. Admins can do everything regardless. */
+        PermissionsDto: {
+            /** @description Play on TVs (DLNA devices). */
+            can_cast: boolean;
+            /** @description Request movies / shows (and see requests). */
+            can_request: boolean;
+            /** @description Live TV (IPTV channels, guide). */
+            iptv_access: boolean;
+            /** @description Provider VOD catalog. */
+            vod_access: boolean;
         };
         PersonCreditDto: components["schemas"]["DiscoverCardDto"] & {
             character?: string | null;
@@ -2389,6 +3784,34 @@ export interface components {
         };
         /** @enum {string} */
         PlaybackMode: "direct_play" | "remux" | "audio_transcode" | "transcode";
+        PlaybackPrefs: {
+            /**
+             * @description Ordered audio languages (ISO 639-1/2 or names); `"original"` = the film's original language.
+             * @default [
+             *       "original"
+             *     ]
+             */
+            audio_languages: string[];
+            /**
+             * @description Allow picking image subtitles (PGS/VobSub) that must be burned into the video.
+             * @default false
+             */
+            burn_in_image_subs: boolean;
+            /**
+             * @description Prefer SDH / hearing-impaired tracks.
+             * @default false
+             */
+            prefer_sdh: boolean;
+            /**
+             * @description Ordered subtitle languages.
+             * @default [
+             *       "en"
+             *     ]
+             */
+            subtitle_languages: string[];
+            /** @default auto */
+            subtitle_mode: components["schemas"]["SubtitleMode"];
+        };
         /** @enum {string} */
         PlayerKind: "mse" | "native";
         Program: {
@@ -2435,9 +3858,28 @@ export interface components {
             tmdb_id: number;
         };
         ProgressRequest: {
+            /**
+             * @description The player is paused: the server keeps a converted session alive longer
+             *     (`paused_idle_timeout`, 30 min) instead of reaping it after 60 s without requests.
+             */
             paused?: boolean;
             /** Format: double */
             position_s: number;
+        };
+        /**
+         * @description Requested / resolved quality.
+         * @enum {string}
+         */
+        Quality: "auto" | "original" | "1080p" | "720p" | "480p";
+        QualityOption: {
+            available: boolean;
+            /**
+             * Format: int32
+             * @description Expected total bitrate (kbit/s) of this choice.
+             */
+            bitrate_kbps: number;
+            id: components["schemas"]["Quality"];
+            label: string;
         };
         QualityProfileDto: {
             /** Format: int64 */
@@ -2456,6 +3898,61 @@ export interface components {
             /** Format: int64 */
             votes?: number | null;
         };
+        ReauthBody: {
+            /** @description The account's current password. */
+            password: string;
+        };
+        /** @description Recovery codes, shown once. */
+        RecoveryCodesDto: {
+            /** @description Present when new codes were generated. They can't be read again. */
+            recovery_codes?: string[] | null;
+        };
+        ReportCreated: {
+            /** @description The title already had an open report for this reason; nothing new was filed. */
+            duplicate: boolean;
+            report: components["schemas"]["ReportDto"];
+        };
+        /** @description A problem report. */
+        ReportDto: {
+            /** Format: int64 */
+            created_at: number;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description `None` once the library item is gone.
+             */
+            item_id?: number | null;
+            /** @description `movie` | `episode` */
+            item_kind: string;
+            item_title: string;
+            language?: string | null;
+            message?: string | null;
+            /** @description Filed by the caller. */
+            mine: boolean;
+            /** @description What Reel did, or why it couldn't. */
+            outcome?: string | null;
+            reason: components["schemas"]["ReportReason"];
+            /**
+             * Format: int64
+             * @description The replacement download (a request, shown in Requests and Downloads).
+             */
+            request_id?: number | null;
+            status: components["schemas"]["ReportStatus"];
+            /** Format: int64 */
+            updated_at: number;
+            /** Format: int64 */
+            user_id: number;
+            username?: string | null;
+        };
+        /** @enum {string} */
+        ReportReason: "wrong_file" | "wrong_match" | "broken" | "subtitles" | "other";
+        /**
+         * @description `open` waits for an admin; `replacing` has a new download under way; `failed` means the Arr
+         *     steps or the new search failed (the outcome says which).
+         * @enum {string}
+         */
+        ReportStatus: "open" | "replacing" | "resolved" | "dismissed" | "failed";
         RequestDto: {
             /** Format: int64 */
             approved_by?: number | null;
@@ -2488,7 +3985,7 @@ export interface components {
          * @description Request lifecycle state (SPEC §7.1).
          * @enum {string}
          */
-        RequestState: "requested" | "approved" | "searching" | "not_found" | "queued" | "downloading" | "stalled" | "importing" | "available" | "failed" | "declined";
+        RequestState: "requested" | "approved" | "searching" | "not_found" | "queued" | "downloading" | "stalled" | "importing" | "import_blocked" | "available" | "failed" | "declined";
         ReviewDto: {
             author: string;
             avatar_url?: string | null;
@@ -2533,6 +4030,19 @@ export interface components {
             library: components["schemas"]["ItemSummary"][];
             /** @description Library cast/crew merged with TMDB people. */
             people: components["schemas"]["PersonHit"][];
+            /** @description Xtream VOD movies and series matching the text. */
+            vod: components["schemas"]["VodCard"][];
+        };
+        SecurityDto: {
+            /** @description This admin has to add a factor before getting admin powers. */
+            must_enroll: boolean;
+            passkeys: components["schemas"]["PasskeyDto"][];
+            /** @description The server can do passkeys (`REEL_PUBLIC_URL` is set). */
+            passkeys_available: boolean;
+            /** Format: int64 */
+            recovery_codes_left: number;
+            /** @description An authenticator app is active. */
+            totp: boolean;
         };
         SeeAll: {
             /** Format: int64 */
@@ -2540,9 +4050,24 @@ export interface components {
             /** @description Query string for `GET /libraries/{library_id}/items`. */
             query: string;
         };
-        /** @description Server-to-client event. */
-        /** @description The series identity of an episode in Continue watching, so a client can show the title and art
-         *     of the series while Play still resumes the episode. */
+        Selected: {
+            /**
+             * Format: int64
+             * @description ffprobe index of the chosen audio stream.
+             */
+            audio_index?: number | null;
+            /** @description Why (human readable). */
+            reason: string;
+            /**
+             * Format: int64
+             * @description ffprobe index of the chosen subtitle stream; `null` = none.
+             */
+            subtitle_index?: number | null;
+        };
+        /**
+         * @description The series identity of an episode in Continue watching, so a client can show the title and art
+         *     of the series while Play still resumes the episode.
+         */
         SeriesRef: {
             backdrop_url?: string | null;
             /** Format: int64 */
@@ -2550,6 +4075,7 @@ export interface components {
             poster_url?: string | null;
             title: string;
         };
+        /** @description Server-to-client event. */
         ServerEvent: {
             /** Format: int64 */
             eta_seconds?: number | null;
@@ -2592,8 +4118,10 @@ export interface components {
             client?: string | null;
             device_id?: string | null;
             device_name?: string | null;
-            /** @description At least 8 characters. */
+            /** @description At least 12 characters, and not a common password. */
             password: string;
+            /** @description One-time token printed in the server log at first boot (needed when not on the LAN). */
+            setup_token?: string | null;
             username: string;
         };
         SetupStatus: {
@@ -2602,7 +4130,10 @@ export interface components {
         };
         SourceBody: {
             enabled?: boolean;
+            /** @description Deprecated: same as `epg_urls: [epg_url]`. */
             epg_url?: string | null;
+            /** @description External guide (XMLTV, optionally .gz) URLs in precedence order. */
+            epg_urls?: string[] | null;
             /** @description `m3u` | `xtream` */
             kind: string;
             /** Format: int32 */
@@ -2621,7 +4152,39 @@ export interface components {
             channel_count: number;
             detected_epg_url?: string | null;
             enabled: boolean;
+            /**
+             * Format: int64
+             * @description Channels in the guide delivered by the last import.
+             */
+            epg_channel_count: number;
+            /**
+             * Format: int64
+             * @description This source's channels linked to a guide channel (tvg-id or name match).
+             */
+            epg_matched_channels: number;
+            /**
+             * @description Where programmes come from: `xmltv` (feed imported), `per_channel` (Xtream `get_short_epg`,
+             *     fetched lazily for the channels people look at) or `none`.
+             */
+            epg_mode: string;
+            /** @description Why the XMLTV feed was not usable (`per_channel` mode). */
+            epg_note?: string | null;
+            /**
+             * Format: int64
+             * @description Programmes stored for this source's channels.
+             */
+            epg_programme_count: number;
+            /** @description Import result per guide (provider guide first, then `epg_urls` in order). */
+            epg_sources: components["schemas"]["EpgSourceDto"][];
+            /** @description Deprecated: first entry of `epg_urls` (credentials masked). */
             epg_url?: string | null;
+            /**
+             * @description External guide (XMLTV) URLs in precedence order, credentials masked like `url`. The
+             *     provider's own guide (when it has one) is imported first, then each of these; for a channel
+             *     carried by several guides the earlier one wins. A patch may send masked entries back
+             *     unchanged; they keep their saved URL.
+             */
+            epg_urls: string[];
             /** Format: int64 */
             id: number;
             /** @description `m3u` | `xtream` */
@@ -2646,14 +4209,35 @@ export interface components {
              */
             refresh_interval?: number | null;
             refreshing: boolean;
+            /**
+             * @description Playlist / server URL with credentials masked (`***`: userinfo, `username`/`password`-style
+             *     query parameters, Xtream `/live/USER/PASS/` path segments). Sending it back unchanged in a
+             *     patch keeps the saved URL.
+             */
             url: string;
             user_agent?: string | null;
+            /**
+             * @description Xtream username, masked (`ab••••`, or `••••` when short). Never returned in clear: to change
+             *     it, send the new one; sending the masked value back keeps the saved one.
+             */
             username?: string | null;
+            /**
+             * Format: int64
+             * @description Xtream VOD catalog size.
+             */
+            vod_movie_count: number;
+            /** Format: int64 */
+            vod_series_count: number;
         };
         SourcePatch: {
             enabled?: boolean | null;
-            /** @description Empty string clears. */
+            /** @description Deprecated: replaces the list with this single URL (empty string clears). */
             epg_url?: string | null;
+            /**
+             * @description Replace the external guide URL list (empty list clears). Omit to keep it. Entries may be the
+             *     masked URLs from `epg_urls`; they keep their saved URL.
+             */
+            epg_urls?: string[] | null;
             /**
              * Format: int32
              * @description Use `0` for "unlimited".
@@ -2664,8 +4248,15 @@ export interface components {
             password?: string | null;
             /** Format: int64 */
             refresh_interval?: number | null;
+            /**
+             * @description New URL. The masked `url` of the source sent back unchanged keeps the saved one; a URL that
+             *     still contains `***` is refused. Moving an Xtream source to another server
+             *     (scheme/host/port) needs `username` and `password` in the same patch, so the saved login is
+             *     never sent to a server the admin didn't type it for.
+             */
             url?: string | null;
             user_agent?: string | null;
+            /** @description Omit (or send the masked value back) to keep the current username; `""` clears it. */
             username?: string | null;
         };
         SourceTest: {
@@ -2699,6 +4290,8 @@ export interface components {
             /** @enum {string} */
             type: "native";
         };
+        /** @enum {string} */
+        SubtitleMode: "off" | "forced_only" | "auto" | "always";
         SubtitleOption: {
             external: boolean;
             forced: boolean;
@@ -2726,10 +4319,22 @@ export interface components {
             /** @description Text formats the client can render natively: vtt, srt, ass. */
             text?: string[];
         };
+        TotpConfirmBody: {
+            code: string;
+        };
+        TotpStartDto: {
+            /** @description `otpauth://` link, shown as a QR code. */
+            otpauth_uri: string;
+            /** @description Base32 secret, for typing into an authenticator app. */
+            secret: string;
+        };
         TranscodeStatus: {
             /** @description Configured encoder backend: `vaapi`, `qsv`, `nvenc`, `videotoolbox` or `software`. */
             encoder: string;
-            /** @description The hardware encoder failed at runtime; software encoding is used instead. */
+            /**
+             * @description The hardware encoder failed several starts in a row (not merely once) and is disabled for
+             *     a 10-minute cool-down; software encoding is used meanwhile.
+             */
             fell_back_to_software: boolean;
         };
         TrickplayIndex: {
@@ -2748,10 +4353,20 @@ export interface components {
             enabled: boolean;
         };
         TuneBody: {
+            /**
+             * @description Chromecast/AirPlay receiver: defaults the preset to `chromecast` and returns an absolute,
+             *     8-hour signed URL on `cast_base_url`.
+             */
+            for_cast?: boolean | null;
             mode?: null | components["schemas"]["LiveModeDto"];
             /** @description Built-in device preset (decides which codecs HLS may copy). */
             preset?: string | null;
             profile?: null | components["schemas"]["DeviceProfile"];
+            /**
+             * @description Admins only: if every provider connection is held by other users, stop their streams and
+             *     take the slot (answer to a 409 with `takeover: true`).
+             */
+            takeover?: boolean | null;
         };
         TuneResponse: {
             /** Format: int64 */
@@ -2763,8 +4378,12 @@ export interface components {
             /**
              * @description Signed URL: `stream.ts` (passthrough) or `index.m3u8` (HLS). Valid for the configured
              *     signed-URL lifetime; the session itself ends shortly after the player disconnects.
+             *     For `direct`: the provider's own URL (contains the provider login; never log it).
              */
             url: string;
+        };
+        UnlinkBody: {
+            password: string;
         };
         UpdateArrServer: {
             /** @description Omit to keep the current key. */
@@ -2785,8 +4404,56 @@ export interface components {
             /** @description Libraries the user may access (ignored for admins, who see everything). */
             library_ids: number[];
             limits: components["schemas"]["LimitsDto"];
+            permissions: components["schemas"]["PermissionsDto"];
             role: components["schemas"]["RoleDto"];
             username: string;
+        };
+        /** @description One variant of the session's master playlist (#111), in master order (ascending bandwidth). */
+        VariantOption: {
+            /**
+             * Format: int32
+             * @description Average bitrate (kbit/s), the master's `AVERAGE-BANDWIDTH`.
+             */
+            average_kbps: number;
+            /**
+             * Format: int32
+             * @description Peak bitrate (kbit/s), the master's `BANDWIDTH`.
+             */
+            bandwidth_kbps: number;
+            /** @description RFC 6381 `CODECS` value, when every track can be described. */
+            codecs?: string | null;
+            /** Format: int32 */
+            height: number;
+            /** @description `original` or a ladder rung: also the variant's URL path segment. */
+            id: components["schemas"]["Quality"];
+            label: string;
+            /** @description The picture is re-encoded for this variant. */
+            transcode: boolean;
+            /** Format: int32 */
+            width: number;
+        };
+        /** @description State of one variant for the admin dashboard. */
+        VariantStatus: {
+            /**
+             * Format: int32
+             * @description Average bitrate (kbit/s) the master playlist announces.
+             */
+            bandwidth_kbps: number;
+            /** @description Video encoder, e.g. `hevc_vaapi (low power)`; `None` when the video is copied. */
+            encoder?: string | null;
+            /** Format: int32 */
+            height: number;
+            id: string;
+            label: string;
+            /**
+             * Format: int64
+             * @description Seconds since the player last requested one of its files.
+             */
+            last_request_s: number;
+            /** @description `running`, `paused` (read-ahead throttle) or `idle` (no ffmpeg). */
+            state: string;
+            /** Format: int32 */
+            width: number;
         };
         VideoAction: {
             /** @enum {string} */
@@ -2831,6 +4498,140 @@ export interface components {
             /** Format: int64 */
             width: number;
         };
+        VodCard: {
+            /** Format: int64 */
+            category_id?: number | null;
+            genres?: string[] | null;
+            /** Format: int64 */
+            id: number;
+            /** @description `movie` | `series` */
+            kind: string;
+            /**
+             * Format: int64
+             * @description The same title in your local library (movie, or show).
+             */
+            library_item_id?: number | null;
+            played?: boolean | null;
+            poster_url?: string | null;
+            /**
+             * Format: double
+             * @description Watch progress 0..1 (movies).
+             */
+            progress?: number | null;
+            /**
+             * Format: double
+             * @description 0–10
+             */
+            rating?: number | null;
+            title: string;
+            /** Format: int64 */
+            tmdb_id?: number | null;
+            /** Format: int64 */
+            year?: number | null;
+        };
+        VodCategory: {
+            /** Format: int64 */
+            count: number;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        VodEpisode: {
+            /** Format: int64 */
+            episode_no: number;
+            /** Format: int64 */
+            id: number;
+            overview?: string | null;
+            played?: boolean | null;
+            /** Format: double */
+            progress?: number | null;
+            /** Format: int64 */
+            runtime_s?: number | null;
+            still_url?: string | null;
+            title: string;
+        };
+        VodLane: {
+            items: components["schemas"]["VodCard"][];
+            key: string;
+            /** @description `new` (recently added), `top_unwatched` (top rated) or `genre` (a category). */
+            kind: components["schemas"]["LaneKind"];
+            see_all?: null | components["schemas"]["VodSeeAll"];
+            subtitle?: string | null;
+            title: string;
+        };
+        VodMovieDetail: components["schemas"]["VodCard"] & {
+            /** Format: int64 */
+            added_at?: number | null;
+            backdrop_url?: string | null;
+            cast: components["schemas"]["CastMember"][];
+            container?: string | null;
+            director?: string | null;
+            overview?: string | null;
+            /** Format: int64 */
+            runtime_s?: number | null;
+            trailer_youtube_id?: string | null;
+        };
+        VodPage: {
+            items: components["schemas"]["VodCard"][];
+            next_cursor?: string | null;
+        };
+        VodPlayRequest: {
+            /** Format: int64 */
+            audio_index?: number | null;
+            device_id?: string | null;
+            /**
+             * @description Chromecast/AirPlay receiver: default preset `chromecast`, absolute 8-hour URLs on
+             *     `cast_base_url`.
+             */
+            for_cast?: boolean | null;
+            /**
+             * Format: int64
+             * @description VOD movie id or episode id.
+             */
+            id: number;
+            /** @description `movie` | `episode` */
+            kind: string;
+            /**
+             * Format: int32
+             * @description Client bandwidth estimate (kbit/s); the cap is `min(this, your bitrate limit)`.
+             */
+            max_bitrate_kbps?: number | null;
+            preset?: string | null;
+            profile?: null | components["schemas"]["DeviceProfile"];
+            quality?: null | components["schemas"]["Quality"];
+            /** Format: double */
+            start_s?: number | null;
+            /** Format: int64 */
+            subtitle_index?: number | null;
+            /** @description Admins only: if every provider connection is held by other users, stop their streams. */
+            takeover?: boolean | null;
+        };
+        VodSeason: {
+            episodes: components["schemas"]["VodEpisode"][];
+            name?: string | null;
+            poster_url?: string | null;
+            /** Format: int64 */
+            season_no: number;
+        };
+        VodSeeAll: {
+            /** @description Query string for `GET /vod/movies` / `GET /vod/series`. */
+            query: string;
+            /** @description `movie` | `series` */
+            type: string;
+        };
+        VodSeriesDetail: components["schemas"]["VodCard"] & {
+            backdrop_url?: string | null;
+            cast: components["schemas"]["CastMember"][];
+            overview?: string | null;
+            seasons: components["schemas"]["VodSeason"][];
+        };
+        VolumeBody: {
+            /**
+             * Format: int32
+             * @description 0–100
+             */
+            level: number;
+        };
         WebhookResult: {
             /** @description Webhook event type as understood by the server (`Grab`, `Download`, …). */
             event: string;
@@ -2838,6 +4639,12 @@ export interface components {
             request_ids: number[];
             /** @description Paths that were re-scanned into the library. */
             scanned_paths: string[];
+        };
+        WsTicket: {
+            /** Format: int64 */
+            expires_in_s: number;
+            /** @description Pass as `/events?ticket=…` within `expires_in_s`; valid once. */
+            ticket: string;
         };
     };
     responses: never;
@@ -2848,36 +4655,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    vod_genres: {
-        parameters: {
-            query?: {
-                /** @description `movie` (default) or `series`. */
-                type?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": string[];
-                };
-            };
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     list_arr_servers: {
         parameters: {
             query?: never;
@@ -3057,6 +4834,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditDto"][];
+                };
+            };
+        };
+    };
+    add_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddDeviceRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CastDeviceDto"];
+                };
+            };
+            /** @description No renderer answered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -3603,6 +5412,44 @@ export interface operations {
             };
         };
     };
+    refresh_source_epg: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Source id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description A refresh is already running */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     test_source: {
         parameters: {
             query?: never;
@@ -3621,6 +5468,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceTest"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    fix_match: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Movie, show or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FixMatch"];
+            };
+        };
+        responses: {
+            /** @description Matched */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             404: {
@@ -3740,6 +5628,247 @@ export interface operations {
                 };
             };
             /** @description Delivery failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProviderDto"][];
+                };
+            };
+        };
+    };
+    admin_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOidcProviderBody"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProviderDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Provider id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Provider id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchOidcProviderBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProviderDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_reports: {
+        parameters: {
+            query?: {
+                /** @description `open` | `replacing` | `resolved` | `dismissed` | `failed`; omitted = all. */
+                status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDto"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    close_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloseReport"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    replace_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not open, the item is gone, or it has no TMDB match */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Radarr/Sonarr failed (recorded on the report) */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -3965,6 +6094,35 @@ export interface operations {
             };
         };
     };
+    admin_reset_second_factor: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description User id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reset */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     revoke_user_sessions: {
         parameters: {
             query?: never;
@@ -3985,6 +6143,89 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    device_poll: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DevicePollBody"];
+            };
+        };
+        responses: {
+            /** @description Approved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Still waiting */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DevicePendingDto"];
+                };
+            };
+            /** @description Unknown, expired, refused or already used */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Polling too fast */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    device_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceStartBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceStartDto"];
+                };
+            };
+            /** @description Too many pairings */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4089,6 +6330,15 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
+            /** @description Password accepted; finish at `/auth/login/mfa` */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaChallengeDto"];
+                };
+            };
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4098,6 +6348,134 @@ export interface operations {
                 };
             };
             /** @description Locked out */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    login_mfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaLoginBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Wrong code, or the challenge expired */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Locked out */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    login_mfa_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaPasskeyBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    login_passkey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyLoginBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyLoginDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not on the LAN or Tailscale */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4123,6 +6501,191 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    callback: {
+        parameters: {
+            query?: {
+                code?: string | null;
+                state?: string | null;
+                error?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Back to the web app */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    exchange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OidcExchangeBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description Second factor needed */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaChallengeDto"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    public_providers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcProviderPublicDto"][];
+                };
+            };
+        };
+    };
+    start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Provider */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OidcStartBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcStartDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    login_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginOptionsDto"];
+                };
+            };
+        };
+    };
+    ws_ticket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WsTicket"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
         };
     };
@@ -4156,6 +6719,231 @@ export interface operations {
             };
         };
     };
+    list_devices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CastDeviceDto"][];
+                };
+            };
+        };
+    };
+    play_on_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Device id from /cast/devices */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CastPlayRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CastPlayResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The TV rejected or did not answer */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description cast_session_id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CastSessionState"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_volume: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description cast_session_id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VolumeBody"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    control: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description cast_session_id */
+                id: string;
+                /** @description play | pause | stop | seek */
+                action: string;
+            };
+            cookie?: never;
+        };
+        /** @description seek: {position_s} */
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["ControlBody"];
+            };
+        };
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     direct: {
         parameters: {
             query?: never;
@@ -4167,6 +6955,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };
@@ -4382,6 +7172,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Too many open sockets */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     list_genres: {
@@ -4463,6 +7262,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -4518,6 +7319,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -4666,6 +7469,15 @@ export interface operations {
                     "application/json": components["schemas"]["TuneResponse"];
                 };
             };
+            /** @description Direct playback is unavailable for this client */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4674,7 +7486,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Provider connection limit or user stream limit reached */
+            /** @description Provider connection limit, user stream limit, or user/server transcode limit reached */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4756,6 +7568,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -4811,6 +7625,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -4877,6 +7693,35 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Stopped */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    keepalive_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Live session id */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alive */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5002,6 +7847,97 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    item_reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Movie or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportDto"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Movie or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateReport"];
+            };
+        };
+        responses: {
+            /** @description Already reported */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCreated"];
+                };
+            };
+            /** @description Filed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCreated"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many reports today */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5178,6 +8114,405 @@ export interface operations {
             };
         };
     };
+    link_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceLinkBody"];
+            };
+        };
+        responses: {
+            /** @description Approved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    link_deny: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceLinkBody"];
+            };
+        };
+        responses: {
+            /** @description Refused */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    link_lookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceLinkBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceLinkInfoDto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    my_identities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityDto"][];
+                };
+            };
+        };
+    };
+    link_complete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OidcExchangeBody"];
+            };
+        };
+        responses: {
+            /** @description Linked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    unlink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identity id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnlinkBody"];
+            };
+        };
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    link_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Provider */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkStartBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcStartDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_finish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyFinishBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodesDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyStartBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Passkey id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRenameBody"];
+            };
+        };
+        responses: {
+            /** @description Renamed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Passkey id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReauthBody"];
+            };
+        };
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     change_password: {
         parameters: {
             query?: never;
@@ -5198,6 +8533,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Weak new password or wrong current password */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -5206,12 +8542,104 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            401: {
+        };
+    };
+    get_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybackPrefs"];
+                };
+            };
+        };
+    };
+    put_preferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaybackPrefs"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaybackPrefs"];
+                };
+            };
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    new_recovery_codes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReauthBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodesDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    security: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityDto"];
                 };
             };
         };
@@ -5255,6 +8683,114 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    totp_confirm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpConfirmBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodesDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    totp_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReauthBody"];
+            };
+        };
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    totp_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReauthBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpStartDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5374,6 +8910,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `for_cast` without the casting permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -5411,6 +8956,53 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    cast_url: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Session id from decide / vod play */
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CastUrl"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Casting isn't enabled for this account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             404: {
                 headers: {
@@ -5826,6 +9418,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };
@@ -5865,6 +9459,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };
@@ -5901,6 +9497,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -5941,12 +9539,450 @@ export interface operations {
             };
         };
     };
+    vod_categories: {
+        parameters: {
+            query?: {
+                /** @description `movie` (default) or `series`. */
+                type?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VodCategory"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_direct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Session id from /vod/play */
+                session_id: string;
+                /** @description Expiry (unix seconds). */
+                exp: number | null;
+                /** @description User the URL was signed for. */
+                u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
+                /** @description HMAC-SHA256 signature (base64url). */
+                sig: string | null;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Media bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Partial content */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_genres: {
+        parameters: {
+            query?: {
+                /** @description `movie` (default) or `series`. */
+                type?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_image_route: {
+        parameters: {
+            query?: {
+                /** @description Expiry (unix seconds). */
+                exp?: number | null;
+                /** @description User the URL was signed for. */
+                u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
+                /** @description HMAC-SHA256 signature (base64url). */
+                sig?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description movie_poster | movie_backdrop | series_poster | series_backdrop | season_poster | episode_still */
+                what: string;
+                /** @description Item id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_lanes: {
+        parameters: {
+            query?: {
+                /** @description `movie` (default) or `series`. */
+                type?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VodLane"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_movies: {
+        parameters: {
+            query?: {
+                /** @description Category id from `/vod/categories`. */
+                category?: number | null;
+                /** @description Title search (case/diacritics-insensitive substring). */
+                q?: string | null;
+                /** @description Genre(s), comma separated; all must match (only known once details were loaded). */
+                genre?: string | null;
+                /** @description `added` (default), `rating`, `title` or `year`. */
+                sort?: string | null;
+                cursor?: string | null;
+                /** @description Page size (default 40, max 100). */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VodPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_movie: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description VOD movie id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VodMovieDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_play: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VodPlayRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecideResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Admins: provider connections held by other users (`takeover: true`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_series: {
+        parameters: {
+            query?: {
+                /** @description Category id from `/vod/categories`. */
+                category?: number | null;
+                /** @description Title search (case/diacritics-insensitive substring). */
+                q?: string | null;
+                /** @description Genre(s), comma separated; all must match (only known once details were loaded). */
+                genre?: string | null;
+                /** @description `added` (default), `rating`, `title` or `year`. */
+                sort?: string | null;
+                cursor?: string | null;
+                /** @description Page size (default 40, max 100). */
+                limit?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VodPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_series_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description VOD series id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VodSeriesDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_subs: {
+        parameters: {
+            query?: {
+                /** @description Expiry (unix seconds). */
+                exp?: number | null;
+                /** @description User the URL was signed for. */
+                u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
+                /** @description HMAC-SHA256 signature (base64url). */
+                sig?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Session id from /vod/play */
+                session_id: string;
+                /** @description `{subtitle index}.vtt` */
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebVTT */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/vtt": unknown;
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not available on single-connection providers */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     arr_webhook: {
         parameters: {
             query?: {
                 /** @description Arr server id (`arr_servers.id`), to disambiguate multiple instances. */
                 server?: number | null;
-                /** @description Shared secret (`webhook_secret` in the config). */
+                /**
+                 * @description Deprecated: shared secret in the URL (leaks into logs). Send it as the `X-Reel-Token`
+                 *     header, a Bearer token or the HTTP Basic password instead. Must be at least 32 characters.
+                 */
                 token?: string | null;
             };
             header?: never;
@@ -5998,6 +10034,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };
@@ -6037,6 +10075,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };

@@ -13,6 +13,7 @@ const MODE: Record<RingState, Mode> = {
   searching: "spin",
   queued: "spin",
   importing: "spin",
+  import_blocked: "muted",
   downloading: "determinate",
   stalled: "determinate",
   available: "done",
@@ -30,6 +31,7 @@ export const RING_LABEL: Record<RingState, string> = {
   downloading: "Downloading",
   stalled: "Stalled",
   importing: "Importing",
+  import_blocked: "Needs manual import",
   available: "Ready",
   failed: "Failed",
   not_found: "Not found",
@@ -61,7 +63,7 @@ export function ProgressRing(props: ProgressRingProps): JSX.Element {
   const mode = () => MODE[props.state] ?? "muted";
   const pct = () => Math.max(0, Math.min(1, props.progress ?? 0));
   const tone = () =>
-    props.state === "stalled" ? "warn" : mode() === "error" ? "danger" : mode() === "muted" ? "muted" : "accent";
+    props.state === "stalled" || props.state === "import_blocked" ? "warn" : mode() === "error" ? "danger" : mode() === "muted" ? "muted" : "accent";
   const label = () => RING_LABEL[props.state];
 
   return (
@@ -134,6 +136,9 @@ export function ProgressRing(props: ProgressRingProps): JSX.Element {
           </Match>
           <Match when={props.state === "queued" || mode() === "pending"}>
             <Icon name="clock" class="ring__icon" />
+          </Match>
+          <Match when={props.state === "import_blocked"}>
+            <Icon name="alert" class="ring__icon" />
           </Match>
           <Match when={props.state === "importing"}>
             <Icon name="layers" class="ring__icon" />
