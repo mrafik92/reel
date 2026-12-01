@@ -57,6 +57,8 @@ The admin **Retry all** action in Requests → Problems is built as part of #67.
 
 ## Built but not exercised for real (🧪)
 
+- **Chromium 68 web build** (#304): the production bundle supplies the built-ins it needs and targets Chromium 68 syntax. The clients job rejects chunks with newer syntax (optional chaining, `??`, class fields) and checks Home, IPTV browsing and Live TV in current Chromium with newer APIs removed. A native Chromium 68 engine and real TV playback still need verification.
+
 - **Client API declarations (#105, #275):** both the SDK and web now generate from the committed OpenAPI spec. CI rejects drift in either declaration.
 
 - **Sign-in epic** (#150; #127, #146, #147, #148, #149): see the note at the top and FEATURES. Still to check for real: a passkey from a phone and a Mac over the LAN and the public name, the phone code on the LG TV, and Google and Microsoft accounts. **Admin actions are off until the admin enrolls a factor** (OPERATIONS → Runbooks).

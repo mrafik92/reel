@@ -164,6 +164,11 @@ jobs:
       - run: bun run typecheck
       - run: bun test
       - run: bun run build
+      - name: Smoke-test the Chromium 68 API baseline
+        working-directory: clients/apps/web
+        run: |
+          bunx --no-install playwright install --with-deps chromium
+          bun run check:chromium68
 
   android-web:
     needs: changes
