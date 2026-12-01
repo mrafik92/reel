@@ -27,6 +27,9 @@ pub struct Config {
     pub max_transcodes: usize,
     /// Max concurrent transcode sessions per user (default 2; 0 = unlimited).
     pub max_user_transcodes: usize,
+    /// Max concurrent playback sessions (library and VOD) overall, transcoded or not
+    /// (`REEL_MAX_SESSIONS`, default 32; 0 = unlimited).
+    pub max_sessions: usize,
     /// ffmpeg binary used for transcoding/subtitles (default `ffmpeg`).
     pub ffmpeg_path: Option<String>,
     /// Shared secret for `POST /api/v1/webhooks/arr?token=…` (Radarr/Sonarr webhooks).
@@ -36,6 +39,8 @@ pub struct Config {
     pub signing_secret: Option<String>,
     /// Sliding session lifetime in days (default 30).
     pub session_ttl_days: u32,
+    /// Age limit for audit entries in days (default 90; minimum 1).
+    pub audit_retention_days: u32,
     /// Lifetime of signed stream/direct/subtitle URLs in seconds (default 6 h; must outlast a movie).
     pub signed_url_ttl_secs: u64,
     /// Origins allowed to call the API cross-origin (e.g. a separately hosted web client).
@@ -138,11 +143,13 @@ impl Default for Config {
             tmdb_api_key: None,
             web_dir: None,
             max_transcodes: 3,
+            max_sessions: 32,
             max_user_transcodes: 2,
             ffmpeg_path: None,
             webhook_secret: None,
             signing_secret: None,
             session_ttl_days: 30,
+            audit_retention_days: 90,
             signed_url_ttl_secs: 6 * 3600,
             cors_origins: Vec::new(),
             public_url: None,
@@ -253,6 +260,7 @@ mod tests {
             assert!(c.cast_discovery);
             assert!(c.abr);
             assert_eq!(c.abr_variant_idle_secs, 30);
+            assert_eq!(c.audit_retention_days, 90);
             Ok(())
         });
     }
@@ -300,6 +308,10 @@ mod tests {
         };
         assert!(!load("REEL_REQUIRE_ADMIN_2FA", "false").require_admin_2fa);
         assert!(!load("REEL_REQUIRE_ADMIN_2FA", "0").require_admin_2fa);
+        assert_eq!(
+            load("REEL_AUDIT_RETENTION_DAYS", "30").audit_retention_days,
+            30
+        );
         // the plain spelling used to stop the server from starting
         assert_eq!(
             load("REEL_TRUSTED_PROXIES", "10.10.10.73").trusted_proxies,

@@ -276,29 +276,23 @@ pub struct QueueEpisode {
     pub title: Option<String>,
 }
 
+pub(crate) fn already_imported(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("already imported") || lower.contains("already been imported")
+}
+
 impl QueueItem {
-    /// Most specific human-readable message the Arr gives: `errorMessage`, else the first
-    /// `statusMessages` text (its detail lines, falling back to the title).
+    /// Prefer useful detail lines across the whole record, then fall back to status titles.
     pub fn message(&self) -> Option<String> {
-        let clean = |s: &str| {
-            let s = s.trim();
-            (!s.is_empty()).then(|| s.to_string())
-        };
-        self.error_message.as_deref().and_then(clean).or_else(|| {
-            self.status_messages.iter().find_map(|m| {
-                let detail: Vec<&str> = m
-                    .messages
-                    .iter()
-                    .map(|x| x.trim())
-                    .filter(|x| !x.is_empty())
-                    .collect();
-                if detail.is_empty() {
-                    m.title.as_deref().and_then(clean)
-                } else {
-                    Some(detail.join(" "))
-                }
-            })
-        })
+        let details = self.status_messages.iter().flat_map(|m| &m.messages);
+        self.error_message
+            .iter()
+            .chain(details.clone().filter(|line| !already_imported(line)))
+            .chain(self.status_messages.iter().filter_map(|m| m.title.as_ref()))
+            .chain(details)
+            .map(|line| line.trim())
+            .find(|line| !line.is_empty())
+            .map(str::to_owned)
     }
     /// Season this item belongs to.
     pub fn season(&self) -> Option<i64> {

@@ -7,6 +7,8 @@ import {
   type ItemDetail, type ItemSummary, type MediaFile,
 } from "@reel/ui";
 import { api, invalidateLibrary } from "../api";
+import { isAdmin } from "../lib/auth";
+import { manualImportText } from "../lib/downloadGroups";
 import { toast } from "../lib/toast";
 import { usePageFocus } from "../lib/focus";
 import { playHref, toPath } from "../lib/links";
@@ -265,11 +267,19 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
           <ReportsNote reports={reports() ?? []} />
           <Show when={activity()}>
             {(a) => (
+              <>
               <p class="detail__activity">
                 <span class="pulse" aria-hidden="true" />
-                {a().state === "downloading" ? `Downloading${a().count > 1 ? ` ${a().count} files` : ""} · ${Math.floor(a().progress * 100)}%` : a().state === "importing" ? "Importing new files" : a().state === "queued" ? "Queued for download" : a().state === "stalled" ? "Download stalled" : "Download failed"}
+                {a().state === "downloading" ? `Downloading${a().count > 1 ? ` ${a().count} files` : ""} · ${Math.floor(a().progress * 100)}%` : a().state === "importing" ? "Importing new files" : a().state === "queued" ? "Queued for download" : a().state === "stalled" ? "Download stalled" : a().state === "import_blocked" ? "Needs manual import" : "Download failed"}
                 <a href={href("/downloads")}>See downloads</a>
               </p>
+              <Show when={(isAdmin() || a().state !== "import_blocked") && a().manualImport}>{(info) => (
+                <p class="detail__activity-note">
+                  <Show when={a().state !== "import_blocked"}>Needs manual import. </Show>
+                  <Show when={isAdmin()}>{manualImportText(info()!)}</Show>
+                </p>
+              )}</Show>
+              </>
             )}
           </Show>
           <Show when={it().overview}>
