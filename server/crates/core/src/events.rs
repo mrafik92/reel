@@ -15,6 +15,7 @@ pub enum RequestState {
     Downloading,
     Stalled,
     Importing,
+    ImportBlocked,
     Available,
     Failed,
     Declined,

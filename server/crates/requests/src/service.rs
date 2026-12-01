@@ -479,7 +479,7 @@ impl RequestsService {
     pub async fn mark_available_by_tmdb(&self, tmdb_id: i64) -> Result<Vec<i64>> {
         let rows: Vec<RequestRecord> = sqlx::query_as::<_, RequestRow>(&format!(
             "SELECT {REQUEST_COLS} FROM requests WHERE tmdb_id = ?
-             AND status IN ('approved','searching','not_found','queued','downloading','stalled','importing','failed')"
+             AND status IN ('approved','searching','not_found','queued','downloading','stalled','importing','import_blocked','failed')"
         ))
         .bind(tmdb_id)
         .fetch_all(&self.s.pool)

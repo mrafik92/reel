@@ -9182,6 +9182,13 @@
             ],
             "description": "Raw torrent-client state (`metaDL`, `stalledDL`, …); needs a download client configured."
           },
+          "download_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Arr download identifier, shared by episode records for a season pack."
+          },
           "episode": {
             "type": [
               "integer",
@@ -9283,7 +9290,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/RequestState",
-            "description": "queued | downloading | stalled | importing | failed"
+            "description": "queued | downloading | stalled | importing | import_blocked | failed"
           },
           "status_text": {
             "type": [
@@ -11830,6 +11837,7 @@
           "downloading",
           "stalled",
           "importing",
+          "import_blocked",
           "available",
           "failed",
           "declined"

@@ -97,7 +97,11 @@ fn via<T: serde::de::DeserializeOwned>(v: &impl Serialize) -> T {
 }
 
 fn progress_dto(p: &Progress) -> ProgressDto {
-    via(p)
+    let mut dto: ProgressDto = via(p);
+    if p.state == RequestState::ImportBlocked {
+        dto.error = None;
+    }
+    dto
 }
 
 /// `/api/v1/images/tmdb/{kind}?path=…&w=…`

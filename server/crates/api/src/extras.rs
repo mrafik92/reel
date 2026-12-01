@@ -233,6 +233,9 @@ pub struct DownloadDto {
     pub id: String,
     pub arr_server_id: i64,
     pub arr_name: String,
+    /// Arr download identifier, shared by episode records for a season pack.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_id: Option<String>,
     /// `movie` | `tv`
     pub media_type: crate::requests::MediaTypeDto,
     pub title: String,
@@ -248,7 +251,7 @@ pub struct DownloadDto {
     pub episode: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub episode_title: Option<String>,
-    /// queued | downloading | stalled | importing | failed
+    /// queued | downloading | stalled | importing | import_blocked | failed
     pub state: RequestState,
     /// 0..1
     pub progress: f32,
@@ -335,6 +338,7 @@ pub(crate) async fn downloads_for(
             id: i.id.clone(),
             arr_server_id: i.arr_server_id,
             arr_name: i.arr_name.clone(),
+            download_id: i.download_id.clone(),
             media_type: i.media_type.into(),
             title: i.title.clone(),
             release_title: i.release_title.clone(),
@@ -349,8 +353,16 @@ pub(crate) async fn downloads_for(
             size_bytes: i.size_bytes,
             sizeleft_bytes: i.sizeleft_bytes,
             speed_bps: i.speed_bps,
-            error: i.error.clone(),
-            status_text: i.status_text.clone(),
+            error: if scoped && i.state == RequestState::ImportBlocked {
+                None
+            } else {
+                i.error.clone()
+            },
+            status_text: if scoped && i.state == RequestState::ImportBlocked {
+                None
+            } else {
+                i.status_text.clone()
+            },
             client_state: i.client_state.clone(),
             request_id: i.request_id,
             library_item_id: lib,
