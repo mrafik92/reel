@@ -50,7 +50,7 @@ flowchart TD
 
 | Crate | Responsibility | Key ideas |
 |---|---|---|
-| `core` | Config (TOML + `REEL_*` env), SQLite pool + migrations (`migrations/0001…0015`), `ServerEvent` | Write transactions use `BEGIN IMMEDIATE`, which fixed SQLITE_BUSY_SNAPSHOT under concurrent scans |
+| `core` | Config (TOML + `REEL_*` env), SQLite pool + migrations (`migrations/0001…0029`), `ServerEvent` | Write transactions use `BEGIN IMMEDIATE`, which fixed SQLITE_BUSY_SNAPSHOT under concurrent scans |
 | `scanner` | Filename parser, ffprobe ingest, incremental scan, rename detection, file watcher | Symlink-safe walk; local ffprobe restricted to the `file` protocol |
 | `metadata` | TMDB client + matcher, local `.nfo`/art enricher, image cache, bounded remote fetch (`fetch.rs`), trailer lookup and backfill (`trailers.rs`) | Local data beats TMDB; locked fields are never overwritten. Local artwork is only served after it resolves inside a library root and passes a magic-byte check (A19). Remote images are fetched with byte/time caps, single-flight and a disk budget (A33) |
 | `auth` | Users, sessions, invites, permissions, limits, Argon2, signing, audit | Signed URLs = HMAC(scope, user, exp, **sign_epoch**, and the issuing session, A96). Argon2 runs in bounded slots, and a failed attempt is recorded *before* verification |
