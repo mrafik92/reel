@@ -416,3 +416,9 @@ with `trusted_proxies <cloudflared IP>` + `client_ip_headers CF-Connecting-IP` a
 Settings → Libraries → **Detect intros and credits** controls automatic analysis and the use of automatic ranges in new playback sessions. The default is on. The worker analyses one changed season at a time and waits while library or live TV transcodes are active. Manual ranges still apply while automatic detection is off.
 
 The same switch is available with GET and PUT `/api/v1/admin/skip-detection` (PUT body `{"enabled":false}`). Set a range with PUT `/api/v1/admin/skip-markers/{file_id}/{item_id}/{kind}` and `{"action":"set","start_s":25,"end_s":90}`. Use `intro` or `credits` for `kind` and seconds from the start of the media file. Use `{"action":"clear"}` to suppress the cue or `{"action":"automatic"}` to restore detection. The playback decision reports effective ranges, source, and confidence.
+
+## Multi-episode files
+
+Reel places each episode of a `S01E01E02` file at its own offset (#25). It uses the file's chapters when they name the episodes or there is one per episode. Otherwise it splits the file by the episodes' runtimes, or into equal parts, and moves each split to a chapter start within two minutes. The item detail lists the result under `files[].segments`, with `source` `chapter`, `split` or `manual`.
+
+To correct a split, set every episode's start in seconds of the file with PUT `/api/v1/admin/files/{file_id}/episode-starts`. The body is `{"starts":[{"item_id":101,"start_s":0},{"item_id":102,"start_s":1342}]}`, and the first start must be 0. To return to automatic offsets, send `{"starts":null}`. Manual starts stay until the file's episodes change.
