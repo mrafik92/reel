@@ -196,9 +196,6 @@ A single-connection plan means only one stream at a time; your own newest stream
 Settings → Live TV → Providers → Guides: ordered list, per-guide stats, "Suggested guides" (epgshare01). Use
 **Refresh guide** after changes. A per-channel EPG override is in the channel manager.
 
-**qBittorrent**
-URL must be `http://10.10.10.122:8200` (the CT 113 firewall allows only that). qBittorrent 5 cookies (`QBT_SID_*`) are supported.
-
 **Reports (Settings → Reports)** (#144)
 Problems people report on movies and episodes. **Replace** (or an admin's own wrong-file/broken report) calls
 Radarr/Sonarr: `POST /api/v3/history/failed/{grab}` (blocklists the release), `DELETE /api/v3/moviefile|episodefile/{id}`,
@@ -208,6 +205,9 @@ noted "Replacing (report #N)". If the report says *failed*, read its outcome: an
 "no TMDB match" (use **Fix match** first) or "the new search found nothing" (retry the request in Requests, or
 **Dismiss** the report so the empty library item is cleaned up on the next scan). Subtitle and "other" reports only
 notify (a notification target gets them unless its event list leaves out `issue`).
+
+**qBittorrent**
+URL must be `http://10.10.10.122:8200` (the CT 113 firewall allows only that). qBittorrent 5 cookies (`QBT_SID_*`) are supported.
 
 **Torrent search finds nothing / requests end in `not_found`** (analysis: #66)
 All read-only. Run from the Mac: `ssh minix-local` → `pct exec 105 -- …`. Never print API keys; read them inside
