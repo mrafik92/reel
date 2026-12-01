@@ -348,10 +348,8 @@ the mockups show, so they stand.
    Top rated and New on Reel.
 6. **Continue watching as posters:** posters in every row, the series poster for an episode.
 
-Still open:
-
-7. **Older tickets.** Close #176 (epic) and #172 (preview card) as superseded by #349 and #355? They stay open
-   until the owner says so.
+7. **Older tickets.** #176 (the browse epic) and #172 (preview card) were closed on 2026-12-01 as superseded
+   by #349 and #355.
 
 ## 11. Mockups
 
