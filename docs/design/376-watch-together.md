@@ -21,9 +21,9 @@ The owner's decisions (2026-12-02):
 | D5 | **Only accounts on this server**, over LAN and Tailscale. No guest links while Reel is private (milestone *M2 – Security gate*). |
 | D6 | **The invite list shows everyone who can open the title**, online or not, with online people first. |
 | D7 | **Watched and resume points stay per person.** Each member's own player reports progress as today; the room never marks anything for others. |
+| D8 | **Casting is in.** A member who casts to a TV stays in the room, and the TV follows it (§5.2). Casting itself has to work first: that fix is its own ticket under the casting epic (#153), and the room's cast slice waits for it. |
 
-Not in version 1: casting a room to a Chromecast or AirPlay device, chat, reactions, voice or video, and
-rooms that outlive a server restart.
+Not in version 1: chat, reactions, voice or video, and rooms that outlive a server restart.
 
 ## 2. What exists today
 
@@ -177,7 +177,29 @@ own `seek`/`play`/`pause` cause, so a correction isn't sent back to the room as 
 wraps the user's own controls: in a room they send commands and the player follows the state that comes
 back (with an optimistic local change, so a pause feels instant).
 
-### 5.2 Screens
+### 5.2 Casting in a room (D8)
+
+All three cast kinds already sit behind one interface, `Remote` in `lib/casting/index.ts` (play, pause, seek,
+position, state). A `RemoteAdapter` wraps it so `RoomSync` drives the TV the same way it drives a local
+player:
+
+- **Room → TV.** The sender passes room commands on to the receiver.
+- **TV → room.** A pause or seek made with the TV's own remote shows up as a `Remote` state change; the
+  sender turns it into a room command (D1).
+- **Buffering.** The receiver's `buffering` state counts as the member buffering (§3.4).
+- **Sync is jump only.** Receivers have no 0.95/1.05 speed control, and they report their position about
+  once a second, so the threshold is 1.5 s for Chromecast and AirPlay and 3 s for DLNA. Expect about ±1 s on
+  Chromecast and AirPlay, more on DLNA TVs.
+- **The sender has to stay open.** The receiver doesn't talk to the room; a phone that locks or a tab that
+  sleeps leaves the TV playing on its own until the sender comes back and catches it up. DLNA is driven by the
+  server (`api/src/cast.rs`), so a later step could let the room drive a DLNA TV directly.
+- **Members list:** "You · casting to Living room TV".
+- Reel Web on Android has no Chromecast sender (A61); DLNA works there.
+
+A TV with the Reel app (webOS, Tizen) should join the room itself instead: tighter sync and no sender to keep
+awake.
+
+### 5.3 Screens
 
 The mockups in [`376-watch-together/`](376-watch-together/) are the reference. They are made by
 `376-watch-together/mockup/build.ts` and `shoot.sh`.
@@ -273,8 +295,9 @@ Sub-issues, filed after the mockups are approved:
 | 2 | `RoomSync` client controller |
 | 3 | Web UI: start sheet, room pill and Room panel, toasts, waiting card, phone layout |
 | 3 | TV UI: invite card, Join with code, Room panel on Blue |
-| 4 | Real-setup check (LG TV + laptop over Tailscale + phone), docs to 🧪 → ✅ |
+| 4 | Casting in a room (§5.2), after casting itself works again (#153) |
+| 5 | Real-setup check (LG TV + laptop over Tailscale + phone + one cast), docs to 🧪 → ✅ |
 
 ## 11. Open questions
 
-None. The owner answered the first round on 2026-12-02 (D6, D7, and D2 revised to no chat).
+None. The owner answered the first round on 2026-12-02 (D6, D7, D8, and D2 revised to no chat).
