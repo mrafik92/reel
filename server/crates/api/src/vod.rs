@@ -16,6 +16,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use reel_core::identity::TitleKind;
 use reel_playback::{
     DecisionInput, DeviceProfile, PlaybackMode,
     decision::is_image_subtitle,
@@ -229,6 +230,13 @@ pub struct VodCard {
     pub progress: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub played: Option<bool>,
+    /// The title's logo art from TMDB (titles with a TMDB id): a transparent PNG for a 500 px
+    /// wide slot. Absent until the artwork worker has looked the title up, or when TMDB has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo_url: Option<String>,
+    /// The title's TMDB tagline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tagline: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -404,7 +412,10 @@ fn card_from(kind: &str, uid: i64) -> String {
     } else {
         "vod_series m".into()
     };
-    format!("{table} LEFT JOIN vod_tmdb_ratings r ON r.kind = '{kind}' AND r.tmdb_id = m.tmdb_id")
+    format!(
+        "{table} LEFT JOIN vod_tmdb_ratings r ON r.kind = '{kind}' AND r.tmdb_id = m.tmdb_id \
+         LEFT JOIN title_artwork ta ON ta.kind = '{kind}' AND ta.tmdb_id = m.tmdb_id"
+    )
 }
 
 fn table_of(kind: &str) -> &'static str {
@@ -434,9 +445,11 @@ fn one_per_title(kind: &str, by_category: bool) -> String {
 fn card_cols(kind: &str) -> &'static str {
     if kind == "movie" {
         "m.id, m.title, m.year, m.poster, m.rating, r.score AS tmdb_rating, m.genres, m.tmdb_id, m.category_id, \
+         ta.logo_path, ta.tagline, \
          w.position_s AS pos, CAST(COALESCE(w.duration_s, m.runtime_s) AS REAL) AS dur, COALESCE(w.played, 0) AS played"
     } else {
         "m.id, m.title, m.year, m.poster, m.rating, r.score AS tmdb_rating, m.genres, m.tmdb_id, m.category_id, \
+         ta.logo_path, ta.tagline, \
          NULL AS pos, NULL AS dur, 0 AS played"
     }
 }
@@ -466,7 +479,32 @@ fn card_from_row(kind: &str, r: &SqliteRow, sg: &reel_auth::UrlSigner) -> VodCar
         library_item_id: None,
         progress,
         played: (kind == "movie").then_some(played),
+        // Optional like `tmdb_rating`: only `card_cols` selects them.
+        logo_url: crate::routes::logo_url(sg, &r.try_get("logo_path").ok().flatten()),
+        tagline: r.try_get("tagline").ok().flatten(),
     }
+}
+
+/// A title page counts as shown: ask for its artwork (#350), and return the TMDB backdrop the
+/// artwork cache holds for it, for titles whose provider row has none.
+async fn artwork_backdrop(st: &AppState, kind: &str, card: &VodCard) -> ApiResult<Option<String>> {
+    let Some(tmdb_id) = card.tmdb_id else {
+        return Ok(None);
+    };
+    let title_kind = TitleKind::parse(kind).unwrap_or(TitleKind::Movie);
+    if let Err(e) = reel_metadata::artwork::want(&st.db, &[(title_kind, tmdb_id)]).await {
+        tracing::debug!(error = %e, "title artwork: could not ask for {kind} {tmdb_id}");
+    }
+    Ok(
+        sqlx::query_scalar(
+            "SELECT backdrop_path FROM title_artwork WHERE kind = ? AND tmdb_id = ?",
+        )
+        .bind(title_kind.as_str())
+        .bind(tmdb_id)
+        .fetch_optional(&st.db)
+        .await?
+        .flatten(),
+    )
 }
 
 /// Link cards to the same title in the user's local library (by TMDB id).
@@ -929,6 +967,8 @@ pub async fn vod_movie(
         backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &tmdb.backdrop, 780));
         runtime = runtime.or(tmdb.runtime_s);
     }
+    let art_backdrop = artwork_backdrop(&st, "movie", &card).await?;
+    backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &art_backdrop, 780));
     let (versions, preferred_version_id) = versions(&st, u.id(), "movie", id).await?;
     Ok(Json(VodMovieDetail {
         card,
@@ -990,6 +1030,8 @@ pub async fn vod_series_detail(
             .or(tmdb.overview);
         backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &tmdb.backdrop, 780));
     }
+    let art_backdrop = artwork_backdrop(&st, "series", &card).await?;
+    backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &art_backdrop, 780));
     let seasons_meta: Vec<(i64, i64, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT rowid, season_no, name, poster FROM vod_seasons WHERE series_pk = ?",
     )

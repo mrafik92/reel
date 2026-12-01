@@ -24,6 +24,12 @@ export const MOCK = flag("mock", import.meta.env.VITE_MOCK === "1");
 /** 10-foot mode: TV user agents, `VITE_TARGET=tv`, or `?tv=1` for previewing in a desktop browser. */
 export const TV = flag("tv", import.meta.env.VITE_TARGET === "tv") || isTvUserAgent();
 
+/**
+ * The streaming-style Home of epic #349 while it is being built: `?next=1` (sticky for the session) or
+ * `VITE_NEXT=1`. `?next=0` turns it off. Without it `/` is today's Home on every form factor.
+ */
+export const NEXT = flag("next", import.meta.env.VITE_NEXT === "1");
+
 /** Packaged TV apps load from file:// — hash routing works there without a server fallback. */
 export const HASH_ROUTING = typeof location !== "undefined" && location.protocol === "file:";
 

@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
 import type { CardPreview, ItemSummary } from "@reel/ui";
 import { TV } from "./mode";
+import type { FeedTitle } from "./feed";
 
 /** How long a pointer or key focus rests on a tile before its preview opens. */
 export const PREVIEW_DELAY_MS = 450;
@@ -20,6 +21,11 @@ export interface PreviewTarget {
   href: string;
   /** `focus` is the key/remote variant: no action buttons, never takes the pointer. */
   mode: "hover" | "focus";
+  /**
+   * The new Home's title (epic #349, #355): the card draws logo art, tagline, badge, metadata line and
+   * synopsis from it and requests nothing.
+   */
+  feed?: FeedTitle;
 }
 
 const [target, setTargetSignal] = createSignal<PreviewTarget | null>(null);
@@ -96,8 +102,8 @@ export function leavePreview(): void {
   if (target()?.mode === "hover") closeSoon();
 }
 
-/** Handlers for `PosterCard`'s `preview` prop, one per tile link. */
-export function cardPreview(href: string): CardPreview {
+/** Handlers for `PosterCard`'s `preview` prop, one per tile link. `feed`: the new Home's title. */
+export function cardPreview(href: string, feed?: FeedTitle): CardPreview {
   return {
     enter(item, el) {
       if (!canHover()) return;
@@ -109,7 +115,7 @@ export function cardPreview(href: string): CardPreview {
       }
       if (pending?.el === el) return;
       // An open card stays until the next one replaces it, so the row doesn't close and reopen.
-      arm({ item, el, href, mode: "hover" }, warm() ? PREVIEW_WARM_MS : PREVIEW_DELAY_MS);
+      arm({ item, el, href, mode: "hover", feed }, warm() ? PREVIEW_WARM_MS : PREVIEW_DELAY_MS);
     },
     leave(el) {
       if (pending?.el === el) {
@@ -123,7 +129,7 @@ export function cardPreview(href: string): CardPreview {
       if (!canFocus()) return;
       // Holding an arrow: each step closes the card and restarts the delay, so none ever opens.
       setTarget(null);
-      arm({ item, el, href, mode: "focus" });
+      arm({ item, el, href, mode: "focus", feed });
     },
     blur(el) {
       const cur = target();

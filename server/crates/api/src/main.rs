@@ -76,6 +76,7 @@ async fn main() -> anyhow::Result<()> {
             reel_api::vod_genres::spawn(pool.clone(), tmdb.clone());
             reel_api::vod_ratings::spawn(pool.clone(), tmdb.clone());
             reel_metadata::trailers::spawn(pool.clone(), tmdb.clone());
+            reel_metadata::artwork::spawn(pool.clone(), tmdb.clone());
             Enricher::new(tmdb)
         }
         None => {

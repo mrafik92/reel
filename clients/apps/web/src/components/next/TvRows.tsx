@@ -1,0 +1,347 @@
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type Accessor, type JSX, type Signal } from "solid-js";
+import { useNavigate } from "@solidjs/router";
+import { focusElement, moveFocus, onBack, onMediaKey } from "@reel/ui";
+import { myListRefOf, type FeedRow, type FeedStop, type FeedTitle } from "../../lib/feed";
+import {
+  TV_METRICS, cardLocalX, cardWindow, clampIndex, createStepLimiter, pageY, recallIndex, step, stopLocalY, stopWindow,
+  trackX, translate, type StopKind, type TvRowMetrics,
+} from "../../lib/rowGeometry";
+import { SNAP_MS, STEP_MS, forgetGlide, glide } from "../../lib/glide";
+
+/** Focus must rest this long before the focus card requests artwork (design doc §4). */
+const REST_MS = 150;
+/** A key that went down and never came up (a dropped keyup) counts as released after this. */
+const LOST_KEYUP_MS = 1000;
+import { toPath } from "../../lib/links";
+import { isMyListKey, toggleMyList } from "../../lib/mylist";
+import { useColorKeys } from "../../lib/colorKeys";
+import { PosterArt, PosterMarks, ProgressEdge, SeeAllArt } from "./parts";
+import { FocusCard, FocusDetail } from "./FocusCard";
+
+/**
+ * The TV row engine (#354, design doc §4): every row takes the screen. A page is a list of stops; Up /
+ * Down snap from one to the next, and inside a row the focused title is always in the first slot while
+ * the row slides under it. No scroll containers and no layout reads while moving: positions come from
+ * `lib/rowGeometry.ts` and are applied as transforms (`lib/glide.ts`).
+ *
+ * One element takes DOM focus: the frame over the first slot of the focused row. It never moves. The
+ * arrow keys it receives are handled here (`data-nav-capture`), and Up from the first stop focuses
+ * the top bar's current tab (`data-nav-top`).
+ */
+
+/** Where the viewer was, per app load: Back to Home lands on the same row and title. */
+const memory = { stop: 0, rows: new Map<string, number>() };
+
+/** What a row's slots hold: its titles, then "See all" when it has a destination. */
+type Slot = { kind: "title"; title: FeedTitle } | { kind: "see_all"; href: string; row: FeedRow };
+
+function slotCount(row: FeedRow): number {
+  return row.items.length + (row.see_all ? 1 : 0);
+}
+function slotAt(row: FeedRow, i: number): Slot | null {
+  const t = row.items[i];
+  if (t) return { kind: "title", title: t };
+  return i === row.items.length && row.see_all ? { kind: "see_all", href: row.see_all, row } : null;
+}
+
+const DIRS: Record<string, "up" | "down" | "left" | "right"> = {
+  ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Up: "up", Down: "down", Left: "left", Right: "right",
+};
+const CODES: Record<number, "up" | "down" | "left" | "right"> = { 37: "left", 38: "up", 39: "right", 40: "down" };
+
+function range(lo: number, hi: number): number[] {
+  const out: number[] = [];
+  for (let i = lo; i < hi; i++) out.push(i);
+  return out;
+}
+const sameList = (a: number[], b: number[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** Screen size in rem, read once at mount and on resize, never while moving. */
+function viewport(): { w: number; h: number } {
+  const root = document.documentElement;
+  const rem = parseFloat(getComputedStyle(root).fontSize) || 16;
+  const bar = parseFloat(getComputedStyle(root).getPropertyValue("--topbar-h")) || 4.25;
+  return { w: root.clientWidth / rem, h: window.innerHeight / rem - bar };
+}
+
+export interface TvRowsProps {
+  stops: FeedStop[];
+  metrics?: TvRowMetrics;
+}
+
+export function TvRows(props: TvRowsProps): JSX.Element {
+  const m = props.metrics ?? TV_METRICS;
+  const stops = props.stops;
+  const kinds: StopKind[] = stops.map((s) => s.kind);
+  const navigate = useNavigate();
+
+  const [f, setF] = createSignal(clampIndex(memory.stop, stops.length));
+  const [inside, setInside] = createSignal(false);
+  const [view, setView] = createSignal(viewport());
+
+  const indices = new Map<string, Signal<number>>();
+  const indexSignal = (row: FeedRow): Signal<number> => {
+    let s = indices.get(row.id);
+    if (!s) {
+      s = createSignal(recallIndex(memory.rows, row.id, slotCount(row)));
+      indices.set(row.id, s);
+    }
+    return s;
+  };
+
+  const focusedRow = (): FeedRow | null => {
+    const s = stops[f()];
+    return s && s.kind === "row" ? s.row : null;
+  };
+  const current = createMemo<Slot | null>(() => {
+    const row = focusedRow();
+    return row ? slotAt(row, indexSignal(row)[0]()) : null;
+  });
+
+  // Moving: an arrow is down, or focus moved less than REST_MS ago. The focus card loads no artwork
+  // while it is. A held key keeps it moving until the key comes up (a step every 120 ms is too close
+  // to the rest time to tell a hold from a pause); LOST_KEYUP_MS covers a remote that drops the keyup.
+  const [moving, setMoving] = createSignal(false);
+  let restTimer: ReturnType<typeof setTimeout> | undefined;
+  let held = false;
+  const restAfter = (ms: number) => {
+    if (restTimer) clearTimeout(restTimer);
+    restTimer = setTimeout(() => {
+      held = false;
+      setMoving(false);
+    }, ms);
+  };
+  const moved = () => {
+    setMoving(true);
+    restAfter(held ? LOST_KEYUP_MS : REST_MS);
+  };
+  const keyDown = () => {
+    held = true;
+    setMoving(true);
+    restAfter(LOST_KEYUP_MS);
+  };
+  const keyUp = () => {
+    if (!held) return;
+    held = false;
+    restAfter(REST_MS);
+  };
+  onCleanup(() => restTimer && clearTimeout(restTimer));
+
+  const mounted = createMemo(() => {
+    const [lo, hi] = stopWindow(kinds, f(), m, view().h, inside());
+    return range(lo, hi + 1);
+  }, [], { equals: sameList });
+
+  const limiter = createStepLimiter();
+  let frame!: HTMLAnchorElement;
+  let page!: HTMLDivElement;
+
+  // A snap hides the detail slot until the page has landed; then it fades in.
+  const [landing, setLanding] = createSignal(false);
+  let landTimer: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => landTimer && clearTimeout(landTimer));
+
+  const snapTo = (n: number) => {
+    setF(n);
+    memory.stop = n;
+    moved();
+    setLanding(true);
+    if (landTimer) clearTimeout(landTimer);
+    landTimer = setTimeout(() => setLanding(false), SNAP_MS);
+  };
+
+  const focusedTitle = (): FeedTitle | null => {
+    const c = current();
+    return c && c.kind === "title" ? c.title : null;
+  };
+  // Yellow: add to or remove from My List (A104), listed in the colour-key legend (A93).
+  useColorKeys([{ key: "yellow", label: "My List", when: () => inside() && !!focusedTitle() && !!myListRefOf(focusedTitle()!) }]);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (isMyListKey(e)) {
+      const t = focusedTitle();
+      const ref = t && myListRefOf(t);
+      if (t && ref) {
+        e.preventDefault();
+        void toggleMyList(ref, t.title);
+      }
+      return;
+    }
+    const dir = DIRS[e.key] ?? CODES[e.keyCode];
+    if (!dir) return;
+    e.preventDefault();
+    keyDown();
+    if (!limiter(Date.now(), e.repeat)) return;
+    if (dir === "up" || dir === "down") {
+      const n = step(f(), dir === "up" ? -1 : 1, stops.length);
+      if (n != null) snapTo(n);
+      // Up from the first stop: the top bar, on the current page's tab (else wherever the shared
+      // navigation goes up to).
+      else if (dir === "up") {
+        const tab = document.querySelector<HTMLElement>('[data-nav-top] [aria-current="page"]');
+        if (tab) focusElement(tab, { smooth: false });
+        else moveFocus("up");
+      }
+      return;
+    }
+    const row = focusedRow();
+    if (!row) return;
+    const [idx, setIdx] = indexSignal(row);
+    const n = step(idx(), dir === "left" ? -1 : 1, slotCount(row));
+    if (n == null) return;
+    setIdx(n);
+    memory.rows.set(row.id, n);
+    moved();
+  };
+
+  createEffect(() => glide(page, translate(0, pageY(kinds, f(), m)), SNAP_MS));
+
+  onMount(() => {
+    const onResize = () => setView(viewport());
+    window.addEventListener("resize", onResize);
+    // Back from a row: the top of the page. At the top: whatever Back does there today.
+    const offBack = onBack(() => {
+      if (!inside() || f() === 0) return false;
+      snapTo(0);
+      return true;
+    });
+    // The Play key plays the focused title from any row.
+    const offMedia = onMediaKey((k) => {
+      if (!inside() || (k !== "play" && k !== "playpause")) return;
+      const c = current();
+      if (c?.kind === "title") navigate(toPath(c.title.play_href));
+    });
+    const raf = requestAnimationFrame(() => focusElement(frame, { smooth: false }));
+    onCleanup(() => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", onResize);
+      offBack();
+      offMedia();
+    });
+  });
+
+  const label = () => {
+    const c = current();
+    if (!c) return "";
+    const row = focusedRow();
+    return `${c.kind === "title" ? c.title.title : `See all ${c.row.title}`}${row ? `, ${row.title}` : ""}`;
+  };
+
+  return (
+    <div
+      class="tvhome"
+      classList={{ "is-inside": inside(), "is-row": !!focusedRow() }}
+      data-nav-fixed
+      style={{
+        "--tv-gutter": `${m.gutter}rem`,
+        "--tv-pw": `${m.posterW}rem`,
+        "--tv-ph": `${m.posterH}rem`,
+        "--tv-cw": `${m.cardW}rem`,
+        "--tv-head": `${m.head}rem`,
+        "--tv-anchor": `${m.anchor.row}rem`,
+        "--tv-detail": `${m.detailH}rem`,
+      }}
+    >
+      <div class="tvhome__page" ref={page}>
+        <For each={mounted()}>
+          {(s) => {
+            const stop = stops[s]!;
+            return stop.kind === "row" ? (
+              <TvRow row={stop.row} s={s} f={f} inside={inside} index={indexSignal(stop.row)[0]} kinds={kinds} m={m} viewW={() => view().w} />
+            ) : null;
+          }}
+        </For>
+      </div>
+      <a
+        ref={frame}
+        class="tvfocus"
+        href={(() => {
+          const c = current();
+          return c ? (c.kind === "title" ? c.title.href : c.href) : undefined;
+        })()}
+        aria-label={label()}
+        data-nav-capture="up down left right"
+        onKeyDown={onKeyDown}
+        onKeyUp={keyUp}
+        onFocus={() => setInside(true)}
+        onBlur={() => {
+          setInside(false);
+          keyUp();
+        }}
+      >
+        <FocusCard slot={current} moving={moving} />
+      </a>
+      <Show when={focusedRow()}>
+        <FocusDetail slot={current} landing={landing} />
+      </Show>
+    </div>
+  );
+}
+
+interface TvRowProps {
+  row: FeedRow;
+  s: number;
+  f: Accessor<number>;
+  inside: Accessor<boolean>;
+  index: Accessor<number>;
+  kinds: StopKind[];
+  m: TvRowMetrics;
+  viewW: Accessor<number>;
+}
+
+function TvRow(p: TvRowProps): JSX.Element {
+  let section!: HTMLElement;
+  let track!: HTMLDivElement;
+  const count = slotCount(p.row);
+  // The first slot is the focus card's only while this row has focus.
+  const expanded = () => p.inside() && p.f() === p.s;
+  const cards = createMemo(() => {
+    const [lo, hi] = cardWindow(p.index(), count, p.m, p.viewW(), expanded());
+    return range(lo, hi);
+  }, [], { equals: sameList });
+
+  createEffect(() => glide(section, translate(0, stopLocalY(p.kinds, p.s, p.f(), p.m, p.inside())), SNAP_MS));
+  createEffect(() => glide(track, translate(trackX(p.index(), p.m), 0), STEP_MS));
+  onCleanup(() => {
+    forgetGlide(section);
+    forgetGlide(track);
+  });
+
+  return (
+    <section ref={section} class="tvrow" classList={{ "is-dim": p.inside() && p.s === p.f() + 1, "is-focused": expanded() }} aria-label={p.row.title}>
+      <h2 class="tvrow__title">{p.row.title}</h2>
+      <div ref={track} class="tvrow__track">
+        <For each={cards()}>{(i) => <TvCard row={p.row} i={i} index={p.index} expanded={expanded} m={p.m} />}</For>
+      </div>
+    </section>
+  );
+}
+
+function TvCard(p: { row: FeedRow; i: number; index: Accessor<number>; expanded: Accessor<boolean>; m: TvRowMetrics }): JSX.Element {
+  let el!: HTMLAnchorElement;
+  const slot = slotAt(p.row, p.i);
+  createEffect(() => glide(el, translate(cardLocalX(p.i, p.index(), p.m, p.expanded()), 0), STEP_MS));
+  onCleanup(() => forgetGlide(el));
+  return (
+    <a
+      ref={el}
+      class="tvcard"
+      classList={{ "is-prev": p.expanded() && p.i < p.index(), "tvcard--seeall": slot?.kind === "see_all" }}
+      href={slot ? (slot.kind === "title" ? slot.title.href : slot.href) : undefined}
+      tabindex="-1"
+      aria-hidden="true"
+    >
+      <Show when={slot?.kind === "title" && slot.title} fallback={<SeeAllArt title={p.row.title} />}>
+        {(t) => (
+          <>
+            <PosterArt title={t()} />
+            <PosterMarks title={t()} />
+            <ProgressEdge title={t()} />
+          </>
+        )}
+      </Show>
+    </a>
+  );
+}
+
+export type { Slot as TvSlot };

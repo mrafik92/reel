@@ -1,13 +1,16 @@
 import { createEffect, createResource, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { useLocation } from "@solidjs/router";
-import { formatRuntime, Icon, Img, onBack, type ItemDetail } from "@reel/ui";
+import { formatRuntime, Icon, Img, mediaUrl, onBack, type ItemDetail } from "@reel/ui";
 import { api, invalidateLibrary } from "../api";
 import { continueSubtitle } from "../lib/continue";
 import { itemHref, playHref } from "../lib/links";
 import { closePreview, keepPreview, leavePreview, previewScrolled, previewTarget, type PreviewTarget } from "../lib/preview";
 import { previewPlacement, previewWidth, qualityBadge, translateXOf, type PreviewKind } from "../lib/previewGeometry";
 import { toast } from "../lib/toast";
+import { focusBadge, myListRefOf, type FeedTitle } from "../lib/feed";
+import { toggleMyList } from "../lib/mylist";
+import { BadgeGlyph, MetaLine } from "./next/FocusCard";
 
 /** The card's exit (CSS `.preview` transition). */
 const LEAVE_MS = 130;
@@ -140,7 +143,8 @@ function Card(props: { target: PreviewTarget; leaving: boolean }): JSX.Element {
 
   // An episode in Continue watching describes its series; `it` already wears the series' title and art.
   const detailId = it.series?.id ?? it.id;
-  const [detail] = createResource(detailId, (id) => api.item(id).catch(() => undefined as ItemDetail | undefined));
+  // The new Home's titles carry everything the card shows: no request (#355).
+  const [detail] = createResource(() => (t.feed ? undefined : detailId), (id) => api.item(id).catch(() => undefined as ItemDetail | undefined));
   const [played, setPlayed] = createSignal(it.played);
   const [saving, setSaving] = createSignal(false);
 
@@ -239,6 +243,7 @@ function Card(props: { target: PreviewTarget; leaving: boolean }): JSX.Element {
       onMouseEnter={keepPreview}
       onMouseLeave={() => hover && leavePreview()}
     >
+      <Show when={t.feed} fallback={<>
       <a class="preview__art" href={t.href} tabindex="-1">
         <Img
           src={it.backdrop_url ?? it.poster_url}
@@ -303,6 +308,73 @@ function Card(props: { target: PreviewTarget; leaving: boolean }): JSX.Element {
           </For>
         </p>
       </div>
+      </>}>
+        {(f) => <FeedPreview title={f()} hover={hover} />}
+      </Show>
     </div>
+  );
+}
+
+/**
+ * The hover card's content for the new Home (#355, design doc §5): the backdrop with the logo art (the
+ * title in text without one), the tagline and one badge; under it Play, My List and More info, the
+ * metadata line and two lines of synopsis. Everything comes from the feed.
+ */
+function FeedPreview(props: { title: FeedTitle; hover: boolean }): JSX.Element {
+  const t = props.title;
+  const badge = focusBadge(t);
+  const ref = myListRefOf(t);
+  const p = t.progress && t.progress > 0.005 && t.progress < 0.995 ? t.progress : 0;
+  const [logoOk, setLogoOk] = createSignal(false);
+  // Continue watching links to the player; More info always opens the title.
+  const info = t.item_id != null ? itemHref({ id: t.item_id, kind: t.kind }) : t.href;
+  return (
+    <>
+      <a class="preview__art" href={t.href} tabindex="-1">
+        <Img src={t.backdrop_url ?? t.poster_url} width={780} eager class={t.backdrop_url ? undefined : "preview__img--poster"} fallback={<div class="preview__noart" />} />
+        <span class="preview__shade" />
+        <Show when={t.tagline}>
+          <span class="preview__quote" dir="auto">{t.tagline}</span>
+        </Show>
+        <span class="preview__mark">
+          <span class="preview__title" classList={{ "is-hidden": logoOk() }} dir="auto">{t.title}</span>
+          <Show when={t.logo_url}>
+            {(u) => <img class="preview__logo" classList={{ "is-on": logoOk() }} src={mediaUrl(u(), 500)} alt="" decoding="async" onLoad={() => setLogoOk(true)} />}
+          </Show>
+        </span>
+        <Show when={badge}>
+          {(b) => (
+            <span class="preview__badge fbadge">
+              <BadgeGlyph badge={b()} />
+              {b().label}
+            </span>
+          )}
+        </Show>
+        <Show when={p}>
+          <span class="preview__progress"><i style={{ width: `${p * 100}%` }} /></span>
+        </Show>
+      </a>
+      <div class="preview__body">
+        <Show when={props.hover}>
+          <div class="preview__actions">
+            <a class="iconbtn iconbtn--solid" href={t.play_href} tabindex="-1" title="Play" aria-label="Play">
+              <Icon name="play" />
+            </a>
+            <Show when={ref}>
+              {(r) => (
+                <button type="button" class="iconbtn iconbtn--ring" tabindex="-1" title="My List" aria-label="My List" onClick={() => void toggleMyList(r(), t.title)}>
+                  <Icon name="plus" />
+                </button>
+              )}
+            </Show>
+            <a class="iconbtn iconbtn--ring preview__more" href={info} tabindex="-1" title="More info" aria-label="More info">
+              <Icon name="info" />
+            </a>
+          </div>
+        </Show>
+        <MetaLine title={t} class="preview__fmeta" />
+        <p class="preview__synopsis" dir="auto">{t.overview ?? ""}</p>
+      </div>
+    </>
   );
 }

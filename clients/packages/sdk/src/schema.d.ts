@@ -3268,12 +3268,19 @@ export interface components {
              * @description Library item (movie or show) holding this title, when it is in the library.
              */
             library_item_id?: number | null;
+            /**
+             * @description The title's logo art (transparent PNG, 500 px wide slot), when Reel's TMDB artwork cache
+             *     has it: titles in the library, in someone's My List or IPTV history, or shown by the feed.
+             */
+            logo_url?: string | null;
             media_type: components["schemas"]["MediaTypeDto"];
             overview?: string | null;
             poster_url?: string | null;
             progress?: null | components["schemas"]["ProgressDto"];
             /** @description Library availability badge. */
             status: components["schemas"]["Availability"];
+            /** @description The title's TMDB tagline, from the same cache. */
+            tagline?: string | null;
             title: string;
             /** Format: int64 */
             tmdb_id: number;
@@ -3777,6 +3784,11 @@ export interface components {
             /** Format: int64 */
             id: number;
             kind: components["schemas"]["ItemKind"];
+            /**
+             * @description The title's logo art from TMDB (movies and shows): a transparent PNG for a 500 px wide
+             *     slot. Absent when TMDB has none or it hasn't been looked up yet; show the title instead.
+             */
+            logo_url?: string | null;
             /** Format: int64 */
             parent_id?: number | null;
             played: boolean;
@@ -3804,6 +3816,8 @@ export interface components {
             /** Format: int64 */
             season_no?: number | null;
             series?: null | components["schemas"]["SeriesRef"];
+            /** @description The title's TMDB tagline (movies and shows). */
+            tagline?: string | null;
             title: string;
             /** Format: int64 */
             year?: number | null;
@@ -4995,6 +5009,11 @@ export interface components {
              * @description The same title in your local library (movie, or show).
              */
             library_item_id?: number | null;
+            /**
+             * @description The title's logo art from TMDB (titles with a TMDB id): a transparent PNG for a 500 px
+             *     wide slot. Absent until the artwork worker has looked the title up, or when TMDB has none.
+             */
+            logo_url?: string | null;
             played?: boolean | null;
             poster_url?: string | null;
             /**
@@ -5007,6 +5026,8 @@ export interface components {
              * @description The provider's own score, 0–10.
              */
             rating?: number | null;
+            /** @description The title's TMDB tagline. */
+            tagline?: string | null;
             title: string;
             /** Format: int64 */
             tmdb_id?: number | null;
@@ -8120,7 +8141,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description poster | backdrop | profile */
+                /** @description poster | backdrop | profile | logo (PNG, transparency kept) */
                 kind: string;
             };
             cookie?: never;

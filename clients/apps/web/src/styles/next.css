@@ -1,0 +1,445 @@
+/* ==========================================================================
+   The streaming-style Home of epic #349 (behind `?next=1`). Chromium 68 safe: no flex gap, no
+   aspect-ratio, no inset, no clamp(). On TV only transform and opacity animate.
+   ========================================================================== */
+
+/* ---------- Pieces shared by TV and the scrolling rows ---------- */
+.fart {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+.fart img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.fart--none {
+  display: flex;
+  align-items: flex-end;
+  padding: 0.8rem;
+  background: var(--bg-2);
+}
+.fart--none span {
+  font: 800 1.15rem/1.1 var(--font-display);
+  color: var(--ink);
+  overflow: hidden;
+}
+/* Progress along the poster's bottom edge: the accent on a grey track. */
+.fbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0.26rem;
+  background: rgba(140, 140, 140, 0.85);
+  overflow: hidden;
+}
+.fbar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+/* "IPTV": the title isn't in the library. */
+.fmark {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.4rem;
+  padding: 0.15rem 0.35rem;
+  border-radius: 0.25rem;
+  background: rgba(0, 0, 0, 0.65);
+  font: 700 0.6rem/1 var(--font-body);
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+.fchip {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  display: flex;
+  align-items: center;
+  height: 1.5rem;
+  padding: 0 0.5rem 0 0.25rem;
+  border-radius: 0.35rem;
+  background: rgba(0, 0, 0, 0.6);
+  font: 700 0.68rem/1 var(--font-body);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.fchip__rank {
+  display: inline-block;
+  min-width: 1.05rem;
+  margin-right: 0.35rem;
+  padding: 0.18rem 0.12rem;
+  border-radius: 0.22rem;
+  background: var(--ink);
+  color: var(--on-light);
+  font: 900 0.6rem/1 var(--font-display);
+  text-align: center;
+}
+.fseeall {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--bg-2);
+  text-align: center;
+}
+.fseeall__label {
+  font: 700 1.15rem/1.2 var(--font-display);
+  color: var(--ink);
+}
+.fseeall__row {
+  margin-top: 0.4rem;
+  font: 500 0.8rem/1.3 var(--font-body);
+  color: var(--ink-3);
+}
+
+/* ---------- Desktop and phone: the page scrolls ---------- */
+.nexthome__rows {
+  position: relative;
+  z-index: 1;
+  padding: calc(var(--topbar-h) + 1.2rem) 0 4rem;
+}
+.row--feed .card--feed > .card__frame > .img,
+.row--feed .card--seeall > .card__frame > .fseeall {
+  position: absolute;
+}
+@media (max-width: 760px) {
+  html:not(.tv) .nexthome__rows {
+    padding-top: 3.8rem;
+    padding-top: calc(3.8rem + env(safe-area-inset-top));
+  }
+  /* Phones: three and a bit posters across, no caption (the art carries the title). */
+  html:not(.tv) .row--feed .card--feed > .card__caption {
+    display: none;
+  }
+}
+
+/* ---------- Desktop hover card for the new Home's titles (#355) ---------- */
+.preview__mark {
+  position: absolute;
+  left: 0.9rem;
+  bottom: 0.75rem;
+  width: 52%;
+  height: 3.2rem;
+}
+.preview__mark .preview__title {
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.preview__title.is-hidden {
+  opacity: 0;
+}
+.preview__logo {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  max-width: 100%;
+  max-height: 100%;
+  opacity: 0;
+}
+.preview__logo.is-on {
+  opacity: 1;
+  transition: opacity 150ms var(--ease);
+}
+.preview__quote {
+  position: absolute;
+  left: 56%;
+  right: 0.9rem;
+  bottom: 2.4rem;
+  text-align: right;
+  font: 600 0.78rem/1.3 var(--font-body);
+  text-shadow: 0 0.06rem 0.4rem rgba(0, 0, 0, 0.8);
+}
+.preview__badge {
+  position: absolute;
+  right: 0.9rem;
+  bottom: 0.85rem;
+  font-size: 0.72rem;
+  text-shadow: 0 0.06rem 0.4rem rgba(0, 0, 0, 0.8);
+}
+.preview__badge .fbadge__star {
+  font-size: 0.95rem;
+}
+.preview .preview__fmeta {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.preview .preview__fmeta .fmeta__age {
+  color: var(--ink);
+}
+
+/* ---------- TV: every row takes the screen (#354) ---------- */
+/* The stage starts under the top bar and clips there, so a row leaving upwards never shows through
+   the bar. Nothing in it scrolls; positions are transforms (lib/rowGeometry.ts). */
+html.tv .nexthome--tv {
+  height: 100vh;
+  overflow: hidden;
+}
+.tvhome {
+  position: fixed;
+  top: var(--topbar-h);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+}
+.tvhome__page {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+.tvrow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(var(--tv-head) + var(--tv-ph));
+}
+.tvrow__title {
+  position: absolute;
+  top: 0;
+  left: var(--tv-gutter);
+  margin: 0;
+  font: 700 1.15rem/1.3 var(--font-display);
+  color: var(--ink);
+  white-space: nowrap;
+  transition: color 150ms var(--ease);
+}
+/* The row below the focused one peeks in with its title dimmed. */
+.tvrow.is-dim .tvrow__title {
+  color: var(--ink-3);
+}
+.tvrow__track {
+  position: absolute;
+  top: var(--tv-head);
+  left: 0;
+  width: 0;
+  height: var(--tv-ph);
+}
+.tvcard {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  width: var(--tv-pw);
+  height: var(--tv-ph);
+  border-radius: 0.5rem;
+  overflow: hidden;
+  background: var(--bg-2);
+  color: var(--ink);
+  text-decoration: none;
+  transition: opacity 150ms var(--ease);
+}
+.tvrow.is-dim .tvcard {
+  opacity: 0.72;
+}
+/* The sliver of the previous card at the left edge. */
+.tvcard.is-prev {
+  opacity: 0.45;
+}
+/* The one focusable element: the focus card (#355), fixed over the first slot of the focused row.
+   It never moves; only its content changes. Hidden while focus is in the top bar. */
+.tvfocus {
+  position: absolute;
+  top: var(--tv-anchor);
+  left: var(--tv-gutter);
+  z-index: 2;
+  display: block;
+  width: var(--tv-cw);
+  height: var(--tv-ph);
+  margin-top: var(--tv-head);
+  border-radius: 0.6rem;
+  color: var(--ink);
+  text-decoration: none;
+  outline: none;
+  opacity: 0;
+}
+.tvhome.is-inside.is-row .tvfocus {
+  opacity: 1;
+  transition: opacity 150ms var(--ease);
+  box-shadow: 0 0 0 0.12rem var(--bg), 0 0 0 0.28rem var(--focus);
+}
+.tvfocus:focus {
+  box-shadow: 0 0 0 0.12rem var(--bg), 0 0 0 0.28rem var(--focus);
+}
+
+/* ---------- The focus card's content ---------- */
+.fcard {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  /* The plain fill shown while an arrow is held, before the art arrives. */
+  background: var(--bg-2);
+}
+.fcard__art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+/* Art fades in once decoded; a new title hides it at once (no transition back). */
+.fcard__art.is-on {
+  opacity: 1;
+  transition: opacity 150ms var(--ease);
+}
+.fcard__scrim {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.72) 0, rgba(0, 0, 0, 0) 55%), linear-gradient(to right, rgba(0, 0, 0, 0.35) 0, rgba(0, 0, 0, 0) 40%);
+}
+.fcard__mark {
+  position: absolute;
+  left: 1.1rem;
+  bottom: 1.2rem;
+  width: 44%;
+  height: 5rem;
+}
+.fcard__mark-name {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  font: 800 1.85rem/1.02 var(--font-display);
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+  text-shadow: 0 0.1rem 0.9rem rgba(0, 0, 0, 0.55);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.fcard__mark-name.is-hidden {
+  opacity: 0;
+}
+.fcard__mark-logo {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  max-width: 100%;
+  max-height: 100%;
+  opacity: 0;
+}
+.fcard__mark-logo.is-on {
+  opacity: 1;
+  transition: opacity 150ms var(--ease);
+}
+.fcard__quote {
+  position: absolute;
+  left: 46%;
+  right: 1.2rem;
+  bottom: 3.9rem;
+  text-align: center;
+  font: 600 0.95rem/1.3 var(--font-body);
+  text-shadow: 0 0.06rem 0.5rem rgba(0, 0, 0, 0.8);
+}
+.fbadge {
+  display: inline-flex;
+  align-items: center;
+  font: 700 0.8rem/1 var(--font-body);
+  white-space: nowrap;
+}
+.fbadge__star {
+  margin-right: 0.4rem;
+  font-size: 1.1rem;
+  color: var(--warn);
+}
+.fbadge__rank {
+  display: inline-block;
+  margin-right: 0.4rem;
+  padding: 0.25rem 0.18rem;
+  border-radius: 0.25rem;
+  background: var(--ink);
+  color: var(--on-light);
+  font: 900 0.62rem/1 var(--font-display);
+}
+.fcard__badge {
+  position: absolute;
+  right: 1.1rem;
+  bottom: 1.1rem;
+  text-shadow: 0 0.06rem 0.4rem rgba(0, 0, 0, 0.8);
+}
+.fcard__bar {
+  border-radius: 0 0 0.6rem 0.6rem;
+}
+
+/* The metadata line: `Movie · Action · 2026 · 2h 16m · [R]`. */
+.fmeta {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 600 0.95rem/1.5 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.fmeta > * {
+  flex-shrink: 0;
+}
+.fmeta__dot {
+  margin: 0 0.6rem;
+  font-style: normal;
+  font-size: 0.7em;
+  color: var(--ink-3);
+}
+.fmeta__age {
+  padding: 0 0.3rem;
+  border-radius: 0.25rem;
+  box-shadow: inset 0 0 0 0.08rem var(--ink);
+  font-size: 0.8em;
+  line-height: 1.5;
+}
+
+/* Under the focused row: a slot of fixed height, so the next row never moves. */
+.tvdetail {
+  position: absolute;
+  top: calc(var(--tv-anchor) + var(--tv-head) + var(--tv-ph));
+  left: var(--tv-gutter);
+  width: 46rem;
+  height: var(--tv-detail);
+  padding-top: 0.85rem;
+  overflow: hidden;
+  opacity: 0;
+}
+.tvhome.is-inside .tvdetail {
+  opacity: 1;
+  transition: opacity 150ms var(--ease);
+}
+.tvhome.is-inside .tvdetail.is-landing {
+  opacity: 0;
+  transition: none;
+}
+.tvdetail__syn {
+  margin: 0.3rem 0 0;
+  font: 500 1.05rem/1.42 var(--font-body);
+  color: rgba(var(--ink-rgb), 0.86);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}

@@ -47,13 +47,27 @@ pub(crate) fn summary_select(uid: i64) -> String {
     format!(
         "SELECT i.id, i.kind, i.title, i.year, i.poster, i.backdrop, \
     i.season_no, i.episode_no, i.parent_id, i.added_at, w.position_s, i.rating AS s_rating, \
-    {} AS played, \
+    {} AS played, {TITLE_ARTWORK}, \
     CAST(COALESCE((SELECT g.end_s - g.start_s FROM media_file_segments g WHERE g.item_id = i.id \
         ORDER BY g.file_id LIMIT 1), i.runtime_s, (SELECT f.duration_s FROM media_files f WHERE f.item_id = i.id \
         OR f.id IN (SELECT file_id FROM media_file_links WHERE item_id = i.id) \
         ORDER BY f.part_no, f.id LIMIT 1)) AS REAL) AS dur",
         played_expr(uid)
     )
+}
+
+/// Logo path and tagline of a library movie or show, from the shared TMDB artwork cache (#350).
+/// Subqueries rather than a join, so callers' unqualified column names stay unambiguous.
+const TITLE_ARTWORK: &str = "(SELECT ta.logo_path FROM title_artwork ta \
+    WHERE i.kind IN ('movie','show') AND ta.tmdb_id = i.tmdb_id \
+    AND ta.kind = CASE i.kind WHEN 'show' THEN 'series' ELSE 'movie' END) AS logo_path, \
+    (SELECT ta.tagline FROM title_artwork ta \
+    WHERE i.kind IN ('movie','show') AND ta.tmdb_id = i.tmdb_id \
+    AND ta.kind = CASE i.kind WHEN 'show' THEN 'series' ELSE 'movie' END) AS tagline";
+
+/// Signed URL of a TMDB logo (`/images/tmdb/logo`), sized for a 500 px wide slot.
+pub(crate) fn logo_url(sg: &reel_auth::UrlSigner, path: &Option<String>) -> Option<String> {
+    crate::requests::tmdb_image(sg, "logo", path, 500)
 }
 
 pub(crate) fn summary_from(uid: i64) -> String {
@@ -77,6 +91,8 @@ pub(crate) fn summary_from_row(r: &SqliteRow, sg: &reel_auth::UrlSigner) -> Item
     let id: i64 = r.get("id");
     let poster: Option<String> = r.get("poster");
     let backdrop: Option<String> = r.get("backdrop");
+    // Optional so rows built without `summary_select` keep working.
+    let logo: Option<String> = r.try_get("logo_path").ok().flatten();
     let pos: Option<f64> = r.get("position_s");
     let dur: Option<f64> = r.get("dur");
     let progress = match (pos, dur) {
@@ -101,6 +117,8 @@ pub(crate) fn summary_from_row(r: &SqliteRow, sg: &reel_auth::UrlSigner) -> Item
         runtime_s: None,
         genres: None,
         series: None,
+        logo_url: logo_url(sg, &logo),
+        tagline: r.try_get("tagline").ok().flatten(),
     }
 }
 
@@ -986,7 +1004,7 @@ async fn respond_file(path: std::path::PathBuf, headers: &HeaderMap) -> ApiResul
     get,
     path = "/images/tmdb/{kind}",
     params(
-        ("kind" = String, Path, description = "poster | backdrop | profile"),
+        ("kind" = String, Path, description = "poster | backdrop | profile | logo (PNG, transparency kept)"),
         TmdbImageQuery,
         SignedQuery
     ),
@@ -1010,6 +1028,7 @@ pub async fn image_tmdb(
         "poster" => ImageKind::Poster,
         "backdrop" => ImageKind::Backdrop,
         "profile" => ImageKind::Profile,
+        "logo" => ImageKind::Logo,
         _ => return Err(ApiError::NotFound),
     };
     let valid = q.path.len() < 100

@@ -38,7 +38,7 @@ use crate::{
     browse::unit,
     error::{ApiError, ApiResult, ErrorBody},
     requests::tmdb_image,
-    routes::{image_url, library_continuation_at},
+    routes::{image_url, library_continuation_at, logo_url},
     vod::{continuation::continuation_rows, vod_image},
 };
 use catalog::{CatTitle, Catalog};
@@ -1013,20 +1013,74 @@ async fn vod_copies(
     Ok(rows.iter().map(|r| (r.get("id"), copy_from(r))).collect())
 }
 
-/// Logo art URL and tagline per `(kind, TMDB id)` for the titles on a page.
-///
-/// The artwork table arrives with #350 (migration 0030); until it is on `main` there is none and
-/// both fields stay absent. Wiring it: read `logo_path, tagline FROM title_artwork` for `titles`
-/// (one `json_each` query), sign logos with `routes::logo_url`, and call
-/// `reel_metadata::artwork::want(&st.db, titles)` so the paced worker fetches the missing ones.
-type ArtworkMap = HashMap<(TitleKind, i64), (Option<String>, Option<String>)>;
+/// Title artwork (#350, A107) of one title: signed logo URL, tagline, TMDB backdrop path.
+#[derive(Debug, Clone, Default)]
+struct Art {
+    logo_url: Option<String>,
+    tagline: Option<String>,
+    backdrop_path: Option<String>,
+}
 
+/// How often a page view re-marks a title's artwork as wanted (it keeps the worker re-asking
+/// TMDB for a missing logo while the title is still shown).
+const ARTWORK_WANT_EVERY: i64 = 86_400;
+
+/// Artwork of the titles on a page, from `title_artwork`, in one query. Titles with no row yet,
+/// or not wanted for a day, are passed to `reel_metadata::artwork::want` so the paced worker
+/// fetches them; the rest cost no write.
 async fn artwork(
-    _st: &AppState,
-    _sg: &reel_auth::UrlSigner,
-    _titles: &[(TitleKind, i64)],
-) -> ApiResult<ArtworkMap> {
-    Ok(HashMap::new())
+    st: &AppState,
+    sg: &reel_auth::UrlSigner,
+    titles: &[(TitleKind, i64)],
+) -> ApiResult<HashMap<(TitleKind, i64), Art>> {
+    if titles.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let keys: Vec<(&str, i64)> = titles.iter().map(|(k, id)| (k.as_str(), *id)).collect();
+    type ArtRow = (
+        String,
+        i64,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        i64,
+    );
+    let rows: Vec<ArtRow> = sqlx::query_as(
+        "SELECT a.kind, a.tmdb_id, a.logo_path, a.tagline, a.backdrop_path, a.wanted_at \
+         FROM json_each(?) j JOIN title_artwork a \
+           ON a.kind = json_extract(j.value, '$[0]') AND a.tmdb_id = json_extract(j.value, '$[1]')",
+    )
+    .bind(serde_json::to_string(&keys).unwrap_or_else(|_| "[]".into()))
+    .fetch_all(&st.db)
+    .await?;
+    let now = now_s();
+    let mut out: HashMap<(TitleKind, i64), Art> = HashMap::new();
+    let mut fresh: HashSet<(TitleKind, i64)> = HashSet::new();
+    for (kind, id, logo, tagline, backdrop, wanted_at) in rows {
+        let Some(kind) = TitleKind::parse(&kind) else {
+            continue;
+        };
+        if wanted_at > now - ARTWORK_WANT_EVERY {
+            fresh.insert((kind, id));
+        }
+        out.insert(
+            (kind, id),
+            Art {
+                logo_url: logo_url(sg, &logo),
+                tagline: tagline.filter(|t| !t.trim().is_empty()),
+                backdrop_path: backdrop,
+            },
+        );
+    }
+    let want: Vec<(TitleKind, i64)> = titles
+        .iter()
+        .copied()
+        .filter(|t| !fresh.contains(t))
+        .collect();
+    if let Err(e) = reel_metadata::artwork::want(&st.db, &want).await {
+        tracing::debug!("feed: could not mark artwork wanted: {e}");
+    }
+    Ok(out)
 }
 
 /// Shorten to [`OVERVIEW_CHARS`] at a word boundary.
@@ -1139,11 +1193,16 @@ async fn hydrate(st: &AppState, u: &AuthUser, plan: &Plan, want: &[u32]) -> ApiR
             t.tmdb_id.map(|id| (t.kind, id))
         })
         .collect();
-    let art = artwork(st, &sg, &tmdb_titles).await?;
+    let arts = artwork(st, &sg, &tmdb_titles).await?;
     let none = CopyRow::default();
     let mut titles: HashMap<u32, (FeedTitle, Option<Backdrop>)> = HashMap::new();
     for &i in want {
         let t = &cat.titles[i as usize];
+        let art = t
+            .tmdb_id
+            .and_then(|id| arts.get(&(t.kind, id)))
+            .cloned()
+            .unwrap_or_default();
         let item = plan.access.item(t);
         let vod_id = plan.access.vod(t);
         let lc = item.and_then(|id| lib.get(&id));
@@ -1167,8 +1226,10 @@ async fn hydrate(st: &AppState, u: &AuthUser, plan: &Plan, want: &[u32]) -> ApiR
         let backdrop = match (item.zip(lc), vod_id.zip(vc)) {
             (Some((id, c)), _) if c.backdrop => Some(Backdrop::Library(id)),
             (_, Some((id, c))) if c.backdrop => Some(Backdrop::Vod(t.kind, id)),
-            (_, Some((_, c))) => c.tmdb_backdrop.clone().map(Backdrop::Tmdb),
-            _ => None,
+            (_, Some((_, c))) if c.tmdb_backdrop.is_some() => {
+                c.tmdb_backdrop.clone().map(Backdrop::Tmdb)
+            }
+            _ => art.backdrop_path.clone().map(Backdrop::Tmdb),
         };
         let overview = lc
             .and_then(|c| c.overview.as_deref())
@@ -1205,10 +1266,9 @@ async fn hydrate(st: &AppState, u: &AuthUser, plan: &Plan, want: &[u32]) -> ApiR
                 })
                 .unwrap_or((None, None)),
         };
-        let (logo_url, tagline) = t
-            .tmdb_id
-            .and_then(|id| art.get(&(t.kind, id)).cloned())
-            .unwrap_or_default();
+        let Art {
+            logo_url, tagline, ..
+        } = art;
         let title = FeedTitle {
             key: title_key(t),
             source,

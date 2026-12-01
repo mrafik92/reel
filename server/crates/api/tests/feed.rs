@@ -221,6 +221,13 @@ async fn user(e: &Env, name: &str, libraries: Vec<i64>, vod: bool) -> Router {
 #[tokio::test]
 async fn library_and_iptv_titles_show_once() {
     let e = env(None).await;
+    sqlx::query(
+        "INSERT INTO title_artwork (kind, tmdb_id, logo_path, tagline, backdrop_path, fetched_at) \
+         VALUES ('movie', 603, '/matrix-logo.png', 'Free your mind.', '/mx.jpg', unixepoch())",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
     let pages = all_pages(&e.admin, "type=all").await;
     for r in rows(&pages) {
         let keys: Vec<&Value> = r["items"]
@@ -265,7 +272,24 @@ async fn library_and_iptv_titles_show_once() {
             .unwrap()
             .contains("/api/v1/images/poster/1")
     );
-    assert!(matrix.get("logo_url").is_none() && matrix.get("tagline").is_none());
+    // artwork (#350): logo art and tagline from title_artwork
+    assert!(
+        matrix["logo_url"]
+            .as_str()
+            .unwrap()
+            .contains("/images/tmdb/logo?path=%2Fmatrix-logo.png"),
+        "{matrix}"
+    );
+    assert_eq!(matrix["tagline"], "Free your mind.");
+    // titles shown without artwork yet are queued for the paced worker
+    let wanted: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT kind, tmdb_id FROM title_artwork WHERE fetched_at IS NULL ORDER BY tmdb_id",
+    )
+    .fetch_all(&e.db)
+    .await
+    .unwrap();
+    assert!(wanted.contains(&("series".into(), 70523)), "{wanted:?}");
+    assert!(wanted.contains(&("movie".into(), 501)), "{wanted:?}");
 
     let amelie = find(&pages, "Amélie").unwrap();
     assert_eq!(amelie["source"], "iptv");
