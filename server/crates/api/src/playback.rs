@@ -313,6 +313,8 @@ pub async fn decide_playback(
     let (file, streams) = model::load_file(&st.db, file_id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    // Multi-episode files: make sure progress can be credited per episode (#25).
+    crate::episode_segments::ensure(&st, file_id).await?;
     let skip_markers = crate::skip_markers::for_playback(&st.db, file_id, watched_item).await?;
     replace_previous(&st, u.id(), &req.device_id, file_id).await;
     let limits = &u.user.limits;
@@ -636,15 +638,8 @@ pub async fn playback_progress(
             .await?
             .flatten()
             .unwrap_or(primary);
-    let duration: Option<f64> =
-        sqlx::query_scalar("SELECT duration_s FROM media_files WHERE id = ?")
-            .bind(info.file_id)
-            .fetch_one(&st.db)
-            .await?;
-    let finished = duration.is_some_and(|d| d > 0.0 && pos >= d * 0.9);
     let ts = now();
-    // `played` is sticky: re-watching never un-marks an item. Finishing a multi-episode file
-    // marks every episode in it played.
+    // `played` is sticky: re-watching never un-marks an item.
     let upsert = "INSERT INTO watch_state (user_id, item_id, position_s, played, play_count, last_played_at) \
          VALUES (?1, ?2, ?3, ?4, ?4, ?5) \
          ON CONFLICT(user_id, item_id) DO UPDATE SET \
@@ -652,32 +647,54 @@ pub async fn playback_progress(
            play_count = play_count + (CASE WHEN excluded.played = 1 AND played = 0 THEN 1 ELSE 0 END), \
            played = MAX(played, excluded.played), \
            last_played_at = excluded.last_played_at";
+    // Only episodes not yet played: a finished episode keeps its place in the history.
+    let mark_played = "INSERT INTO watch_state (user_id, item_id, position_s, played, play_count, last_played_at) \
+         VALUES (?1, ?2, 0, 1, 1, ?3) \
+         ON CONFLICT(user_id, item_id) DO UPDATE SET position_s = 0, played = 1, \
+           play_count = play_count + 1, last_played_at = excluded.last_played_at \
+         WHERE watch_state.played = 0";
+    let segments = crate::episode_segments::stored(&st.db, info.file_id).await?;
+    let (item_id, position, finished, done) = if segments.is_empty() {
+        let duration: Option<f64> =
+            sqlx::query_scalar("SELECT duration_s FROM media_files WHERE id = ?")
+                .bind(info.file_id)
+                .fetch_one(&st.db)
+                .await?;
+        let finished = duration.is_some_and(|d| d > 0.0 && pos >= d * 0.9);
+        // Finishing a multi-episode file without offsets marks every episode in it played.
+        let done: Vec<i64> = if finished {
+            sqlx::query_scalar(
+                "SELECT item_id FROM media_file_links WHERE file_id = ?1 UNION \
+                 SELECT item_id FROM media_files WHERE id = ?1",
+            )
+            .bind(info.file_id)
+            .fetch_all(&st.db)
+            .await?
+        } else {
+            Vec::new()
+        };
+        (item_id, pos, finished, done)
+    } else {
+        // Each episode owns a stretch of the file (#25): credit the one playing at `pos`, and
+        // the ones played through since the session's episode.
+        let c = crate::episode_segments::credit(&segments, item_id, pos);
+        (c.item, c.position_s, c.finished, c.passed)
+    };
     sqlx::query(upsert)
         .bind(info.user_id)
         .bind(item_id)
-        .bind(pos)
+        .bind(position)
         .bind(i64::from(finished))
         .bind(ts)
         .execute(&st.db)
         .await?;
-    if finished {
-        let others: Vec<i64> = sqlx::query_scalar(
-            "SELECT item_id FROM media_file_links WHERE file_id = ?1 UNION \
-             SELECT item_id FROM media_files WHERE id = ?1",
-        )
-        .bind(info.file_id)
-        .fetch_all(&st.db)
-        .await?;
-        for o in others.into_iter().filter(|o| *o != item_id) {
-            sqlx::query(upsert)
-                .bind(info.user_id)
-                .bind(o)
-                .bind(0.0_f64)
-                .bind(1_i64)
-                .bind(ts)
-                .execute(&st.db)
-                .await?;
-        }
+    for o in done.into_iter().filter(|o| *o != item_id) {
+        sqlx::query(mark_played)
+            .bind(info.user_id)
+            .bind(o)
+            .bind(ts)
+            .execute(&st.db)
+            .await?;
     }
     let _ = sqlx::query("UPDATE playback_sessions SET last_ping = ? WHERE session_key = ?")
         .bind(ts)

@@ -182,6 +182,11 @@ pub struct MediaFile {
     /// `/playback/{file}/decide` so progress is credited to it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub item_ids: Vec<i64>,
+    /// Multi-episode files (#25): where each episode starts and ends, in seconds of the file.
+    /// Start an episode at its `start_s`; positions sent to `/playback/{session}/progress` stay on
+    /// the file's clock and are credited to the episode playing at that point.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub segments: Vec<crate::episode_segments::EpisodeSegment>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

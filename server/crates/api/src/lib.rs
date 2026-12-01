@@ -21,6 +21,7 @@ pub fn sanitize_profile_for_tests(
 ) -> reel_playback::DeviceProfile {
     prefs::sanitize_profile(u, p)
 }
+mod episode_segments;
 mod playback;
 pub mod prefs;
 pub mod remote_images;
@@ -744,6 +745,7 @@ fn api_router() -> OpenApiRouter<AppState> {
             skip_markers::put_settings
         ))
         .routes(routes!(skip_markers::put_marker))
+        .routes(routes!(episode_segments::put_episode_starts))
         .routes(routes!(playback::decide_playback))
         .routes(routes!(
             playback::playback_progress,

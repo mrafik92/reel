@@ -385,6 +385,68 @@
         }
       }
     },
+    "/api/v1/admin/files/{file_id}/episode-starts": {
+      "put": {
+        "summary": "Set where each episode of a multi-episode file starts (seconds of the file), or go back to\nautomatic offsets with `{\"starts\": null}`. Every episode of the file must be listed once.",
+        "operationId": "put_episode_starts",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EpisodeStarts"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EpisodeSegment"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/hwaccel": {
       "get": {
         "summary": "Hardware acceleration detected at startup.",
@@ -9536,6 +9598,65 @@
           }
         }
       },
+      "EpisodeSegment": {
+        "type": "object",
+        "description": "Where one episode of a multi-episode file starts and ends, in seconds of the file.",
+        "required": [
+          "item_id",
+          "start_s",
+          "end_s",
+          "source"
+        ],
+        "properties": {
+          "end_s": {
+            "type": "number",
+            "format": "double"
+          },
+          "item_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SegmentSource"
+          },
+          "start_s": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "EpisodeStart": {
+        "type": "object",
+        "required": [
+          "item_id",
+          "start_s"
+        ],
+        "properties": {
+          "item_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "start_s": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "EpisodeStarts": {
+        "type": "object",
+        "description": "Where each episode starts; `null` goes back to automatic detection.",
+        "properties": {
+          "starts": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EpisodeStart"
+            }
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -10786,6 +10907,13 @@
               "format": "int64"
             },
             "description": "Multi-episode files (`S01E02E03`): ids of every episode item stored in this file, in\nepisode order. Absent for ordinary files. Pass the episode being watched as `item_id` to\n`/playback/{file}/decide` so progress is credited to it."
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EpisodeSegment"
+            },
+            "description": "Multi-episode files (#25): where each episode starts and ends, in seconds of the file.\nStart an episode at its `start_s`; positions sent to `/playback/{session}/progress` stay on\nthe file's clock and are credited to the episode playing at that point."
           },
           "size": {
             "type": "integer",
@@ -12273,6 +12401,14 @@
             "description": "Query string for `GET /libraries/{library_id}/items`."
           }
         }
+      },
+      "SegmentSource": {
+        "type": "string",
+        "enum": [
+          "chapter",
+          "split",
+          "manual"
+        ]
       },
       "Selected": {
         "type": "object",
