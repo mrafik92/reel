@@ -142,6 +142,11 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   /** A stream never started on this browser (#245): later sessions ask for H.264 video only. */
   let h264Only = false;
   /**
+   * Direct play failed on a native pipeline (TV, Safari): reopening the same file URL can find the
+   * TV's player still stuck (#258), so later sessions of this play ask for HLS instead.
+   */
+  let noDirectPlay = false;
+  /**
    * The viewer paused (#100). Automatic restarts (a reopened session, a track change) keep the
    * player paused instead of starting it; only the viewer's play does that.
    */
@@ -295,7 +300,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     const adaptive = !forCast && !props.source && playsHlsWithHlsJs(video) && singleFor !== quality();
     return props.source
       ? props.source.decide({ audio: o.audio, subtitle: o.subtitle ?? -1, subtitleIndex: o.subtitle, start: o.start, forCast, quality: q })
-      : decide(file!.id, { itemId: creditItem(file!, props.item.id), audio: o.audio, subtitle: o.subtitle, start: o.start, forCast, quality: q, adaptive, h264Only: h264Only && !forCast });
+      : decide(file!.id, { itemId: creditItem(file!, props.item.id), audio: o.audio, subtitle: o.subtitle, start: o.start, forCast, quality: q, adaptive, noDirectPlay: noDirectPlay && !forCast, h264Only: h264Only && !forCast });
   };
 
   /** (Re)start playback: decide → load. Used on open and when audio/burn-in subs change. */
@@ -514,6 +519,10 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       a.on("cue", (c) => setCueHtml(c.text ? cueToHtml(c.text) : "")),
       a.on("tracks", (t) => syncNativeAudio(a, t)),
       a.on("recovering", (r) => overlay({ type: "recovering", reason: r?.reason })),
+      // Before the handler below: the reopen it starts must already ask for HLS (#258).
+      a.on("error", (e) => {
+        if (e.fatal && a === adapter && session()?.mode === "direct_play" && !playsHlsWithHlsJs(video) && !props.source) noDirectPlay = true;
+      }),
       a.on("error", (e) => {
         if (e.fatal) {
           if (a === adapter) timing?.finish("failed");

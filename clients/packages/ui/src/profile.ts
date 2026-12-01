@@ -174,13 +174,32 @@ const SRV = (name: string, hevcHdr: string[], srt: boolean, dv: boolean): Server
   max_height: 2160,
 });
 
+/** The server's `webos` / `tizen` preset as a full profile (same values), for requests that change it. */
+export function tvServerProfile(p: "webos" | "tizen"): ServerDeviceProfile {
+  return p === "webos" ? SRV("webos", ["hdr10", "hlg"], false, true) : SRV("tizen", ["hdr10", "hlg"], true, false);
+}
+
+/**
+ * The same device without direct play (#258): no container is accepted as it is, so the server
+ * remuxes (or converts) to HLS. Used after direct play failed on a native pipeline, where reopening
+ * the same file URL can find the TV's player still stuck. Presets other than the TVs' stay as
+ * they are (the server knows them; nothing to strip here).
+ */
+export function withoutDirectPlay(req: DeviceProfileRequest): DeviceProfileRequest {
+  if ("profile" in req) return { profile: { ...req.profile, containers: [] } };
+  if (req.preset === "webos" || req.preset === "tizen") {
+    return { profile: { ...tvServerProfile(req.preset), name: `${req.preset}-no-direct`, containers: [] } };
+  }
+  return req;
+}
+
 /**
  * Presets for TVs; when the panel is known to be limited (HD-only, no HDR) we send a custom profile
  * that caps resolution / drops HDR so the server tone-maps / downscales instead of direct-playing.
  */
 export function deviceProfileFromInfo(info: TvDeviceInfo | null, p: "webos" | "tizen"): DeviceProfileRequest {
   if (!info || (info.uhd !== false && info.hdr !== false)) return { preset: p };
-  const prof = p === "webos" ? SRV("webos", ["hdr10", "hlg"], false, true) : SRV("tizen", ["hdr10", "hlg"], true, false);
+  const prof = tvServerProfile(p);
   if (info.uhd === false) {
     prof.max_width = 1920;
     prof.max_height = 1080;

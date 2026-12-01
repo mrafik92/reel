@@ -1,4 +1,4 @@
-import { detectDeviceProfile, type DeviceProfile, type Id } from "@reel/ui";
+import { detectDeviceProfile, withoutDirectPlay, type DeviceProfile, type Id } from "@reel/ui";
 import { api, type DecideRequest, type DecideResponse, type DeviceProfileWire, type Quality } from "../api";
 import { clientInfo, deviceId } from "./device";
 import { estimateKbps } from "./abr";
@@ -8,10 +8,11 @@ import { estimateKbps } from "./abr";
  *
  * `detectDeviceProfile()` (platform lane) returns `{preset}` / `{profile}` on TVs and
  * the probed browser capabilities on the web; the latter is converted to the
- * server's DeviceProfile shape here. `h264Only`: advertise only H.264 video, the fallback after a
+ * server's DeviceProfile shape here. `noDirectPlay`: the same device, but the server streams HLS
+ * instead of the file as it is (#258). `h264Only`: advertise only H.264 video, the fallback after a
  * stream this browser said it could decode never started (#245).
  */
-export function decideProfile(o: { h264Only?: boolean } = {}): Pick<DecideRequest, "preset" | "profile"> {
+export function decideProfile(o: { noDirectPlay?: boolean; h264Only?: boolean } = {}): Pick<DecideRequest, "preset" | "profile"> {
   let raw: ReturnType<typeof detectDeviceProfile> | undefined;
   try {
     raw = detectDeviceProfile();
@@ -20,10 +21,13 @@ export function decideProfile(o: { h264Only?: boolean } = {}): Pick<DecideReques
   }
   if (!raw) return { preset: clientInfo().preset };
   // TVs: `{preset}` or a refined `{profile}` (ServerDeviceProfile) — pass straight through.
-  if ("preset" in raw) return { preset: raw.preset };
-  if ("profile" in raw) return { profile: raw.profile as unknown as DeviceProfileWire };
+  if ("preset" in raw || "profile" in raw) {
+    const req = o.noDirectPlay ? withoutDirectPlay(raw) : raw;
+    return "preset" in req ? { preset: req.preset } : { profile: req.profile as unknown as DeviceProfileWire };
+  }
   // Web: probed browser capabilities → server DeviceProfile, plus the preset as a fallback.
   const profile = fromBrowserProbe(raw);
+  if (o.noDirectPlay) profile.containers = [];
   if (o.h264Only) profile.video = profile.video.filter((v) => v.codec === "h264");
   return { preset: clientInfo().preset, profile };
 }
@@ -84,11 +88,13 @@ export async function decide(
     forCast?: "chromecast" | "airplay";
     quality?: Quality;
     adaptive?: boolean;
+    /** Stream HLS even if the file could be direct played (see `decideProfile`). */
+    noDirectPlay?: boolean;
     h264Only?: boolean;
   },
 ): Promise<DecideResponse> {
   const body: DecideRequest = {
-    ...(o.forCast ? { preset: o.forCast } : decideProfile({ h264Only: o.h264Only })),
+    ...(o.forCast ? { preset: o.forCast } : decideProfile({ noDirectPlay: o.noDirectPlay, h264Only: o.h264Only })),
     item_id: o.itemId ?? null,
     device_id: deviceId(),
     audio_index: o.audio ?? null,

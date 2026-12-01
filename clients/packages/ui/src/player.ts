@@ -634,6 +634,42 @@ export class WebOsAdapter implements PlayerAdapter {
   private ev = new Emitter();
   private sidecar: HTMLTrackElement[] = [];
   private clockTimer: ReturnType<typeof setInterval> | undefined;
+  /** The viewer wants it playing, the stream is live, and the stall watchdog (#258). */
+  private wantPlay = false;
+  private live = false;
+  private stallTimer: ReturnType<typeof setTimeout> | undefined;
+  private stallFrom = 0;
+  private failed = false;
+
+  /**
+   * The native pipeline can stop loading without an error: after a connection reset in direct
+   * play (#258) the spinner stayed up for good. Meant to play, but stuck on one position for
+   * `STALL_VOD_MS` (live: `STALL_LIVE_MS`), counting the start after `play()`: report a fatal
+   * error, so the player reopens the session or shows its error card.
+   */
+  private armStall = () => {
+    if (this.stallTimer !== undefined || !this.wantPlay || this.failed) return;
+    this.stallFrom = this.video.currentTime;
+    this.stallTimer = setTimeout(() => {
+      this.stallTimer = undefined;
+      const v = this.video;
+      if (!this.wantPlay || this.failed || v.paused || v.ended) return;
+      if (v.currentTime !== this.stallFrom) {
+        // Moving after all (some engines skip the events): keep watching.
+        if (v.readyState !== undefined && v.readyState < 3) this.armStall();
+        return;
+      }
+      this.failed = true;
+      this.stopClock();
+      console.warn(`[player] webOS: no progress at ${v.currentTime.toFixed(1)} s for ${(this.live ? STALL_LIVE_MS : STALL_VOD_MS) / 1000} s`);
+      this.ev.emit("error", { message: "The stream stopped loading", fatal: true });
+    }, this.live ? STALL_LIVE_MS : STALL_VOD_MS);
+  };
+
+  private clearStall = () => {
+    clearTimeout(this.stallTimer);
+    this.stallTimer = undefined;
+  };
 
   // Some webOS engines advance currentTime without dispatching timeupdate.
   private startClock = () => {
@@ -641,7 +677,13 @@ export class WebOsAdapter implements PlayerAdapter {
     let lastPosition = this.video.currentTime;
     this.clockTimer = setInterval(() => {
       const { currentTime, duration } = this.video;
-      if (!Number.isFinite(currentTime) || currentTime === lastPosition) return;
+      if (!Number.isFinite(currentTime)) return;
+      if (currentTime === lastPosition) {
+        // Stuck without a `waiting` event: let the watchdog decide (#258).
+        if (!this.video.paused) this.armStall();
+        return;
+      }
+      this.clearStall();
       lastPosition = currentTime;
       this.ev.emit("timeupdate", { positionSec: currentTime, durationSec: duration || 0 });
     }, 250);
@@ -654,6 +696,11 @@ export class WebOsAdapter implements PlayerAdapter {
 
   constructor(private video: HTMLVideoElement) {
     wireVideoEvents(video, this.ev);
+    video.addEventListener("waiting", this.armStall);
+    video.addEventListener("stalled", this.armStall);
+    for (const event of ["playing", "pause", "ended", "error"]) {
+      video.addEventListener(event, this.clearStall);
+    }
     video.addEventListener("playing", this.startClock);
     for (const event of ["pause", "ended", "emptied", "error"]) {
       video.addEventListener(event, this.stopClock);
@@ -669,6 +716,10 @@ export class WebOsAdapter implements PlayerAdapter {
   async load(url: string, opts: LoadOptions = {}): Promise<void> {
     const v = this.video;
     this.clearSource();
+    this.clearStall();
+    this.failed = false;
+    this.wantPlay = false;
+    this.live = !!opts.live;
     if (opts.textTracks?.length) v.crossOrigin = "anonymous"; // file:// app → server needs CORS for <track>
     const type = mimeFor(url);
     if (type) {
@@ -710,9 +761,14 @@ export class WebOsAdapter implements PlayerAdapter {
   }
 
   play(): Promise<void> {
+    this.wantPlay = true;
+    // Covers a start that never gets going (no `waiting` until data was requested).
+    if (this.video.readyState === undefined || this.video.readyState < 3) this.armStall();
     return Promise.resolve(this.video.play());
   }
   pause(): void {
+    this.wantPlay = false;
+    this.clearStall();
     this.video.pause();
   }
   seek(positionSec: number): void {
@@ -771,6 +827,13 @@ export class WebOsAdapter implements PlayerAdapter {
   }
 
   destroy(): void {
+    this.clearStall();
+    this.wantPlay = false;
+    this.video.removeEventListener("waiting", this.armStall);
+    this.video.removeEventListener("stalled", this.armStall);
+    for (const event of ["playing", "pause", "ended", "error"]) {
+      this.video.removeEventListener(event, this.clearStall);
+    }
     this.video.removeEventListener("playing", this.startClock);
     for (const event of ["pause", "ended", "emptied", "error"]) {
       this.video.removeEventListener(event, this.stopClock);
