@@ -81,7 +81,7 @@ pub async fn get_person(
     Path(tmdb_id): Path<i64>,
 ) -> ApiResult<Json<PersonDto>> {
     let p = st.requests.discovery().person(tmdb_id).await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let mut credits: Vec<PersonCreditDto> = p
         .credits
         .iter()
@@ -216,7 +216,7 @@ pub async fn get_reviews(
     })?;
     let svc = ReviewsService::new(st.db.clone(), tmdb, st.omdb.clone(), st.trakt.clone());
     let b = svc.get(media, tmdb_id).await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     Ok(Json(ReviewsDto {
         ratings: b.ratings.iter().map(rating_dto).collect(),
         reviews: b.reviews.iter().map(|r| review_dto(r, &sg)).collect(),
@@ -284,9 +284,10 @@ pub struct DownloadDto {
 pub(crate) async fn downloads_for(
     st: &AppState,
     user: &reel_auth::User,
+    session_id: i64,
     items: &[DownloadItem],
 ) -> Vec<DownloadDto> {
-    let sg = st.signer(user.id);
+    let sg = st.auth.signer(user.id, Some(session_id));
     let mine: Vec<&DownloadItem> = items
         .iter()
         .filter(|i| user.is_admin() || i.request_user_id == Some(user.id))
@@ -369,5 +370,7 @@ pub async fn list_downloads(
     u: AuthUser,
 ) -> ApiResult<Json<Vec<DownloadDto>>> {
     let items = st.requests.downloads().await?;
-    Ok(Json(downloads_for(&st, &u.user, &items).await))
+    Ok(Json(
+        downloads_for(&st, &u.user, u.session_id, &items).await,
+    ))
 }

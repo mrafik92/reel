@@ -195,32 +195,70 @@ pub(crate) async fn visible_library_items(
     Ok(Some(rows.into_iter().collect()))
 }
 
-/// Re-point each card's `library_item_id` at a copy of the title `user` may open, or drop it. The
-/// discovery service links the first copy server-wide, which can sit in a library the user has no
-/// access to; the id alone would reveal that the title is there (and its item id).
+/// Scope discovery cards to what `user` may see (#15, #128):
+/// - `library_item_id` points at a copy of the title in a library the user can open, or is dropped.
+///   The discovery service links the first copy server-wide, which can sit in a library the user
+///   has no access to; the id alone would reveal that the title is there (and its item id).
+/// - The `available` / `partially` badge follows the same rule: a title only in someone else's
+///   library is `requested` (when a request is in flight) or `none` for this user.
+/// - Live download `progress` is shown on titles the user requested themselves (admins see all).
 pub(crate) async fn scope_cards<'a>(
     st: &AppState,
     user: &reel_auth::User,
     cards: impl IntoIterator<Item = &'a mut DiscoverCardDto>,
 ) -> ApiResult<()> {
-    let mut cards: Vec<&mut DiscoverCardDto> = cards
-        .into_iter()
-        .filter(|c| c.library_item_id.is_some())
-        .collect();
+    let mut cards: Vec<&mut DiscoverCardDto> = cards.into_iter().collect();
+    let in_library =
+        |a: Availability| matches!(a, Availability::Available | Availability::Partially);
     for media in [MediaTypeDto::Movie, MediaTypeDto::Tv] {
+        if !user.is_admin() {
+            let ids: Vec<i64> = cards
+                .iter()
+                .filter(|c| c.media_type == media && c.progress.is_some())
+                .map(|c| c.tmdb_id)
+                .collect();
+            if !ids.is_empty() {
+                let mine: std::collections::HashSet<i64> = sqlx::query_scalar(
+                    "SELECT tmdb_id FROM requests WHERE user_id = ? AND media_type = ? \
+                     AND tmdb_id IN (SELECT value FROM json_each(?))",
+                )
+                .bind(user.id)
+                .bind(MediaType::from(media).as_str())
+                .bind(serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into()))
+                .fetch_all(&st.db)
+                .await?
+                .into_iter()
+                .collect();
+                for c in cards.iter_mut().filter(|c| c.media_type == media) {
+                    if !mine.contains(&c.tmdb_id) {
+                        c.progress = None;
+                    }
+                }
+            }
+        }
         let ids: Vec<i64> = cards
             .iter()
-            .filter(|c| c.media_type == media)
+            .filter(|c| {
+                c.media_type == media && (c.library_item_id.is_some() || in_library(c.status))
+            })
             .map(|c| c.tmdb_id)
             .collect();
         if ids.is_empty() {
             continue;
         }
+        // `None`: the user sees every library
         let Some(map) = visible_library_items(st, user, media.into(), &ids).await? else {
-            return Ok(());
+            continue;
         };
         for c in cards.iter_mut().filter(|c| c.media_type == media) {
             c.library_item_id = map.get(&c.tmdb_id).copied();
+            if c.library_item_id.is_none() && in_library(c.status) {
+                c.status = if c.status == Availability::Partially {
+                    Availability::Requested
+                } else {
+                    Availability::None
+                };
+            }
         }
     }
     Ok(())
@@ -368,7 +406,7 @@ pub async fn discover_list(
         "upcoming" => d.upcoming(page).await?,
         _ => return Err(ApiError::NotFound),
     };
-    let mut dto = page_dto(out, &st.signer(u.id()));
+    let mut dto = page_dto(out, &st.signer(&u));
     scope_cards(&st, &u.user, &mut dto.results).await?;
     Ok(Json(dto))
 }
@@ -403,7 +441,7 @@ pub async fn discover_search(
     }
     let media = parse_media(q.media.as_deref())?;
     let cards = st.requests.discovery().search(text, media).await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let mut out: Vec<DiscoverCardDto> = cards.iter().map(|c| card_dto(c, &sg)).collect();
     scope_cards(&st, &u.user, &mut out).await?;
     Ok(Json(out))
@@ -430,7 +468,7 @@ pub async fn discover_detail(
 ) -> ApiResult<Json<DiscoverDetailDto>> {
     let media = MediaType::parse(&media).ok_or(ApiError::NotFound)?;
     let d = st.requests.discovery().detail(media, tmdb_id).await?;
-    let mut card = card_dto(&d.card, &st.signer(u.id()));
+    let mut card = card_dto(&d.card, &st.signer(&u));
     scope_cards(&st, &u.user, [&mut card]).await?;
     Ok(Json(DiscoverDetailDto {
         card,
@@ -440,7 +478,7 @@ pub async fn discover_detail(
         tvdb_id: d.tvdb_id,
         seasons: d.seasons,
         cast: {
-            let sg = st.signer(u.id());
+            let sg = st.signer(&u);
             d.cast
                 .iter()
                 .map(|c| crate::dto::CastMember {
@@ -482,7 +520,7 @@ pub async fn list_requests(
             offset: q.offset,
         })
         .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     Ok(Json(rows.iter().map(|r| request_dto(r, &sg)).collect()))
 }
 
@@ -557,10 +595,7 @@ pub async fn create_request(
             },
         )
         .await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(request_dto(&r, &st.signer(u.id()))),
-    ))
+    Ok((StatusCode::CREATED, Json(request_dto(&r, &st.signer(&u)))))
 }
 
 /// Approve a pending request and push it to Radarr/Sonarr.
@@ -583,7 +618,7 @@ pub async fn approve_request(
         serde_json::Value::Null,
     )
     .await;
-    Ok(Json(request_dto(&r, &st.signer(a.id()))))
+    Ok(Json(request_dto(&r, &st.signer(&a))))
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -614,7 +649,7 @@ pub async fn decline_request(
         serde_json::Value::Null,
     )
     .await;
-    Ok(Json(request_dto(&r, &st.signer(a.id()))))
+    Ok(Json(request_dto(&r, &st.signer(&a))))
 }
 
 /// Search again for a `not_found` / `failed` / `stalled` request.
@@ -635,7 +670,7 @@ pub async fn retry_request(
         return Err(ApiError::NotFound);
     }
     let r = st.requests.retry(id).await?;
-    Ok(Json(request_dto(&r, &st.signer(u.id()))))
+    Ok(Json(request_dto(&r, &st.signer(&u))))
 }
 
 // ───────────────────────── Arr webhook ─────────────────────────

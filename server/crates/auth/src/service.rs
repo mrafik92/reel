@@ -168,7 +168,7 @@ fn validate_username(u: &str) -> AuthResult<String> {
     }
 }
 
-const USER_SELECT: &str = "SELECT u.id, u.username, u.role, u.disabled, u.created_at, \
+const USER_SELECT: &str = "SELECT u.sign_epoch, u.id, u.username, u.role, u.disabled, u.created_at, \
     l.max_streams, l.max_transcodes, l.max_bitrate_kbps, l.request_quota_movies, \
     l.request_quota_tv, l.quota_window_days, l.auto_approve, \
     u.iptv_access, u.vod_access, u.can_request, u.can_cast \
@@ -266,32 +266,71 @@ impl AuthService {
 
     /// Invalidate every signed URL issued to `user_id` so far.
     pub async fn bump_epoch(&self, user_id: i64) -> AuthResult<()> {
-        sqlx::query("UPDATE users SET sign_epoch = sign_epoch + 1 WHERE id = ?")
-            .bind(user_id)
-            .execute(&self.pool)
-            .await?;
-        *self.epochs.write().unwrap().entry(user_id).or_insert(0) += 1;
+        let epoch: Option<i64> = sqlx::query_scalar(
+            "UPDATE users SET sign_epoch = sign_epoch + 1 WHERE id = ? RETURNING sign_epoch",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        if let Some(epoch) = epoch {
+            self.remember_epoch(user_id, epoch);
+        }
         Ok(())
     }
 
-    pub fn signer(&self, user_id: i64) -> UrlSigner {
-        UrlSigner::new(self.key.clone(), user_id, self.epoch(user_id))
+    fn remember_epoch(&self, user_id: i64, epoch: i64) {
+        let mut epochs = self.epochs.write().unwrap();
+        let current = epochs.entry(user_id).or_insert(0);
+        *current = (*current).max(epoch);
     }
 
-    /// Verify a `(scope, user, exp, sig)` capability and return the (enabled) user it names.
+    /// URL signer for `user_id`. With `session`, the URLs stop working when that session is
+    /// signed out or revoked; without it they last until they expire or the epoch is bumped.
+    pub fn signer(&self, user_id: i64, session: Option<i64>) -> UrlSigner {
+        UrlSigner::new(self.key.clone(), user_id, session, self.epoch(user_id))
+    }
+
+    /// Verify a `(scope, user, session, exp, sig)` capability and return the (enabled) user it
+    /// names. A session-bound URL also needs its session to be signed in still.
     pub async fn verify_signature(
         &self,
         scope: &str,
         user_id: i64,
+        session: Option<i64>,
         exp: i64,
         sig: &str,
     ) -> AuthResult<User> {
         let epoch = self.epoch(user_id);
-        if !crate::signing::verify(&self.key, scope, user_id, epoch, exp, sig, now_unix()) {
+        if !crate::signing::verify(
+            &self.key,
+            scope,
+            user_id,
+            session,
+            epoch,
+            exp,
+            sig,
+            now_unix(),
+        ) {
             return Err(AuthError::Unauthorized);
         }
-        match self.get_user(user_id).await? {
-            Some(u) if !u.disabled => Ok(u),
+        if let Some(sid) = session {
+            if !self.session_valid(sid, user_id).await {
+                return Err(AuthError::Unauthorized);
+            }
+        }
+        // A revocation transaction can commit just before its task updates the epoch cache.
+        let row = sqlx::query(&format!("{USER_SELECT} WHERE u.id = ?"))
+            .bind(user_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        match row {
+            Some(row) if row.get::<i64, _>("sign_epoch") == epoch => {
+                let user = user_from_row(&row);
+                if user.disabled {
+                    return Err(AuthError::Unauthorized);
+                }
+                Ok(user)
+            }
             _ => Err(AuthError::Unauthorized),
         }
     }
@@ -642,10 +681,7 @@ impl AuthService {
     }
 
     pub async fn logout(&self, session_id: i64) -> AuthResult<()> {
-        sqlx::query("DELETE FROM sessions_auth WHERE id = ?")
-            .bind(session_id)
-            .execute(&self.pool)
-            .await?;
+        self.remove_session(session_id, None).await?;
         Ok(())
     }
 
@@ -662,13 +698,23 @@ impl AuthService {
 
     /// Revoke one of `user_id`'s sessions.
     pub async fn revoke_session(&self, user_id: i64, session_id: i64) -> AuthResult<()> {
-        let n = sqlx::query("DELETE FROM sessions_auth WHERE id = ? AND user_id = ?")
-            .bind(session_id)
-            .bind(user_id)
-            .execute(&self.pool)
+        self.remove_session(session_id, Some(user_id))
             .await?
-            .rows_affected();
-        (n > 0).then_some(()).ok_or(AuthError::NotFound)
+            .then_some(())
+            .ok_or(AuthError::NotFound)
+    }
+
+    /// Delete a session; its session-bound signed URLs stop working with it (#128).
+    async fn remove_session(&self, session_id: i64, owner: Option<i64>) -> AuthResult<bool> {
+        let n =
+            sqlx::query("DELETE FROM sessions_auth WHERE id = ? AND (? IS NULL OR user_id = ?)")
+                .bind(session_id)
+                .bind(owner)
+                .bind(owner)
+                .execute(&self.pool)
+                .await?
+                .rows_affected();
+        Ok(n > 0)
     }
 
     /// Revoke every session of a user; returns how many.

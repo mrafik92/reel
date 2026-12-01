@@ -3307,6 +3307,7 @@ export interface components {
             item_count: number;
             kind: components["schemas"]["LibraryKind"];
             name: string;
+            /** @description Folders on the server. Admins only: empty for everyone else (#128). */
             paths: string[];
         };
         /** @enum {string} */
@@ -3401,8 +3402,8 @@ export interface components {
             /** @description The password used still works but wouldn't be accepted as a new one: suggest changing it. */
             password_weak: boolean;
             /**
-             * @description Opaque bearer token: send as `Authorization: Bearer <token>`
-             *     (or `?token=` on the `/events` WebSocket).
+             * @description Opaque bearer token: send as `Authorization: Bearer <token>`. The `/events` WebSocket
+             *     takes a one-time ticket from `POST /auth/ws-ticket` instead.
              */
             token: string;
             user: components["schemas"]["Me"];
@@ -6341,6 +6342,14 @@ export interface operations {
                     "application/json": components["schemas"]["WsTicket"];
                 };
             };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     browse_lanes: {
@@ -6609,6 +6618,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };
@@ -6914,6 +6925,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -6969,6 +6982,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -7216,6 +7231,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -7271,6 +7288,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -8463,6 +8482,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description `for_cast` without the casting permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8532,6 +8560,15 @@ export interface operations {
                 };
             };
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Casting isn't enabled for this account */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8953,6 +8990,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };
@@ -8992,6 +9031,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };
@@ -9028,6 +9069,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -9109,6 +9152,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };
@@ -9185,6 +9230,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -9455,6 +9502,8 @@ export interface operations {
                 exp?: number | null;
                 /** @description User the URL was signed for. */
                 u?: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses?: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig?: string | null;
             };
@@ -9557,6 +9606,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };
@@ -9596,6 +9647,8 @@ export interface operations {
                 exp: number | null;
                 /** @description User the URL was signed for. */
                 u: number | null;
+                /** @description Session the URL was signed for: the URL stops working when that session ends. */
+                ses: number | null;
                 /** @description HMAC-SHA256 signature (base64url). */
                 sig: string | null;
             };

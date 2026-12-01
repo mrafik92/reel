@@ -265,8 +265,21 @@ pub struct SignedQuery {
     pub exp: Option<i64>,
     /// User the URL was signed for.
     pub u: Option<i64>,
+    /// Session the URL was signed for: the URL stops working when that session ends.
+    pub ses: Option<i64>,
     /// HMAC-SHA256 signature (base64url).
     pub sig: Option<String>,
+}
+
+impl SignedQuery {
+    /// The signature as a query string, passed on to the URIs of a signed playlist.
+    pub fn as_query(&self) -> Option<String> {
+        let (exp, u, sig) = (self.exp?, self.u?, self.sig.as_deref()?);
+        Some(match self.ses {
+            Some(s) => format!("exp={exp}&u={u}&ses={s}&sig={sig}"),
+            None => format!("exp={exp}&u={u}&sig={sig}"),
+        })
+    }
 }
 
 impl AppState {
@@ -284,9 +297,9 @@ impl AppState {
         Ok(())
     }
 
-    /// URL signer for `user_id`.
-    pub fn signer(&self, user_id: i64) -> reel_auth::UrlSigner {
-        self.auth.signer(user_id)
+    /// URL signer for the caller: its URLs end with the caller's session (#128).
+    pub fn signer(&self, u: &AuthUser) -> reel_auth::UrlSigner {
+        self.auth.signer(u.id(), Some(u.session_id))
     }
 
     /// TTL (seconds) of signed stream/direct/subtitle URLs.
@@ -325,9 +338,13 @@ impl AppState {
         q: &SignedQuery,
         scope: &str,
     ) -> ApiResult<User> {
-        let feature = if scope.starts_with("live:") {
+        // every IPTV/VOD-backed scope, artwork included (#128)
+        let feature = if scope.starts_with("live:") || scope.starts_with("logo:") {
             Some(Feature::Iptv)
-        } else if scope.starts_with("vod:") || scope.starts_with("vodsub:") {
+        } else if ["vod:", "vodsub:", "vodimg:"]
+            .iter()
+            .any(|p| scope.starts_with(p))
+        {
             Some(Feature::Vod)
         } else {
             None
@@ -342,7 +359,10 @@ impl AppState {
         }
         match (q.exp, q.u, q.sig.as_deref()) {
             (Some(exp), Some(u), Some(sig)) => {
-                let user = self.auth.verify_signature(scope, u, exp, sig).await?;
+                let user = self
+                    .auth
+                    .verify_signature(scope, u, q.ses, exp, sig)
+                    .await?;
                 check_feature(&user, feature)?;
                 Ok(user)
             }
@@ -588,8 +608,8 @@ async fn me_dto(
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct LoginResponse {
-    /// Opaque bearer token: send as `Authorization: Bearer <token>`
-    /// (or `?token=` on the `/events` WebSocket).
+    /// Opaque bearer token: send as `Authorization: Bearer <token>`. The `/events` WebSocket
+    /// takes a one-time ticket from `POST /auth/ws-ticket` instead.
     pub token: String,
     /// Session expiry (unix seconds); extended on use.
     pub expires_at: i64,
@@ -1044,6 +1064,8 @@ pub struct CreateUserBody {
     pub username: String,
     pub password: String,
     pub role: Option<RoleDto>,
+    /// Omitted: the same conservative preset as an invite (2 streams, 1 transcode, 8 Mbps,
+    /// 3 + 3 requests a week); admins get no limits.
     pub limits: Option<LimitsDto>,
     #[serde(default)]
     pub library_ids: Vec<i64>,
@@ -1069,7 +1091,15 @@ pub async fn create_user(
             username: b.username,
             password: b.password,
             role: b.role.map_or(Role::User, Into::into),
-            limits: b.limits.map(Into::into).unwrap_or_default(),
+            // like an invite: an account without explicit limits gets the conservative preset,
+            // so it can't open any number of streams (#128). Admins stay unlimited.
+            limits: b.limits.map(Into::into).unwrap_or_else(|| {
+                if b.role.is_some_and(|r| Role::from(r) == Role::Admin) {
+                    reel_auth::Limits::default()
+                } else {
+                    reel_auth::Limits::invite_default()
+                }
+            }),
             library_ids: b.library_ids,
         })
         .await?;

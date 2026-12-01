@@ -27,6 +27,9 @@ pub struct Config {
     pub max_transcodes: usize,
     /// Max concurrent transcode sessions per user (default 2; 0 = unlimited).
     pub max_user_transcodes: usize,
+    /// Max concurrent playback sessions (library and VOD) overall, transcoded or not
+    /// (`REEL_MAX_SESSIONS`, default 32; 0 = unlimited).
+    pub max_sessions: usize,
     /// ffmpeg binary used for transcoding/subtitles (default `ffmpeg`).
     pub ffmpeg_path: Option<String>,
     /// Shared secret for `POST /api/v1/webhooks/arr?token=…` (Radarr/Sonarr webhooks).
@@ -140,6 +143,7 @@ impl Default for Config {
             tmdb_api_key: None,
             web_dir: None,
             max_transcodes: 3,
+            max_sessions: 32,
             max_user_transcodes: 2,
             ffmpeg_path: None,
             webhook_secret: None,

@@ -53,7 +53,7 @@ flowchart TD
 | `core` | Config (TOML + `REEL_*` env), SQLite pool + migrations (`migrations/0001…0015`), `ServerEvent` | Write transactions use `BEGIN IMMEDIATE`, which fixed SQLITE_BUSY_SNAPSHOT under concurrent scans |
 | `scanner` | Filename parser, ffprobe ingest, incremental scan, rename detection, file watcher | Symlink-safe walk; local ffprobe restricted to the `file` protocol |
 | `metadata` | TMDB client + matcher, local `.nfo`/art enricher, image cache, bounded remote fetch (`fetch.rs`), trailer lookup and backfill (`trailers.rs`) | Local data beats TMDB; locked fields are never overwritten. Local artwork is only served after it resolves inside a library root and passes a magic-byte check (A19). Remote images are fetched with byte/time caps, single-flight and a disk budget (A33) |
-| `auth` | Users, sessions, invites, permissions, limits, Argon2, signing, audit | Signed URLs = HMAC(scope, user, exp, **sign_epoch**). Argon2 runs in bounded slots, and a failed attempt is recorded *before* verification |
+| `auth` | Users, sessions, invites, permissions, limits, Argon2, signing, audit | Signed URLs = HMAC(scope, user, exp, **sign_epoch**, and the issuing session, A93). Argon2 runs in bounded slots, and a failed attempt is recorded *before* verification |
 | `playback` | Device profiles, decision engine, quality ladder, ffmpeg arg builder, session manager, keyframe index, segment validator, subtitles, upstream proxy | One ffmpeg per session; the playlist comes from the source's real keyframes; a global ffmpeg process budget; a scratch-disk budget |
 | `iptv` | M3U/Xtream/XMLTV ingest, multi-guide EPG matching, channel hub (shared upstreams, GOP cache, connection budget), HLS packager, SSRF guard (`net.rs`), per-source politeness limiter | Newest stream wins for the same user; nothing is held warm when the plan allows only one connection |
 | `requests` | Radarr/Sonarr clients, request workflow, download tracker, torrent adapters, webhooks, notifications, TMDB discovery | Polls the Arr queues every 2 s only while something is active; webhooks fill the gaps between polls |
@@ -331,6 +331,7 @@ The shell has one navigation per form factor. **Desktop and TV** use the fixed t
 | A93 | **The TV colour-button legend reads a registry, not the key handlers: screens register `{ key, label, when }` actions in layers (page 0, full screen 1, dialog 2+) and the topmost layer wins; it shows in a page-provided slot, else in a corner pill** (#134) | Colour keys are handled by several components on one screen (Live TV, its groups row, the group browser); one registry lets each describe its own key next to its handler and lets future screens (a My List key on cards) add entries without touching the legend. Layers make a dialog's legend replace the page's. Slots keep it off content on full-height screens (Live TV's rows, the full-screen OSD) | `when` has to mirror the handler's own conditions by hand, so a handler change can leave the legend out of step. A dialog's legend hides page keys that technically still work under it (Yellow and Blue under the group browser) |
 | A94 | **A direct play that fails on a native pipeline (webOS, Tizen, Safari) reopens as HLS; webOS watches for stalls itself** (#258) | After a connection reset, the webOS player sat on a spinner, and later plays got a decision without the TV requesting the file again. Without hls.js nothing noticed a pipeline that stopped loading, so the webOS adapter now reports 25 s without progress as an error. Retrying the same file URL can hit the same stuck player, so the reopen asks for the same device with no containers: the server remuxes to HLS (copy, no re-encode), which goes through the TV's HLS player with new URLs. The client sends the TV preset as a full profile for this, mirrored in `tvServerProfile` | Remuxing costs some server CPU and scratch disk for the rest of that play. A direct play that is only slow, stuck for 25 s, also switches to HLS. The profile mirror has to follow the server's presets (it already did for limited panels) |
 | A95 | **Sample login lockout audits once a minute per IP bucket and expire audit rows by age (`REEL_AUDIT_RETENTION_DAYS`, 90 days), not by row count** (#125) | A locked request does no password work, so it must not cost a SQLite write either: without sampling, an unauthenticated client could grow `reel.db` without limit and compete with real writes. Age-based retention bounds the table; a row cap was rejected because an attacker who can write rows could then push real history out. The existing six-hourly reconciliation task prunes in batches of 1,000 on the `ts` index | Repeated lockouts from one address show as one entry per minute. The sampler keeps at most 20,000 keys a minute and drops new ones when full, so a very wide attack is under-audited rather than unbounded. History older than the retention period is gone |
+| A96 | **A signed URL given to a signed-in device names its session (`ses=`) and dies with it; logout doesn't bump `sign_epoch`** (#128) | A logout or a revoked device used to leave that device's stream, cast and image URLs working for 6 h, 8 h or 2 days. Binding the URL to the session ends exactly that device's URLs. Bumping the per-user epoch on every logout would also have stopped the streams playing on the user's other devices. The session id is inside the MAC, so it can't be removed or swapped. `s=` was already the playback session on direct-play URLs, hence `ses=` | One indexed session lookup per signed request (on top of the user lookup). Image URLs are cached per session rather than per user. URLs signed before this change carry no session and keep working until they expire. An admin casting another user's session gets an unbound URL (the owner's session isn't known there); it still ends with `sign_epoch` and its 8 h expiry |
 
 ## 6. Data model (essentials)
 
@@ -383,10 +384,20 @@ Migrations are in `server/crates/core/migrations` and applied on startup.
   - Per-user flags gate IPTV, VOD, requests and casting.
   - Cast control is admin-only by default.
   - A Discover, person, search or Downloads card links to a library item only if it sits in a library the viewer
-    can open; otherwise it links to a visible copy of the title, or to nothing (#15).
+    can open; otherwise it links to a visible copy of the title, or to nothing (#15). Its `available` badge
+    follows the same rule, and live download progress shows only on the viewer's own requests (#128).
+  - `GET /libraries` shows folder paths to admins only. An unknown `/api/...` path is a JSON 404.
+  - Errors from Radarr/Sonarr or the download client reach the requester as a status line; the body goes to
+    the log. Request logs mask invite codes in paths.
+  - WebSocket tickets: at most 8 pending per user and 10,000 overall; past that, new ones get a 429 (no
+    flush).
 - **Media.**
   - Transcode limits (per user and server-wide) cover playback and live TV together (A35).
-  - Signed URLs carry an epoch.
+  - Signed URLs carry an epoch and, when a signed-in device asked for them, its session: logout or revoking
+    that session ends them (A96). Logo and VOD-artwork URLs also need IPTV/VOD access.
+  - Casting URLs (`for_cast`, `/playback/{sid}/cast-url`, DLNA) need the casting permission.
+  - At most `REEL_MAX_SESSIONS` (32) library/VOD playback sessions run at once; an account created without
+    limits gets the invite preset (2 streams).
   - The stream guard decodes the session id and checks the owner.
   - Playback errors are generic (diagnostics are redacted server-side).
 - **Outbound.**

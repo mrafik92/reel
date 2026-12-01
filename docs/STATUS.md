@@ -289,7 +289,7 @@ injection was found from the internet. Verified for this review:
 
 **M2 fixes re-checked**, all in the live build: #7, #8, #9, #10, #11, #12, #13, #14 and #28 close their findings.
 #15 is partly closed: library links are scoped, but Discover's availability badge and download progress are still
-server-wide. That gap is in #128, item 1.
+server-wide in the live build. 🧪 #128 scopes both (not deployed).
 
 **New tickets** (milestone M2 for the Mediums; all in Backlog):
 
@@ -298,7 +298,7 @@ server-wide. That gap is in #128, item 1.
 | Medium | #125 | 🧪 Lockout audits are sampled once per minute per IP bucket. Audit rows age out after 90 days by default. Both changes need a deploy and verification |
 | Medium | #126 | 🧪 Direct playback and its capability flag are limited to LAN or Tailscale clients with IPTV access. The network restriction needs a deploy and verification |
 | Medium | #127 | Admin powers aren't LAN-only. An admin can sign in from the internet with a password alone, and some admin-only routes are outside `/api/v1/admin` (`POST /libraries`, `/libraries/{id}/scan`, `/requests/{id}/approve` and `/decline`, takeover, session kill) |
-| Low | #128 | Bundle of hardening items: Discover availability/progress, signed URLs surviving single logout, no default stream cap, WS ticket map flush, invite codes in debug path logs, library paths shown to users, cast URL and image-scope gating, TMDB fetch concurrency, a stale `?token=` doc string |
+| Low | #128 | 🧪 Built, not deployed: Discover badge and progress scoped to the viewer; signed URLs end with their session; `REEL_MAX_SESSIONS` (32) and the invite preset for admin-created users; stale session rows pruned every minute; WS tickets capped instead of flushed; invite codes masked in logs; library paths admin-only; casting needs `can_cast`; logo/VOD-art URLs need the feature; TMDB image downloads (8) and resizes (4) capped; Arr error bodies kept in the log; JSON 404 for unknown API paths; collision-free artwork cache keys; `?token=` doc fixed. Not changed on purpose: `/people`, `/reviews` and `/images/tmdb` stay open to every user, because library title pages use them (cast, ratings) and `/images/tmdb` only serves server-signed paths |
 
 **Dependencies** (2026-11-15):
 - `cargo audit`: one vulnerability, RUSTSEC-2026-0459 (#80). One unsound warning, RUSTSEC-2026-0486 (`rustix`

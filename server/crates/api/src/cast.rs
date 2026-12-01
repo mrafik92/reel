@@ -721,7 +721,7 @@ pub async fn play_on_device(
     Json(req): Json<CastPlayRequest>,
 ) -> ApiResult<Json<CastPlayResponse>> {
     let dev = st.cast.device(&dev_id).ok_or(ApiError::NotFound)?;
-    crate::prefs::cast_ctx(&st, true, crate::prefs::CastFrom::Lan)?;
+    crate::prefs::cast_ctx(&st, &u.user, true, crate::prefs::CastFrom::Lan)?;
     let uid = u.id();
     // one cast per TV: the previous one makes room
     let old: Vec<String> = st
