@@ -5,7 +5,7 @@ import {
   type ItemSummary, type Library as Lib, type LibraryKind, type LibrarySort,
 } from "@reel/ui";
 import { api, ApiError, type BrowseLane, type LibraryFilters } from "../api";
-import { usePageFocus } from "../lib/focus";
+import { regainFocus, usePageFocus } from "../lib/focus";
 import { itemActivity } from "../lib/downloads";
 import { isAdmin } from "../lib/auth";
 import { itemHref, libraryHref } from "../lib/links";
@@ -61,11 +61,14 @@ export default function Library(props: { kind: LibraryKind }): JSX.Element {
   const pending = () => wanted() === "iptv" && vodCount.loading;
   const iptv = () => wanted() === "iptv" && vodOn();
   const setSource = (s: Source) => {
+    const fromSwitch = !!document.activeElement?.closest(".srcswitch");
     rememberSource(props.kind, s);
     setParams(
       { ...paramsFrom({}), source: s, lib: undefined, view: undefined, sort: undefined, seed: undefined, cat: undefined, q: undefined },
       { replace: true },
     );
+    // The header is rebuilt for the other source and takes the pressed segment with it (#243).
+    if (fromSwitch) regainFocus(() => el?.querySelector<HTMLElement>(".srcswitch__btn[aria-pressed='true']"));
   };
   const libCount = () => (libs() ? ofKind().reduce((a, l) => a + l.item_count, 0) : undefined);
   const [vodReady, setVodReady] = createSignal(false);

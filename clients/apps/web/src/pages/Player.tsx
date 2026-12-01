@@ -29,6 +29,7 @@ import { toast } from "../lib/toast";
 import { ErrorState } from "../components/States";
 import { CtlButton, Osd, Scrubber, Transport, Volume, useOsd, type ScrubberApi } from "../components/player/Controls";
 import { playerHeading, volumeIcon } from "../lib/playerChrome";
+import { overlayStep, type OverlayEvent } from "../lib/playerOverlay";
 import { TracksMenu } from "../components/player/TracksMenu";
 import { playHref, toPath } from "../lib/links";
 import { createDoubleTap, createTapToggle, pointerKind, zoneOf, type TapResult } from "../lib/tap";
@@ -138,6 +139,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   const [recovering, setRecovering] = createSignal<string>();
   /** Last automatic session restart after the player gave up (at most one per minute). */
   let autoRestartAt = 0;
+  /** A stream never started on this browser (#245): later sessions ask for H.264 video only. */
+  let h264Only = false;
   /**
    * Direct play failed on a native pipeline (TV, Safari): reopening the same file URL can find the
    * TV's player still stuck (#258), so later sessions of this play ask for HLS instead.
@@ -297,7 +300,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     const adaptive = !forCast && !props.source && playsHlsWithHlsJs(video) && singleFor !== quality();
     return props.source
       ? props.source.decide({ audio: o.audio, subtitle: o.subtitle ?? -1, subtitleIndex: o.subtitle, start: o.start, forCast, quality: q })
-      : decide(file!.id, { itemId: creditItem(file!, props.item.id), audio: o.audio, subtitle: o.subtitle, start: o.start, forCast, quality: q, adaptive, noDirectPlay: noDirectPlay && !forCast });
+      : decide(file!.id, { itemId: creditItem(file!, props.item.id), audio: o.audio, subtitle: o.subtitle, start: o.start, forCast, quality: q, adaptive, noDirectPlay: noDirectPlay && !forCast, h264Only: h264Only && !forCast });
   };
 
   /** (Re)start playback: decide → load. Used on open and when audio/burn-in subs change. */
@@ -415,7 +418,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       }
       const est = bandwidthEstimate();
       const variants = isAdaptive(d)
-        ? { start: d.start_variant, estimateBps: est ? est * 1000 : undefined, select: select ?? undefined }
+        ? { start: d.start_variant ?? undefined, estimateBps: est ? est * 1000 : undefined, select: select ?? undefined }
         : undefined;
       await a.load(mediaUrl(d.url)!, { startPositionSec: at || undefined, autoplay: !held, textTracks, variants });
       if (held) {
@@ -448,6 +451,14 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
 
   function wire(a: PlayerAdapter, startAt: number): void {
     let first = true;
+    let lastPos: number | undefined;
+    /** The spinner overlay follows this source's events (#133). */
+    const overlay = (e: OverlayEvent) => {
+      const next = overlayStep({ buffering: buffering(), recovering: recovering(), lastPos }, e);
+      lastPos = next.lastPos;
+      setBuffering(next.buffering);
+      setRecovering(next.recovering);
+    };
     offs.push(
       a.on("timeupdate", (t) => {
         // Stale resume point past the real end (file replaced, bad progress) → start over.
@@ -458,8 +469,13 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
             a.play().catch(() => undefined);
           }
         }
-        // An automatic restart is over once the picture moves.
-        if (recovering() && t.positionSec > startAt + 0.2 && !video.paused) setRecovering(undefined);
+        // A restart or a stall is over once the picture moves.
+        overlay({
+          type: "time",
+          pos: t.positionSec,
+          paused: nativePlane() ? !playing() : video.paused,
+          seeking: !nativePlane() && video.seeking,
+        });
         // Direct play: hls.js isn't there to measure, so refresh a stale estimate with a short probe.
         const s = session();
         if (!probed && s?.mode === "direct_play" && t.positionSec > startAt + 8 && playsHlsWithHlsJs(video) && probeDue()) {
@@ -473,7 +489,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       a.on("buffered", (b) => setBuffered(b.endSec)),
       a.on("play", () => {
         setPlaying(true);
-        setBuffering(false);
+        overlay({ type: "play" });
         held = false;
         // Back from a long pause: make sure the server still has the session (a 404 reopens it).
         if (pausedAt && Date.now() - pausedAt > RESUME_CHECK_MS) report(false);
@@ -489,7 +505,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         report(true);
       }),
       a.on("buffering", (b) => {
-        setBuffering(b);
+        overlay({ type: "buffering", on: b });
         if (b) directStall();
       }),
       a.on("variant", (v) => setVariantId(v.id)),
@@ -502,7 +518,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       // Tizen AVPlay can't show <track>s: the adapter emits cues and we draw them.
       a.on("cue", (c) => setCueHtml(c.text ? cueToHtml(c.text) : "")),
       a.on("tracks", (t) => syncNativeAudio(a, t)),
-      a.on("recovering", (r) => setRecovering(r ? r.reason : undefined)),
+      a.on("recovering", (r) => overlay({ type: "recovering", reason: r?.reason })),
       // Before the handler below: the reopen it starts must already ask for HLS (#258).
       a.on("error", (e) => {
         if (e.fatal && a === adapter && session()?.mode === "direct_play" && !playsHlsWithHlsJs(video) && !props.source) noDirectPlay = true;
@@ -511,9 +527,17 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         if (e.fatal) {
           if (a === adapter) timing?.finish("failed");
           setRecovering(undefined);
+          // The stream never started (#245: no variant this browser decodes, or no video was ever
+          // requested). Ask the server once more for H.264, which every browser decodes.
+          if (e.startup && !h264Only && !props.source && !closed) {
+            h264Only = true;
+            setRecovering("Converting to a format this device plays");
+            void start(pos() || startAt);
+            return;
+          }
           // The player's own retries are spent. The server session may be gone too (reaped while
           // the stream was stuck): open a fresh one at the same spot, once a minute at most.
-          if (Date.now() - autoRestartAt > 60_000 && !closed) {
+          if (!e.startup && Date.now() - autoRestartAt > 60_000 && !closed) {
             autoRestartAt = Date.now();
             setRecovering("Reconnecting to the server");
             void start(pos() || startAt);
