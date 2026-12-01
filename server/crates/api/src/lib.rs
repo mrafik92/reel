@@ -974,7 +974,7 @@ async fn api_not_found(
 ) -> axum::response::Response {
     let p = req.uri().path();
     if p == "/api" || p.starts_with("/api/") {
-        return error::ApiError::NotFound.into_response();
+        return axum::response::IntoResponse::into_response(error::ApiError::NotFound);
     }
     next.run(req).await
 }
@@ -1120,7 +1120,10 @@ mod tests {
             error::ApiError::Status(code, msg) => {
                 assert_eq!(code, 502);
                 assert!(msg.contains("HTTP 500"), "{msg}");
-                assert!(!msg.contains("radarr/Radarr.dll") && !msg.contains("ApiKey"), "{msg}");
+                assert!(
+                    !msg.contains("radarr/Radarr.dll") && !msg.contains("ApiKey"),
+                    "{msg}"
+                );
             }
             _ => panic!("unexpected mapping"),
         }

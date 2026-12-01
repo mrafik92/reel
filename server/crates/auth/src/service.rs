@@ -255,11 +255,12 @@ impl AuthService {
 
     /// Invalidate every signed URL issued to `user_id` so far.
     pub async fn bump_epoch(&self, user_id: i64) -> AuthResult<()> {
-        let epoch: Option<i64> =
-            sqlx::query_scalar("UPDATE users SET sign_epoch = sign_epoch + 1 WHERE id = ? RETURNING sign_epoch")
-                .bind(user_id)
-                .fetch_optional(&self.pool)
-                .await?;
+        let epoch: Option<i64> = sqlx::query_scalar(
+            "UPDATE users SET sign_epoch = sign_epoch + 1 WHERE id = ? RETURNING sign_epoch",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
         if let Some(epoch) = epoch {
             self.remember_epoch(user_id, epoch);
         }
@@ -690,13 +691,14 @@ impl AuthService {
 
     /// Delete a session; its session-bound signed URLs stop working with it (#128).
     async fn remove_session(&self, session_id: i64, owner: Option<i64>) -> AuthResult<bool> {
-        let n = sqlx::query("DELETE FROM sessions_auth WHERE id = ? AND (? IS NULL OR user_id = ?)")
-            .bind(session_id)
-            .bind(owner)
-            .bind(owner)
-            .execute(&self.pool)
-            .await?
-            .rows_affected();
+        let n =
+            sqlx::query("DELETE FROM sessions_auth WHERE id = ? AND (? IS NULL OR user_id = ?)")
+                .bind(session_id)
+                .bind(owner)
+                .bind(owner)
+                .execute(&self.pool)
+                .await?
+                .rows_affected();
         Ok(n > 0)
     }
 

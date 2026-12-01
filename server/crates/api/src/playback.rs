@@ -235,8 +235,12 @@ pub(crate) fn single_variant(
 }
 
 /// Refuse a new playback session past the user's `max_streams` or the server-wide
-/// `max_sessions` (#128): every live library/VOD session counts, transcoded or not.
-pub(crate) async fn check_stream_caps(st: &AppState, user: &reel_auth::User) -> ApiResult<()> {
+/// `max_sessions` (#128): every live library/VOD session counts, transcoded or not. Returns the
+/// user's live sessions.
+pub(crate) async fn check_stream_caps(
+    st: &AppState,
+    user: &reel_auth::User,
+) -> ApiResult<Vec<reel_playback::session::SessionInfo>> {
     let all = st.playback.list().await;
     if let Some(max) = user.limits.max_streams {
         if all.iter().filter(|s| s.user_id == user.id).count() as i64 >= max {
@@ -251,7 +255,7 @@ pub(crate) async fn check_stream_caps(st: &AppState, user: &reel_auth::User) -> 
             "The server is playing its maximum of {cap} streams; try again when one ends"
         )));
     }
-    Ok(())
+    Ok(all.into_iter().filter(|s| s.user_id == user.id).collect())
 }
 
 /// Re-deciding for the same file on the same device (quality switch, resume position) replaces
@@ -334,7 +338,7 @@ pub async fn decide_playback(
     replace_previous(&st, u.id(), &req.device_id, file_id).await;
     let limits = &u.user.limits;
     let max_bitrate_kbps = limits.max_bitrate_kbps;
-    check_stream_caps(&st, &u.user).await?;
+    let mine = check_stream_caps(&st, &u.user).await?;
     // automatic audio/subtitle choice (client indexes override)
     let prefs = crate::prefs::load(&st, u.id()).await;
     let original = if crate::prefs::wants_original(&prefs) {

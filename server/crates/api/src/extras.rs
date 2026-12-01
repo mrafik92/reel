@@ -370,5 +370,7 @@ pub async fn list_downloads(
     u: AuthUser,
 ) -> ApiResult<Json<Vec<DownloadDto>>> {
     let items = st.requests.downloads().await?;
-    Ok(Json(downloads_for(&st, &u.user, u.session_id, &items).await))
+    Ok(Json(
+        downloads_for(&st, &u.user, u.session_id, &items).await,
+    ))
 }

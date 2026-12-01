@@ -11,7 +11,11 @@ use axum::{Json, extract::State};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use crate::{AppState, auth::AuthUser, error::{ApiError, ApiResult, ErrorBody}};
+use crate::{
+    AppState,
+    auth::AuthUser,
+    error::{ApiError, ApiResult, ErrorBody},
+};
 
 const MAX_PENDING_TICKETS: usize = 10_000;
 const MAX_PENDING_TICKETS_PER_USER: usize = 8;
@@ -107,13 +111,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ticket_limit_preserves_pending_tickets() {
+    fn a_ticket_flood_never_drops_other_users_tickets() {
+        // #128: past 10,000 pending tickets the map used to be cleared, so anyone signed in could
+        // make every other user's WebSocket handshake fail
         let hub = WsHub::default();
-        let other = hub.issue(2, 20).unwrap();
+        let other = hub.issue(1, 10).unwrap();
+        // one account is capped at a few pending tickets …
         for _ in 0..MAX_PENDING_TICKETS_PER_USER {
-            assert!(hub.issue(1, 10).is_some());
+            assert!(hub.issue(2, 20).is_some());
         }
-        assert!(hub.issue(1, 10).is_none());
-        assert_eq!(hub.redeem(&other), Some((2, 20)));
+        assert!(hub.issue(2, 20).is_none());
+        // … and many accounts together at the global cap: new tickets are refused, none dropped
+        for user in 100..(100 + MAX_PENDING_TICKETS as i64) {
+            hub.issue(user, user);
+        }
+        assert!(hub.issue(99_999, 1).is_none());
+        assert_eq!(hub.redeem(&other), Some((1, 10)));
     }
 }

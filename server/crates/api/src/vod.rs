@@ -518,7 +518,7 @@ async fn list(
     kind: &'static str,
     q: VodListQuery,
 ) -> ApiResult<VodPage> {
-    let sg = st.signer(&u);
+    let sg = st.signer(u);
     let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let (key, desc, text) = match q.sort.as_deref().unwrap_or("added") {
         "added" => ("COALESCE(m.added_at, 0)", true, false),
@@ -647,7 +647,7 @@ async fn one_card(st: &AppState, u: &AuthUser, kind: &'static str, id: i64) -> A
     .fetch_optional(&st.db)
     .await?
     .ok_or(ApiError::NotFound)?;
-    let mut cards = vec![card_from_row(kind, &row, &st.signer(&u))];
+    let mut cards = vec![card_from_row(kind, &row, &st.signer(u))];
     attach_library(st, u, &mut cards).await?;
     Ok(cards.remove(0))
 }
@@ -944,7 +944,7 @@ async fn lane_cards(
         q = q.bind(c);
     }
     let rows = q.fetch_all(&st.db).await?;
-    let sg = st.signer(&u);
+    let sg = st.signer(u);
     let mut cards: Vec<VodCard> = rows.iter().map(|r| card_from_row(kind, r, &sg)).collect();
     attach_library(st, u, &mut cards).await?;
     Ok(cards)
@@ -1041,7 +1041,7 @@ pub(crate) async fn search_cards(
     if needle.is_empty() {
         return Ok(vec![]);
     }
-    let sg = st.signer(&u);
+    let sg = st.signer(u);
     let like = format!(
         "%{}%",
         needle
@@ -1287,8 +1287,7 @@ pub async fn vod_play(
     let target = targets.swap_remove(pick);
     // re-deciding the same title on the same device replaces the previous playback
     crate::playback::replace_previous(&st, u.id(), &req.device_id, vod_file_id(kind, req.id)).await;
-    let limits = &u.user.limits;
-    crate::playback::check_stream_caps(&st, &u.user).await?;
+    let mine = crate::playback::check_stream_caps(&st, &u.user).await?;
     // provider connection budget (shared with live TV)
     let takeover = u.is_admin() && req.takeover.unwrap_or(false);
     let release_cb: Arc<dyn Fn(Option<String>) + Send + Sync> = {
@@ -1448,7 +1447,7 @@ async fn vod_play_inner(
             user_agent: target.user_agent.clone(),
         })
         .await?;
-    let sg = st.signer(&u);
+    let sg = st.signer(u);
     let ttl = if cast.is_some() {
         crate::prefs::Cast::ttl(st)
     } else {

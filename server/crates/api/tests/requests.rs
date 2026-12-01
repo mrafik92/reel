@@ -230,9 +230,10 @@ async fn discover_download_progress_is_only_shown_to_the_requester() {
         .await;
     Mock::given(method("GET"))
         .and(path("/api/v3/queue"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(
-            json!({"page":1,"pageSize":100,"totalRecords":0,"records":[]}),
-        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"page":1,"pageSize":100,"totalRecords":0,"records":[]})),
+        )
         .mount(&radarr)
         .await;
     let e = env(&tmdb, true).await;

@@ -933,18 +933,25 @@ async fn signed_urls_end_with_the_session_that_got_them() {
     assert_eq!(s, 204);
     assert_eq!(status(&phone_url).await, 401, "signed out");
     assert_eq!(status(&tv_url).await, 206, "the TV keeps playing");
-    // the session id can't be dropped or swapped to revive the URL
+    // the session id can't be dropped or swapped to revive the URL (direct URLs also carry the
+    // playback session as `s=`: the two must not clash)
     let s_param = |u: &str| {
         u.split('&')
-            .find(|p| p.starts_with("s="))
+            .find(|p| p.starts_with("ses="))
             .unwrap()
             .to_string()
     };
-    assert_eq!(status(&phone_url.replace(&format!("&{}", s_param(&phone_url)), "")).await, 401);
-    assert_eq!(status(&phone_url.replace(&s_param(&phone_url), &s_param(&tv_url))).await, 401);
+    assert_eq!(
+        status(&phone_url.replace(&format!("&{}", s_param(&phone_url)), "")).await,
+        401
+    );
+    assert_eq!(
+        status(&phone_url.replace(&s_param(&phone_url), &s_param(&tv_url))).await,
+        401
+    );
 
     // revoking a session from another device ends its URLs too
-    let tv_session: i64 = s_param(&tv_url)[2..].parse().unwrap();
+    let tv_session: i64 = s_param(&tv_url)[4..].parse().unwrap();
     let (s, _) = send(
         &e.admin,
         "DELETE",
@@ -962,7 +969,7 @@ async fn signed_urls_valid_expired_tampered() {
     let (_, item, file) = seed_library(&e, "Alpha").await;
     let (_, d) = get(&e.admin, &format!("/api/v1/items/{item}")).await;
     let url = d["files"][0]["url"].as_str().unwrap().to_string();
-    assert!(url.contains("?exp=") && url.contains("&u=1&s="), "{url}");
+    assert!(url.contains("?exp=") && url.contains("&u=1&ses="), "{url}");
 
     let fetch = |u: String| async {
         raw_call(
@@ -1015,6 +1022,7 @@ async fn signed_urls_valid_expired_tampered() {
         e.state.auth.signing_key(),
         &format!("direct:{file}"),
         1,
+        None,
         0,
         now - 10,
     );
@@ -1355,7 +1363,13 @@ async fn server_session_cap_default_user_limits_and_stale_rows() {
     assert_eq!(decide("tv").await.0, 200);
     let (s, v) = decide("phone").await;
     assert_eq!(s, 429, "{v}");
-    assert!(v["error"].as_str().unwrap().contains("maximum of 1 streams"), "{v}");
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap()
+            .contains("maximum of 1 streams"),
+        "{v}"
+    );
 
     // a user created by an admin without limits gets the invite preset, not "unlimited"
     let (s, u) = send(

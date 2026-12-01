@@ -1,7 +1,8 @@
 //! HMAC-SHA256 signed, expiring URL capabilities for media endpoints.
 //!
 //! A signature covers `(scope, user, session, expiry)`. A URL handed to a signed-in device names
-//! that device's session (`s=`), so signing out or revoking the session ends its URLs too (#128). `scope` names the resource
+//! that device's session (`ses=`; `s=` is the playback session on direct-play URLs), so signing
+//! out or revoking that session ends its URLs too (#128). `scope` names the resource
 //! (`direct:12`, `stream:<session>`, `subs:7`, `img:poster:3`), so one signature also covers
 //! sub-resources such as HLS segments, and survives changes of non-security parameters
 //! (e.g. the image width).
@@ -34,7 +35,7 @@ fn mac(
     // bumped on password change / reset / revoke-all / disable: invalidates every URL signed before
     m.update(&epoch.to_be_bytes());
     m.update(&exp.to_be_bytes());
-    // a session-bound URL has 8 more bytes, so `s=` can't be stripped or swapped without the key
+    // a session-bound URL has 8 more bytes, so `ses=` can't be stripped or swapped without the key
     if let Some(s) = session {
         m.update(&s.to_be_bytes());
     }
@@ -100,7 +101,7 @@ impl UrlSigner {
         }
     }
 
-    /// Query string (`exp=…&u=…&s=…&sig=…`) valid for `ttl` seconds. `exp` is rounded up to a
+    /// Query string (`exp=…&u=…&ses=…&sig=…`) valid for `ttl` seconds. `exp` is rounded up to a
     /// multiple of `quantum` seconds so repeated calls yield identical (cacheable) URLs.
     pub fn query(&self, scope: &str, ttl: i64, quantum: i64) -> String {
         let now = now_unix();
@@ -108,7 +109,7 @@ impl UrlSigner {
         let exp = ((now + ttl + q - 1) / q) * q;
         let sig = sign(&self.key, scope, self.user, self.session, self.epoch, exp);
         match self.session {
-            Some(s) => format!("exp={exp}&u={}&s={s}&sig={sig}", self.user),
+            Some(s) => format!("exp={exp}&u={}&ses={s}&sig={sig}", self.user),
             None => format!("exp={exp}&u={}&sig={sig}", self.user),
         }
     }
@@ -155,12 +156,39 @@ mod tests {
     fn the_session_is_part_of_the_signature() {
         let key = b"k".repeat(32);
         let bound = sign(&key, "direct:1", 7, Some(42), 0, 2_000);
-        assert!(verify(&key, "direct:1", 7, Some(42), 0, 2_000, &bound, 1_000));
-        // dropping `s=` or naming another session doesn't verify
+        assert!(verify(
+            &key,
+            "direct:1",
+            7,
+            Some(42),
+            0,
+            2_000,
+            &bound,
+            1_000
+        ));
+        // dropping `ses=` or naming another session doesn't verify
         assert!(!verify(&key, "direct:1", 7, None, 0, 2_000, &bound, 1_000));
-        assert!(!verify(&key, "direct:1", 7, Some(43), 0, 2_000, &bound, 1_000));
+        assert!(!verify(
+            &key,
+            "direct:1",
+            7,
+            Some(43),
+            0,
+            2_000,
+            &bound,
+            1_000
+        ));
         let unbound = sign(&key, "direct:1", 7, None, 0, 2_000);
-        assert!(!verify(&key, "direct:1", 7, Some(42), 0, 2_000, &unbound, 1_000));
+        assert!(!verify(
+            &key,
+            "direct:1",
+            7,
+            Some(42),
+            0,
+            2_000,
+            &unbound,
+            1_000
+        ));
     }
 
     #[test]
@@ -170,7 +198,10 @@ mod tests {
             s.query("img:poster:1", 3600, 86_400),
             s.query("img:poster:1", 3600, 86_400)
         );
-        assert!(s.query("img:poster:1", 3600, 86_400).contains("&u=3&s=9&sig="));
+        assert!(
+            s.query("img:poster:1", 3600, 86_400)
+                .contains("&u=3&ses=9&sig=")
+        );
         assert!(s.url("/x?w=1", "a", 60, 1).contains("?w=1&exp="));
     }
 }

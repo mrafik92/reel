@@ -208,7 +208,8 @@ pub(crate) async fn scope_cards<'a>(
     cards: impl IntoIterator<Item = &'a mut DiscoverCardDto>,
 ) -> ApiResult<()> {
     let mut cards: Vec<&mut DiscoverCardDto> = cards.into_iter().collect();
-    let in_library = |a: Availability| matches!(a, Availability::Available | Availability::Partially);
+    let in_library =
+        |a: Availability| matches!(a, Availability::Available | Availability::Partially);
     for media in [MediaTypeDto::Movie, MediaTypeDto::Tv] {
         if !user.is_admin() {
             let ids: Vec<i64> = cards
@@ -594,10 +595,7 @@ pub async fn create_request(
             },
         )
         .await?;
-    Ok((
-        StatusCode::CREATED,
-        Json(request_dto(&r, &st.signer(&u))),
-    ))
+    Ok((StatusCode::CREATED, Json(request_dto(&r, &st.signer(&u)))))
 }
 
 /// Approve a pending request and push it to Radarr/Sonarr.
@@ -620,7 +618,7 @@ pub async fn approve_request(
         serde_json::Value::Null,
     )
     .await;
-    Ok(Json(request_dto(&r, &st.signer(&a.0))))
+    Ok(Json(request_dto(&r, &st.signer(&a))))
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -651,7 +649,7 @@ pub async fn decline_request(
         serde_json::Value::Null,
     )
     .await;
-    Ok(Json(request_dto(&r, &st.signer(&a.0))))
+    Ok(Json(request_dto(&r, &st.signer(&a))))
 }
 
 /// Search again for a `not_found` / `failed` / `stalled` request.

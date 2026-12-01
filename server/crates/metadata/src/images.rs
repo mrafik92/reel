@@ -521,7 +521,9 @@ mod tests {
         let tasks: Vec<_> = (0..40)
             .map(|i| {
                 let c = c.clone();
-                tokio::spawn(async move { c.get(ImageKind::Poster, &format!("/p{i}.jpg"), 0).await })
+                tokio::spawn(
+                    async move { c.get(ImageKind::Poster, &format!("/p{i}.jpg"), 0).await },
+                )
             })
             .collect();
         for t in tasks {

@@ -314,12 +314,12 @@ async fn signed_urls_die_when_the_user_changes_password_is_reset_disabled_or_rev
             auth.verify_signature(
                 "direct:1",
                 uid,
-                q.get("s").map(|s| s.parse().unwrap()),
+                q.get("ses").map(|s| s.parse().unwrap()),
                 q["exp"].parse().unwrap(),
                 &q["sig"],
             )
-                .await
-                .is_ok()
+            .await
+            .is_ok()
         }
     };
     let (bob, cy, di, ed) = (
@@ -1479,7 +1479,8 @@ async fn cast_urls_and_provider_artwork_follow_the_permissions() {
             assert_eq!(s, StatusCode::OK, "{v}");
         }
     };
-    set(json!({"iptv_access": true, "vod_access": true, "can_request": false, "can_cast": false})).await;
+    set(json!({"iptv_access": true, "vod_access": true, "can_request": false, "can_cast": false}))
+        .await;
     let (s, v) = api(
         &user,
         "POST",
@@ -1491,15 +1492,18 @@ async fn cast_urls_and_provider_artwork_follow_the_permissions() {
     let (s, v) = api(&user, "POST", "/api/v1/playback/abc/cast-url", None).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
 
-    // artwork URLs signed while the user had access …
+    // a permission change already voids earlier URLs (sign_epoch); the scope check also refuses
+    // a logo/artwork URL signed for an account without IPTV/VOD access
+    set(
+        json!({"iptv_access": false, "vod_access": false, "can_request": false, "can_cast": false}),
+    )
+    .await;
     let sg = e.state.auth.signer(uid, None);
     let logo = format!("/api/v1/iptv/logo/1?{}", sg.query("logo:1", 3600, 1));
     let still = format!(
         "/api/v1/vod/images/episode_still/1?{}",
         sg.query("vodimg:episode_still:1", 3600, 1)
     );
-    // … no longer open once it is taken away
-    set(json!({"iptv_access": false, "vod_access": false, "can_request": false, "can_cast": false})).await;
     for uri in [&logo, &still] {
         let (s, v) = api(&e.raw, "GET", uri, None).await;
         assert_eq!(s, StatusCode::FORBIDDEN, "{uri}: {v}");
