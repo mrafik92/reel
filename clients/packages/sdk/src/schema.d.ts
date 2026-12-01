@@ -4681,12 +4681,18 @@ export interface components {
             progress?: number | null;
             /**
              * Format: double
-             * @description 0–10
+             * @description The provider's own score, 0–10.
              */
             rating?: number | null;
             title: string;
             /** Format: int64 */
             tmdb_id?: number | null;
+            /**
+             * Format: double
+             * @description TMDB user score, 0–10, from Reel's cache (absent until the background lookup ran, or
+             *     when the title has no TMDB match or too few votes).
+             */
+            tmdb_rating?: number | null;
             /** Format: int64 */
             year?: number | null;
         };

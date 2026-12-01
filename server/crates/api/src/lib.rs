@@ -34,6 +34,7 @@ mod stream;
 mod trickplay;
 pub mod vod;
 pub mod vod_genres;
+pub mod vod_ratings;
 pub mod ws;
 
 use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
