@@ -10,13 +10,15 @@ import "@reel/ui/src/styles/ui.css";
 import "./styles/app.css";
 import "./styles/features.css";
 import "./styles/people.css";
-import { HASH_ROUTING, TV } from "./lib/mode";
+import { HASH_ROUTING, NEXT, TV } from "./lib/mode";
 import { Shell } from "./app/Shell";
 import Home from "./pages/Home";
 import Library from "./pages/Library";
 import Item from "./pages/Item";
 import { Connect, Invite, Login, Setup } from "./pages/Auth";
 
+// Epic #349's Home, behind `?next=1` until it replaces Home.
+const NextHome = lazy(() => import("./pages/NextHome"));
 const Player = lazy(() => import("./pages/Player"));
 const Search = lazy(() => import("./pages/Search"));
 const Discover = lazy(() => import("./pages/Discover"));
@@ -52,7 +54,7 @@ function Routes() {
       <Route path="/setup" component={Setup} />
       <Route path="/connect" component={Connect} />
       <Route path="/invite/:code" component={Invite} />
-      <Route path="/" component={Home} />
+      <Route path="/" component={NEXT ? NextHome : Home} />
       <Route path="/movies" component={() => <Library kind="movies" />} />
       <Route path="/shows" component={() => <Library kind="shows" />} />
       <Route path="/item/:id" component={Item} />

@@ -65,6 +65,8 @@ The admin **Retry all** action in Requests → Problems is deployed (`b12243d`) 
 
 ## Built but not exercised for real (🧪)
 
+- **Streaming-style Home, TV row engine (#354, epic #349):** built behind `?next=1` and off by default. Rows snap, focus stays in the first slot, Back returns to the first row, a held arrow moves at most one step per 120 ms; geometry, row memory and the key limiter are unit-tested. In desktop Chrome at 1920×1080 with 4× and 6× CPU throttling (mock mode, dev build), a row step and a snap ran at 60 fps and the movement started 2–11 ms after the key. Not yet measured on the webOS TV or the Google TV app (#360), not checked against the live server.
+
 - **Chromium 68 web build** (#304, deployed in `4c73e9d`): the production bundle supplies the built-ins it needs and targets Chromium 68 syntax. The clients job rejects chunks with newer syntax (optional chaining, `??`, class fields) and checks Home, IPTV browsing and Live TV in current Chromium with newer APIs removed. A native Chromium 68 engine and real TV playback still need verification.
 
 - **Title logo art and taglines** (#350): built and tested in CI (logo choice, the wanted-only worker, PNG resizes with alpha, the fields on library, IPTV and Discover responses). Not yet checked on the live server: that logos show for real library and IPTV titles, and how long the first worker pass over the library takes. Nothing displays them until the TV interface tickets (#355, #171) land.
