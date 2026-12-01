@@ -3,11 +3,13 @@ import { useNavigate } from "@solidjs/router";
 import { Backdrop, Icon, Sheet } from "@reel/ui";
 import { AMBIENT_W, useAmbientArt } from "../lib/ambient";
 import { TV } from "../lib/mode";
+import { outsideClick } from "../lib/outsideClick";
 
 /**
  * The title page's frame: the title's art, stretched and dimmed, fills the page behind one glass
  * sheet. `head` sits over the lower part of the sheet's backdrop. Still a route (#173 is the true
- * overlay), so ✕ just goes back. TV has no ✕: Back on the remote does the same.
+ * overlay), so ✕ just goes back. TV has no ✕: Back on the remote does the same. A click on the empty
+ * space around the sheet closes it too (#373); phones have no such space, the sheet is full width.
  */
 export function TitleSheet(props: { backdrop?: string | null; head: JSX.Element; children?: JSX.Element }): JSX.Element {
   const navigate = useNavigate();
@@ -16,6 +18,8 @@ export function TitleSheet(props: { backdrop?: string | null; head: JSX.Element;
     if (window.history.length > 1) window.history.back();
     else navigate("/");
   };
+  // The phone layout (≤ 760 px) is full width: a tap under a short sheet must not leave the page.
+  const outside = outsideClick(close, () => !window.matchMedia || !window.matchMedia("(max-width: 760px)").matches);
   return (
     <>
       <div class="title-ambient" aria-hidden="true">
@@ -24,6 +28,7 @@ export function TitleSheet(props: { backdrop?: string | null; head: JSX.Element;
         </Show>
         <div class="title-ambient__fade" />
       </div>
+      <div class="tsheet-wrap" onMouseDown={outside.onMouseDown} onClick={outside.onClick}>
       <article class="tsheet glass">
         <Show when={!TV}>
           <button type="button" class="iconbtn tsheet__close glass" aria-label="Close" title="Close" onClick={close}>
@@ -36,6 +41,7 @@ export function TitleSheet(props: { backdrop?: string | null; head: JSX.Element;
         </div>
         {props.children}
       </article>
+      </div>
     </>
   );
 }
