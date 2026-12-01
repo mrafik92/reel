@@ -252,11 +252,7 @@ pub async fn pick(
         check_library(&st, &u, l).await?;
     }
     let vis = vis_json(&st.visible(&u.user).await?);
-    let (sel, frm, sg) = (
-        summary_select(u.id()),
-        summary_from(u.id()),
-        st.signer(u.id()),
-    );
+    let (sel, frm, sg) = (summary_select(u.id()), summary_from(u.id()), st.signer(&u));
     let (fsql, fbinds) = filters.sql(u.id());
     let mut sql = format!(
         "{sel}{frm} WHERE i.kind IN ('movie','show') AND {}",
@@ -402,11 +398,7 @@ pub async fn browse_lanes(
             }
         }
     };
-    let (sel, frm, sg) = (
-        summary_select(u.id()),
-        summary_from(u.id()),
-        st.signer(u.id()),
-    );
+    let (sel, frm, sg) = (summary_select(u.id()), summary_from(u.id()), st.signer(&u));
     let rows: Vec<SqliteRow> = sqlx::query(&format!(
         "{sel}, i.tmdb_id AS tmdb, w.last_played_at AS lpa{frm} \
          WHERE i.library_id = ? AND i.kind IN ('movie','show')"
@@ -678,7 +670,7 @@ pub async fn search_all(
     }
     let limit = q.limit.unwrap_or(20).clamp(1, 100) as usize;
     let vis = vis_json(&st.visible(&u.user).await?);
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
 
     // ── library: titles + cast/crew names ──
     let titles: Vec<(i64, String, f64)> = sqlx::query_as(&format!(

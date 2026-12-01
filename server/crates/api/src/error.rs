@@ -109,6 +109,16 @@ impl From<reel_requests::Error> for ApiError {
             StatusCode::from_u16(e.http_status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         match e {
             reel_requests::Error::Db(e) => Self::Internal(e.to_string()),
+            // the body is the Arr's or download client's own error page: it can name hosts, paths
+            // and versions, so it goes to the log, not to whoever made the request (#128)
+            reel_requests::Error::Remote { status, body } => {
+                let body: String = body.chars().take(500).collect();
+                tracing::warn!(status, %body, "Radarr/Sonarr or download client error");
+                Self::Status(
+                    code,
+                    format!("Radarr/Sonarr or the download client answered with HTTP {status}"),
+                )
+            }
             e => Self::Status(code, e.to_string()),
         }
     }

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use reel_metadata::{TmdbClient, matcher::normalize, tmdb::SearchResult};
+use reel_metadata::{TmdbClient, vod_match::match_title};
 use sqlx::SqlitePool;
 
 type Movie = (i64, String, Option<i32>, Option<i64>);
@@ -36,14 +36,10 @@ async fn backfill_one(db: &SqlitePool, tmdb: &TmdbClient) -> anyhow::Result<bool
         return Ok(false);
     };
 
-    let mut matched_id = existing_id;
-    if existing_id.is_none() && !normalize(&title).is_empty() {
-        let results = tmdb.search_movie(&title, year).await?;
-        // If results span several pages, an unseen exact match could make this ambiguous.
-        if results.total_pages <= 1 {
-            matched_id = exact_match(&title, year, &results.results);
-        }
-    }
+    let matched_id = match existing_id {
+        Some(id) => Some(id),
+        None => match_title(tmdb, false, &title, year).await?,
+    };
 
     let mut genres = None;
     if let Some(tmdb_id) = matched_id {
@@ -69,7 +65,8 @@ async fn backfill_one(db: &SqlitePool, tmdb: &TmdbClient) -> anyhow::Result<bool
          AND COALESCE(genres, '') = '' AND title = ? AND year IS ? AND tmdb_id IS ?",
     )
     .bind(&genres)
-    .bind(matched_id.filter(|_| genres.is_some()))
+    // Keep the match even without genres: the ratings backfill (#138) skips titles searched here.
+    .bind(matched_id)
     .bind(id)
     .bind(title)
     .bind(year)
@@ -79,53 +76,9 @@ async fn backfill_one(db: &SqlitePool, tmdb: &TmdbClient) -> anyhow::Result<bool
     Ok(true)
 }
 
-fn exact_match(title: &str, year: Option<i32>, results: &[SearchResult]) -> Option<i64> {
-    let title = normalize(title);
-    if title.is_empty() {
-        return None;
-    }
-    let mut matches = results.iter().filter(|result| {
-        result
-            .year()
-            .is_some_and(|candidate_year| year.is_none_or(|year| candidate_year == year))
-            && (normalize(result.display_title()) == title
-                || result
-                    .original_display_title()
-                    .is_some_and(|name| normalize(name) == title))
-    });
-    let first = matches.next()?;
-    matches
-        .all(|result| result.id == first.id)
-        .then_some(first.id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn hit(id: i64, title: &str, date: &str) -> SearchResult {
-        SearchResult {
-            id,
-            title: Some(title.into()),
-            release_date: Some(date.into()),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn only_accepts_unambiguous_matches_from_the_same_year() {
-        let hits = [
-            hit(1, "The Thing", "1982-06-25"),
-            hit(2, "The Thing", "2011-10-14"),
-        ];
-        assert_eq!(exact_match("The Thing!", Some(1982), &hits), Some(1));
-        assert_eq!(exact_match("Thing", Some(1982), &hits), None);
-        assert_eq!(exact_match("The Thing", Some(1983), &hits), None);
-        assert_eq!(exact_match("The Thing", None, &hits), None);
-        assert_eq!(exact_match("The Thing", None, &hits[..1]), Some(1));
-        let ambiguous = [hits[0].clone(), hit(3, "The Thing", "1982-01-01")];
-        assert_eq!(exact_match("The Thing", Some(1982), &ambiguous), None);
-    }
 
     #[tokio::test]
     async fn backfill_persists_genres_and_skips_completed_movies() {

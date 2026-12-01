@@ -239,6 +239,7 @@ export async function request<T>(method: string, path: string, o: RequestOptions
 export const http = {
   get: <T>(p: string, query?: Query, o?: RequestOptions) => request<T>("GET", p, { ...o, query }),
   post: <T>(p: string, body?: unknown, o?: RequestOptions) => request<T>("POST", p, { ...o, body }),
+  put: <T>(p: string, body?: unknown, o?: RequestOptions) => request<T>("PUT", p, { ...o, body }),
   patch: <T>(p: string, body?: unknown, o?: RequestOptions) => request<T>("PATCH", p, { ...o, body }),
   del: <T>(p: string, o?: RequestOptions) => request<T>("DELETE", p, o),
 };

@@ -75,6 +75,7 @@ async fn main() -> anyhow::Result<()> {
             let tmdb = TmdbClient::new(key);
             state = state.with_tmdb(tmdb.clone());
             reel_api::vod_genres::spawn(pool.clone(), tmdb.clone());
+            reel_api::vod_ratings::spawn(pool.clone(), tmdb.clone());
             reel_metadata::trailers::spawn(pool.clone(), tmdb.clone());
             Enricher::new(tmdb)
         }
@@ -96,6 +97,8 @@ async fn main() -> anyhow::Result<()> {
     state.restart_watcher().await;
     bootstrap_libraries(&state).await;
     state.spawn_library_reconciliation();
+    state.spawn_trickplay();
+    state.spawn_skip_detection();
 
     let listener = tokio::net::TcpListener::bind(&config.bind).await?;
     tracing::info!("reel-server listening on {}", listener.local_addr()?);

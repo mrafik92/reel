@@ -33,6 +33,7 @@ use crate::{
     error::{ApiError, ApiResult, ErrorBody},
     playback::{DecideResponse, SubtitleOption},
     requests::tmdb_image,
+    vod_ratings::{self, TmdbDetails},
 };
 
 pub mod continuation;
@@ -137,14 +138,49 @@ impl AppState {
         self.iptv.live.vod_reap(&alive)
     }
 
-    /// Background task: [`Self::vod_reap`] every few seconds.
+    /// Delete `playback_sessions` rows whose session is gone (idle-reaped without an explicit
+    /// stop). They used to stay until an admin opened the sessions list (#128).
+    pub async fn prune_session_rows(&self) -> usize {
+        let alive: Vec<String> = self
+            .playback
+            .list()
+            .await
+            .into_iter()
+            .map(|s| s.id)
+            .collect();
+        let alive = serde_json::to_string(&alive).unwrap_or_else(|_| "[]".into());
+        // a row inserted after `alive` was read is younger than a minute: leave it for next time
+        let stale = "started_at < unixepoch() - 60 AND (session_key IS NULL \
+                     OR session_key NOT IN (SELECT value FROM json_each(?)))";
+        // read first: an idle server shouldn't take the SQLite writer every minute
+        let n: i64 = sqlx::query_scalar(&format!(
+            "SELECT count(*) FROM playback_sessions WHERE {stale}"
+        ))
+        .bind(&alive)
+        .fetch_one(&self.db)
+        .await
+        .unwrap_or(0);
+        if n == 0 {
+            return 0;
+        }
+        sqlx::query(&format!("DELETE FROM playback_sessions WHERE {stale}"))
+            .bind(&alive)
+            .execute(&self.db)
+            .await
+            .map_or(0, |r| r.rows_affected() as usize)
+    }
+
+    /// Background task: [`Self::vod_reap`] every few seconds, stale session rows every minute.
     pub fn spawn_vod_reaper(&self) {
         let st = self.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(5));
-            loop {
+            for n in 0u64.. {
                 tick.tick().await;
                 st.vod_reap().await;
+                if n % 12 == 11 {
+                    st.prune_session_rows().await;
+                }
             }
         });
     }
@@ -169,9 +205,13 @@ pub struct VodCard {
     pub year: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub poster_url: Option<String>,
-    /// 0–10
+    /// The provider's own score, 0–10.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rating: Option<f64>,
+    /// TMDB user score, 0–10, from Reel's cache (absent until the background lookup ran, or
+    /// when the title has no TMDB match or too few votes).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tmdb_rating: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub genres: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -194,10 +234,48 @@ pub struct VodPage {
     pub next_cursor: Option<String>,
 }
 
+/// One catalog entry of a title the provider lists several times (#137). The tags come from the
+/// provider's name.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct VodVersion {
+    /// Movie or series id of this entry.
+    pub id: i64,
+    /// The provider's name, as listed.
+    pub name: String,
+    /// `4K` | `1080p` | `HD` | `720p` | `SD`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quality: Option<String>,
+    /// e.g. `English`, `Multi-audio`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// `HEVC` | `H.264` | `AV1`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub codec: Option<String>,
+    /// `HDR` | `Dolby Vision`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hdr: Option<String>,
+    /// e.g. `Director’s cut`, `Extended cut`, `IMAX`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub container: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runtime_s: Option<i64>,
+    /// The provider category it's listed in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct VodMovieDetail {
     #[serde(flatten)]
     pub card: VodCard,
+    /// Every version of this title, best first; empty when there's only this one (#137).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<VodVersion>,
+    /// The version this user last played, when it's one of `versions`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preferred_version_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overview: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -246,6 +324,12 @@ pub struct VodSeason {
 pub struct VodSeriesDetail {
     #[serde(flatten)]
     pub card: VodCard,
+    /// Every version of this show, best first; empty when there's only this one (#137).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<VodVersion>,
+    /// The version this user last played an episode of, when it's one of `versions`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preferred_version_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overview: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -308,19 +392,47 @@ fn split_genres(g: Option<String>) -> Option<Vec<String>> {
     .filter(|v| !v.is_empty())
 }
 
-fn movie_from(uid: i64) -> String {
-    format!(
-        "vod_movies m LEFT JOIN vod_watch w ON w.user_id = {uid} AND w.kind = 'movie' AND w.item_id = m.id"
-    )
+fn card_from(kind: &str, uid: i64) -> String {
+    let table = if kind == "movie" {
+        format!(
+            "vod_movies m LEFT JOIN vod_watch w ON w.user_id = {uid} AND w.kind = 'movie' AND w.item_id = m.id"
+        )
+    } else {
+        "vod_series m".into()
+    };
+    format!("{table} LEFT JOIN vod_tmdb_ratings r ON r.kind = '{kind}' AND r.tmdb_id = m.tmdb_id")
+}
+
+fn table_of(kind: &str) -> &'static str {
+    if kind == "movie" {
+        "vod_movies"
+    } else {
+        "vod_series"
+    }
+}
+
+/// One card per title (#137): the first version of each title or, when browsing one category,
+/// the best version that category has. Rows not grouped yet (`group_key` NULL) always show.
+fn one_per_title(kind: &str, by_category: bool) -> String {
+    if by_category {
+        format!(
+            " AND NOT EXISTS (SELECT 1 FROM {} o WHERE o.group_key = m.group_key \
+             AND o.category_id = m.category_id AND o.missing = 0 AND o.duplicate = 0 \
+             AND o.group_rank < m.group_rank)",
+            table_of(kind)
+        )
+    } else {
+        " AND m.group_rank = 0".into()
+    }
 }
 
 /// Columns shared by both kinds (+ watch columns for movies).
 fn card_cols(kind: &str) -> &'static str {
     if kind == "movie" {
-        "m.id, m.title, m.year, m.poster, m.rating, m.genres, m.tmdb_id, m.category_id, \
+        "m.id, m.title, m.year, m.poster, m.rating, r.score AS tmdb_rating, m.genres, m.tmdb_id, m.category_id, \
          w.position_s AS pos, CAST(COALESCE(w.duration_s, m.runtime_s) AS REAL) AS dur, COALESCE(w.played, 0) AS played"
     } else {
-        "m.id, m.title, m.year, m.poster, m.rating, m.genres, m.tmdb_id, m.category_id, \
+        "m.id, m.title, m.year, m.poster, m.rating, r.score AS tmdb_rating, m.genres, m.tmdb_id, m.category_id, \
          NULL AS pos, NULL AS dur, 0 AS played"
     }
 }
@@ -342,6 +454,8 @@ fn card_from_row(kind: &str, r: &SqliteRow, sg: &reel_auth::UrlSigner) -> VodCar
         year: r.get("year"),
         poster_url: poster.map(|_| vod_image(sg, &format!("{kind}_poster"), id)),
         rating: r.get::<Option<f64>, _>("rating").filter(|x| *x > 0.0),
+        // Optional so card queries outside `card_cols` (e.g. Continue watching) keep working.
+        tmdb_rating: r.try_get("tmdb_rating").ok().flatten(),
         genres: split_genres(r.get("genres")),
         tmdb_id: r.get("tmdb_id"),
         category_id: r.get("category_id"),
@@ -408,7 +522,7 @@ pub async fn vod_categories(
         "vod_series"
     };
     let rows: Vec<(i64, String, i64)> = sqlx::query_as(&format!(
-        "SELECT c.id, c.name, count(i.id) AS n FROM vod_categories c \
+        "SELECT c.id, c.name, count(DISTINCT COALESCE(i.group_key, i.id)) AS n FROM vod_categories c \
          JOIN {table} i ON i.category_id = c.id AND i.missing = 0 AND i.duplicate = 0 \
          WHERE c.kind = ? GROUP BY c.id ORDER BY n DESC, c.name"
     ))
@@ -485,11 +599,16 @@ async fn list(
     kind: &'static str,
     q: VodListQuery,
 ) -> ApiResult<VodPage> {
-    let sg = st.signer(u.id());
+    let sg = st.signer(u);
     let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let (key, desc, text) = match q.sort.as_deref().unwrap_or("added") {
         "added" => ("COALESCE(m.added_at, 0)", true, false),
-        "rating" => ("CAST(COALESCE(m.rating, 0) * 100 AS INTEGER)", true, false),
+        // The score the card shows: TMDB when cached, else the provider's.
+        "rating" => (
+            "CAST(COALESCE(r.score, m.rating, 0) * 100 AS INTEGER)",
+            true,
+            false,
+        ),
         "title" => ("m.title_norm", false, true),
         "year" => ("COALESCE(m.year, 0)", true, false),
         o => return Err(ApiError::BadRequest(format!("unknown sort '{o}'"))),
@@ -507,6 +626,7 @@ async fn list(
     };
     let mut binds: Vec<Bind> = vec![];
     let mut sql_where = String::from("m.missing = 0 AND m.duplicate = 0");
+    sql_where.push_str(&one_per_title(kind, q.category.is_some()));
     if let Some(c) = q.category {
         sql_where.push_str(" AND m.category_id = ?");
         binds.push(Bind::I(c));
@@ -534,11 +654,7 @@ async fn list(
         binds.push(Bind::S(format!(",{},", g.to_ascii_lowercase())));
     }
     let (cmp, dir) = if desc { ("<", "DESC") } else { (">", "ASC") };
-    let from = if kind == "movie" {
-        movie_from(u.id())
-    } else {
-        "vod_series m".to_string()
-    };
+    let from = card_from(kind, u.id());
     let mut sql = format!(
         "SELECT {}, {key} AS sort_key FROM {from} WHERE {sql_where}",
         card_cols(kind)
@@ -601,11 +717,7 @@ pub async fn vod_series(
 // ───────────────────────── details ─────────────────────────
 
 async fn one_card(st: &AppState, u: &AuthUser, kind: &'static str, id: i64) -> ApiResult<VodCard> {
-    let from = if kind == "movie" {
-        movie_from(u.id())
-    } else {
-        "vod_series m".to_string()
-    };
+    let from = card_from(kind, u.id());
     let row = sqlx::query(&format!(
         "SELECT {} FROM {from} WHERE m.id = ? AND m.missing = 0",
         card_cols(kind)
@@ -614,7 +726,7 @@ async fn one_card(st: &AppState, u: &AuthUser, kind: &'static str, id: i64) -> A
     .fetch_optional(&st.db)
     .await?
     .ok_or(ApiError::NotFound)?;
-    let mut cards = vec![card_from_row(kind, &row, &st.signer(u.id()))];
+    let mut cards = vec![card_from_row(kind, &row, &st.signer(u))];
     attach_library(st, u, &mut cards).await?;
     Ok(cards.remove(0))
 }
@@ -653,51 +765,120 @@ fn cast_names(json: Option<String>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-async fn tmdb_cast(
+/// Cached TMDB score and page details; on a cache miss, one short lookup (see `vod_ratings`).
+async fn detail_metadata(
     st: &AppState,
-    sg: &reel_auth::UrlSigner,
-    tv: bool,
-    tmdb: i64,
-) -> Option<(Vec<CastMember>, Option<String>, Option<String>, Option<i64>)> {
-    let t = st.tmdb.as_ref()?;
-    let (credits, overview, backdrop, runtime, genres) = if tv {
-        let d = t.tv_cached(tmdb).await.ok()?;
-        (
-            d.credits,
-            d.overview,
-            d.backdrop_path,
-            d.episode_run_time.first().copied().map(|m| m * 60),
-            d.genres,
-        )
-    } else {
-        let d = t.movie_cached(tmdb).await.ok()?;
-        (
-            d.credits,
-            d.overview,
-            d.backdrop_path,
-            d.runtime.filter(|m| *m > 0).map(|m| m * 60),
-            d.genres,
-        )
+    kind: &'static str,
+    card: &mut VodCard,
+) -> ApiResult<Option<TmdbDetails>> {
+    let Some(id) = card.tmdb_id else {
+        return Ok(None);
     };
-    let _ = genres;
-    let mut cast = credits.map(|c| c.cast).unwrap_or_default();
-    cast.sort_by_key(|m| m.order);
-    let cast = cast
+    let Some((score, details)) =
+        vod_ratings::for_detail(&st.db, st.tmdb.as_ref(), kind, id).await?
+    else {
+        return Ok(None);
+    };
+    card.tmdb_rating = score;
+    Ok(details)
+}
+
+/// The versions of the title `id` belongs to (best first) and the one `uid` last played. Empty
+/// when the title is listed once.
+async fn versions(
+    st: &AppState,
+    uid: i64,
+    kind: &'static str,
+    id: i64,
+) -> ApiResult<(Vec<VodVersion>, Option<i64>)> {
+    let table = table_of(kind);
+    let extra = if kind == "movie" {
+        "m.container, m.runtime_s"
+    } else {
+        "NULL AS container, NULL AS runtime_s"
+    };
+    // id, provider name, container, runtime, category
+    type Row = (i64, String, Option<String>, Option<i64>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(&format!(
+        "SELECT m.id, COALESCE(m.name_raw, m.title), {extra}, c.name FROM {table} m \
+             LEFT JOIN vod_categories c ON c.id = m.category_id \
+             WHERE m.group_key = (SELECT group_key FROM {table} WHERE id = ?) \
+               AND m.missing = 0 AND m.duplicate = 0 ORDER BY m.group_rank, m.id"
+    ))
+    .bind(id)
+    .fetch_all(&st.db)
+    .await?;
+    if rows.len() < 2 {
+        return Ok((vec![], None));
+    }
+    let preferred: Option<i64> = sqlx::query_scalar(&format!(
+        "SELECT item_id FROM vod_version_choice WHERE user_id = ? AND kind = ? \
+         AND group_key = (SELECT group_key FROM {table} WHERE id = ?)"
+    ))
+    .bind(uid)
+    .bind(kind)
+    .bind(id)
+    .fetch_optional(&st.db)
+    .await?;
+    let versions: Vec<VodVersion> = rows
         .into_iter()
-        .take(20)
-        .map(|m| CastMember {
-            name: m.name,
-            character: m.character.filter(|c| !c.is_empty()),
-            photo_url: tmdb_image(sg, "profile", &m.profile_path, 185),
-            person_tmdb_id: Some(m.id),
+        .map(|(id, name, container, runtime_s, category)| {
+            let p = reel_core::vod_title::parse(&name);
+            let tag = |t: Option<&str>| t.map(str::to_string);
+            VodVersion {
+                id,
+                quality: tag(p.quality),
+                language: tag(p.language),
+                codec: tag(p.codec),
+                hdr: tag(p.hdr),
+                cut: tag(p.cut),
+                name,
+                container,
+                runtime_s,
+                category,
+            }
         })
         .collect();
-    Some((
-        cast,
-        overview.filter(|o| !o.trim().is_empty()),
-        tmdb_image(sg, "backdrop", &backdrop, 780),
-        runtime,
+    let preferred = preferred.filter(|p| versions.iter().any(|v| v.id == *p));
+    Ok((versions, preferred))
+}
+
+/// Remember the version `uid` plays, per title (#137). Episodes count for their show.
+async fn remember_version(st: &AppState, uid: i64, kind: &str, id: i64) -> sqlx::Result<()> {
+    let (kind, table, row) = if kind == "episode" {
+        (
+            "series",
+            "vod_series",
+            "(SELECT series_pk FROM vod_episodes WHERE id = ?3)",
+        )
+    } else {
+        ("movie", "vod_movies", "?3")
+    };
+    sqlx::query(&format!(
+        "INSERT INTO vod_version_choice (user_id, kind, group_key, item_id, chosen_at) \
+         SELECT ?1, ?2, group_key, id, unixepoch() FROM {table} WHERE id = {row} AND group_key IS NOT NULL \
+         ON CONFLICT (user_id, kind, group_key) DO UPDATE SET item_id = excluded.item_id, \
+         chosen_at = excluded.chosen_at"
     ))
+    .bind(uid)
+    .bind(kind)
+    .bind(id)
+    .execute(&st.db)
+    .await?;
+    Ok(())
+}
+
+fn tmdb_cast(sg: &reel_auth::UrlSigner, details: &TmdbDetails) -> Vec<CastMember> {
+    details
+        .cast
+        .iter()
+        .map(|member| CastMember {
+            name: member.name.clone(),
+            character: member.character.clone().filter(|name| !name.is_empty()),
+            photo_url: tmdb_image(sg, "profile", &member.profile_path, 185),
+            person_tmdb_id: Some(member.id),
+        })
+        .collect()
 }
 
 /// A VOD movie (provider details are loaded on first view; TMDB adds cast with person links).
@@ -714,7 +895,7 @@ pub async fn vod_movie(
             reel_iptv::net::redact_text(&e.to_string())
         );
     }
-    let card = one_card(&st, &u, "movie", id).await?;
+    let mut card = one_card(&st, &u, "movie", id).await?;
     let row = sqlx::query(
         "SELECT overview, backdrop, runtime_s, director, cast_json, trailer, container, added_at \
          FROM vod_movies WHERE id = ?",
@@ -722,7 +903,7 @@ pub async fn vod_movie(
     .bind(id)
     .fetch_one(&st.db)
     .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let mut overview: Option<String> = row.get("overview");
     let mut backdrop = row
         .get::<Option<String>, _>("backdrop")
@@ -737,18 +918,22 @@ pub async fn vod_movie(
             person_tmdb_id: None,
         })
         .collect();
-    if let Some(tmdb) = card.tmdb_id {
-        if let Some((tc, to, tb, tr)) = tmdb_cast(&st, &sg, false, tmdb).await {
-            if !tc.is_empty() {
-                cast = tc;
-            }
-            overview = overview.filter(|o| !o.trim().is_empty()).or(to);
-            backdrop = backdrop.or(tb);
-            runtime = runtime.or(tr);
+    let tmdb = detail_metadata(&st, "movie", &mut card).await?;
+    if let Some(tmdb) = tmdb {
+        if !tmdb.cast.is_empty() {
+            cast = tmdb_cast(&sg, &tmdb);
         }
+        overview = overview
+            .filter(|text| !text.trim().is_empty())
+            .or(tmdb.overview);
+        backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &tmdb.backdrop, 780));
+        runtime = runtime.or(tmdb.runtime_s);
     }
+    let (versions, preferred_version_id) = versions(&st, u.id(), "movie", id).await?;
     Ok(Json(VodMovieDetail {
         card,
+        versions,
+        preferred_version_id,
         overview,
         backdrop_url: backdrop,
         runtime_s: runtime,
@@ -774,12 +959,12 @@ pub async fn vod_series_detail(
             reel_iptv::net::redact_text(&e.to_string())
         );
     }
-    let card = one_card(&st, &u, "series", id).await?;
+    let mut card = one_card(&st, &u, "series", id).await?;
     let row = sqlx::query("SELECT overview, backdrop, cast_json FROM vod_series WHERE id = ?")
         .bind(id)
         .fetch_one(&st.db)
         .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let mut overview: Option<String> = row.get("overview");
     let mut backdrop = row
         .get::<Option<String>, _>("backdrop")
@@ -793,14 +978,15 @@ pub async fn vod_series_detail(
             person_tmdb_id: None,
         })
         .collect();
-    if let Some(tmdb) = card.tmdb_id {
-        if let Some((tc, to, tb, _)) = tmdb_cast(&st, &sg, true, tmdb).await {
-            if !tc.is_empty() {
-                cast = tc;
-            }
-            overview = overview.filter(|o| !o.trim().is_empty()).or(to);
-            backdrop = backdrop.or(tb);
+    let tmdb = detail_metadata(&st, "series", &mut card).await?;
+    if let Some(tmdb) = tmdb {
+        if !tmdb.cast.is_empty() {
+            cast = tmdb_cast(&sg, &tmdb);
         }
+        overview = overview
+            .filter(|text| !text.trim().is_empty())
+            .or(tmdb.overview);
+        backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &tmdb.backdrop, 780));
     }
     let seasons_meta: Vec<(i64, i64, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT rowid, season_no, name, poster FROM vod_seasons WHERE series_pk = ?",
@@ -858,8 +1044,11 @@ pub async fn vod_series_detail(
             }
         })
         .collect();
+    let (versions, preferred_version_id) = versions(&st, u.id(), "series", id).await?;
     Ok(Json(VodSeriesDetail {
         card,
+        versions,
+        preferred_version_id,
         overview,
         backdrop_url: backdrop,
         cast,
@@ -924,13 +1113,10 @@ async fn lane_cards(
     order: &str,
     bind_cat: Option<i64>,
 ) -> ApiResult<Vec<VodCard>> {
-    let from = if kind == "movie" {
-        movie_from(u.id())
-    } else {
-        "vod_series m".to_string()
-    };
+    let from = card_from(kind, u.id());
+    let titles = one_per_title(kind, bind_cat.is_some());
     let mut sql = format!(
-        "SELECT {} FROM {from} WHERE m.missing = 0 AND m.duplicate = 0 {extra_where} \
+        "SELECT {} FROM {from} WHERE m.missing = 0 AND m.duplicate = 0 {titles} {extra_where} \
          ORDER BY {order}, m.id LIMIT {LANE_ITEMS}",
         card_cols(kind)
     );
@@ -942,7 +1128,7 @@ async fn lane_cards(
         q = q.bind(c);
     }
     let rows = q.fetch_all(&st.db).await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(u);
     let mut cards: Vec<VodCard> = rows.iter().map(|r| card_from_row(kind, r, &sg)).collect();
     attach_library(st, u, &mut cards).await?;
     Ok(cards)
@@ -975,11 +1161,19 @@ pub async fn vod_lanes(
         });
     }
     let unwatched = if kind == "movie" {
-        "AND COALESCE(w.played, 0) = 0 AND m.rating IS NOT NULL"
+        "AND COALESCE(w.played, 0) = 0 AND COALESCE(r.score, m.rating) IS NOT NULL"
     } else {
-        "AND m.rating IS NOT NULL"
+        "AND COALESCE(r.score, m.rating) IS NOT NULL"
     };
-    let top = lane_cards(&st, &u, kind, unwatched, "COALESCE(m.rating, 0) DESC", None).await?;
+    let top = lane_cards(
+        &st,
+        &u,
+        kind,
+        unwatched,
+        "COALESCE(r.score, m.rating, 0) DESC",
+        None,
+    )
+    .await?;
     if top.len() >= 3 {
         lanes.push(VodLane {
             key: "top_rated".into(),
@@ -996,7 +1190,7 @@ pub async fn vod_lanes(
         "vod_series"
     };
     let cats: Vec<(i64, String, i64)> = sqlx::query_as(&format!(
-        "SELECT c.id, c.name, count(i.id) AS n FROM vod_categories c \
+        "SELECT c.id, c.name, count(DISTINCT COALESCE(i.group_key, i.id)) AS n FROM vod_categories c \
          JOIN {table} i ON i.category_id = c.id AND i.missing = 0 AND i.duplicate = 0 \
          WHERE c.kind = ? GROUP BY c.id HAVING n >= 6 ORDER BY n DESC, c.name LIMIT 10"
     ))
@@ -1039,7 +1233,7 @@ pub(crate) async fn search_cards(
     if needle.is_empty() {
         return Ok(vec![]);
     }
-    let sg = st.signer(u.id());
+    let sg = st.signer(u);
     let like = format!(
         "%{}%",
         needle
@@ -1047,15 +1241,13 @@ pub(crate) async fn search_cards(
             .replace('%', "\\%")
             .replace('_', "\\_")
     );
-    let mut scored: Vec<(u32, f64, VodCard)> = vec![];
+    // (text score, rating, version rank, title group, card)
+    let mut scored: Vec<(u32, f64, i64, Option<String>, VodCard)> = vec![];
     for kind in ["movie", "series"] {
-        let from = if kind == "movie" {
-            movie_from(u.id())
-        } else {
-            "vod_series m".to_string()
-        };
+        let from = card_from(kind, u.id());
         let rows = sqlx::query(&format!(
-            "SELECT {}, m.title_norm AS norm FROM {from} WHERE m.missing = 0 AND m.duplicate = 0 \
+            "SELECT {}, m.title_norm AS norm, m.group_key AS gk, m.group_rank AS gr FROM {from} \
+             WHERE m.missing = 0 AND m.duplicate = 0 \
              AND m.title_norm LIKE ? ESCAPE '\\' LIMIT 300",
             card_cols(kind)
         ))
@@ -1067,16 +1259,27 @@ pub(crate) async fn search_cards(
             let s = text_score(&norm, needle);
             if s > 0 {
                 let c = card_from_row(kind, r, &sg);
-                scored.push((s, c.rating.unwrap_or(0.0), c));
+                let group = r
+                    .get::<Option<String>, _>("gk")
+                    .map(|g| format!("{kind}:{g}"));
+                scored.push((s, c.rating.unwrap_or(0.0), r.get("gr"), group, c));
             }
         }
     }
     scored.sort_by(|a, b| {
         b.0.cmp(&a.0)
+            .then(a.2.cmp(&b.2))
             .then(b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal))
-            .then(a.2.title.cmp(&b.2.title))
+            .then(a.4.title.cmp(&b.4.title))
     });
-    let mut cards: Vec<VodCard> = scored.into_iter().take(limit).map(|s| s.2).collect();
+    // One card per title: the best-matching version (#137).
+    let mut seen = std::collections::HashSet::new();
+    let mut cards: Vec<VodCard> = scored
+        .into_iter()
+        .filter(|s| s.3.as_ref().is_none_or(|g| seen.insert(g.clone())))
+        .take(limit)
+        .map(|s| s.4)
+        .collect();
     attach_library(st, u, &mut cards).await?;
     Ok(cards)
 }
@@ -1254,7 +1457,7 @@ pub async fn vod_play(
             )));
         }
     };
-    let cast = crate::prefs::cast_ctx(&st, req.for_cast.unwrap_or(false), sender.0)?;
+    let cast = crate::prefs::cast_ctx(&st, &u.user, req.for_cast.unwrap_or(false), sender.0)?;
     let profile = match (req.profile.clone(), req.preset.as_deref()) {
         (Some(p), _) => crate::prefs::sanitize_profile(&u.user, p),
         (None, name) => {
@@ -1277,6 +1480,9 @@ pub async fn vod_play(
             reel_iptv::Error::NotFound(_) => ApiError::NotFound,
             e => e.into(),
         })?;
+    if let Err(e) = remember_version(&st, u.id(), kind, req.id).await {
+        tracing::debug!(error = %e, "couldn't remember the IPTV version played");
+    }
     // a login with a free connection first; else the main one under the budget policy (#297)
     let pick = targets
         .iter()
@@ -1285,21 +1491,7 @@ pub async fn vod_play(
     let target = targets.swap_remove(pick);
     // re-deciding the same title on the same device replaces the previous playback
     crate::playback::replace_previous(&st, u.id(), &req.device_id, vod_file_id(kind, req.id)).await;
-    let limits = &u.user.limits;
-    let mine: Vec<_> = st
-        .playback
-        .list()
-        .await
-        .into_iter()
-        .filter(|s| s.user_id == u.id())
-        .collect();
-    if let Some(max) = limits.max_streams {
-        if mine.len() as i64 >= max {
-            return Err(ApiError::TooManyRequests(format!(
-                "You reached your limit of {max} concurrent stream(s); stop another stream first"
-            )));
-        }
-    }
+    let mine = crate::playback::check_stream_caps(&st, &u.user).await?;
     // provider connection budget (shared with live TV)
     let takeover = u.is_admin() && req.takeover.unwrap_or(false);
     let release_cb: Arc<dyn Fn(Option<String>) + Send + Sync> = {
@@ -1459,7 +1651,7 @@ async fn vod_play_inner(
             user_agent: target.user_agent.clone(),
         })
         .await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(u);
     let ttl = if cast.is_some() {
         crate::prefs::Cast::ttl(st)
     } else {
@@ -1536,30 +1728,58 @@ async fn vod_play_inner(
             quality_options,
             variants,
             start_variant: None,
+            skip_markers: Vec::new(),
         },
         vs,
     ))
 }
 
 /// Persist progress of a VOD playback (`/playback/{session}/progress` for VOD sessions).
+///
+/// Progress belongs to the title (#137): the other versions of the same movie, and the same
+/// episode (season + number) in the other versions of a show, get the same position and played
+/// state, so switching versions keeps your place. Episodes of a version whose season list was
+/// never opened aren't in the catalog yet and are skipped.
 pub(crate) async fn record_progress(st: &AppState, vs: &VodSession, pos: f64) -> ApiResult<()> {
     let finished = vs.duration_s.is_some_and(|d| d > 0.0 && pos >= d * 0.9);
-    sqlx::query(
-        "INSERT INTO vod_watch (user_id, kind, item_id, position_s, duration_s, played, last_played_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
-         ON CONFLICT(user_id, kind, item_id) DO UPDATE SET position_s = excluded.position_s, \
+    const UPSERT: &str = "ON CONFLICT(user_id, kind, item_id) DO UPDATE SET position_s = excluded.position_s, \
          duration_s = COALESCE(excluded.duration_s, duration_s), \
-         played = MAX(played, excluded.played), last_played_at = excluded.last_played_at",
-    )
-    .bind(vs.user_id)
-    .bind(vs.kind)
-    .bind(vs.item_id)
-    .bind(pos)
-    .bind(vs.duration_s)
-    .bind(i64::from(finished))
-    .bind(now())
-    .execute(&st.db)
-    .await?;
+         played = MAX(played, excluded.played), last_played_at = excluded.last_played_at";
+    let siblings = if vs.kind == "episode" {
+        "SELECT oe.id FROM vod_episodes e JOIN vod_series s ON s.id = e.series_pk \
+         JOIN vod_series os ON os.group_key = s.group_key AND os.id != s.id \
+           AND os.missing = 0 AND os.duplicate = 0 \
+         JOIN vod_episodes oe ON oe.series_pk = os.id AND oe.season_no = e.season_no \
+           AND oe.episode_no = e.episode_no \
+         WHERE e.id = ?3"
+    } else {
+        "SELECT o.id FROM vod_movies m JOIN vod_movies o ON o.group_key = m.group_key \
+           AND o.id != m.id AND o.missing = 0 AND o.duplicate = 0 \
+         WHERE m.id = ?3"
+    };
+    let mut tx = st.db.begin().await?;
+    for sql in [
+        format!(
+            "INSERT INTO vod_watch (user_id, kind, item_id, position_s, duration_s, played, last_played_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) {UPSERT}"
+        ),
+        format!(
+            "INSERT INTO vod_watch (user_id, kind, item_id, position_s, duration_s, played, last_played_at) \
+             SELECT ?1, ?2, x.id, ?4, ?5, ?6, ?7 FROM ({siblings}) x WHERE true {UPSERT}"
+        ),
+    ] {
+        sqlx::query(&sql)
+            .bind(vs.user_id)
+            .bind(vs.kind)
+            .bind(vs.item_id)
+            .bind(pos)
+            .bind(vs.duration_s)
+            .bind(i64::from(finished))
+            .bind(now())
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -1826,5 +2046,126 @@ impl AppState {
     /// Shared handle to the VOD runtime (for callbacks).
     pub fn vod_handle(&self) -> Arc<VodRuntime> {
         self.vod.clone()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn state() -> (AppState, i64, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let db = reel_core::db::connect_url("sqlite::memory:").await.unwrap();
+        let st = AppState::new(
+            db.clone(),
+            reel_core::Config {
+                data_dir: dir.path().join("data"),
+                ..Default::default()
+            },
+        );
+        st.auth
+            .setup("admin", "correct horse battery")
+            .await
+            .unwrap();
+        let uid: i64 = sqlx::query_scalar("SELECT id FROM users")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO iptv_sources (id, name, kind, url) VALUES (1, 'P', 'xtream', 'http://127.0.0.1:9')",
+        )
+        .execute(&db)
+        .await
+        .unwrap();
+        (st, uid, dir)
+    }
+
+    fn session(kind: &'static str, item_id: i64, user_id: i64) -> VodSession {
+        VodSession {
+            kind,
+            item_id,
+            user_id,
+            source_id: 1,
+            url: String::new(),
+            container: "mkv".into(),
+            duration_s: Some(6000.0),
+            user_agent: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn progress_and_the_chosen_version_belong_to_the_title() {
+        let (st, uid, _dir) = state().await;
+        let db = &st.db;
+        for (stream, name, tmdb) in [
+            (1, "EN - Heat (1995) 4K", Some(949)),
+            (2, "AR | Heat (1995)", None),
+            (3, "Heat (1986)", None),
+        ] {
+            sqlx::query("INSERT INTO vod_movies (source_id, stream_id, title, title_norm, name_raw, tmdb_id) VALUES (1, ?, 'Heat', 'heat', ?, ?)")
+                .bind(stream).bind(name).bind(tmdb).execute(db).await.unwrap();
+        }
+        for (series, name) in [(1, "EN - Dark (2017)"), (2, "FR - Dark (2017)")] {
+            sqlx::query("INSERT INTO vod_series (source_id, series_id, title, title_norm, name_raw) VALUES (1, ?, 'Dark', 'dark', ?)")
+                .bind(series).bind(name).execute(db).await.unwrap();
+            for (ext, ep) in [(10, 1), (11, 2)] {
+                sqlx::query("INSERT INTO vod_episodes (series_pk, ext_id, season_no, episode_no, title) VALUES (?, ?, 1, ?, 'E')")
+                    .bind(series).bind(series * 100 + ext).bind(ep).execute(db).await.unwrap();
+            }
+        }
+        reel_iptv::grouping::refresh(db).await.unwrap();
+
+        // Watching the Arabic copy moves the 4K one too, but not the 1986 film.
+        record_progress(&st, &session("movie", 2, uid), 1200.0)
+            .await
+            .unwrap();
+        let pos: Vec<(i64, f64)> = sqlx::query_as(
+            "SELECT item_id, position_s FROM vod_watch WHERE kind = 'movie' ORDER BY item_id",
+        )
+        .fetch_all(db)
+        .await
+        .unwrap();
+        assert_eq!(pos, vec![(1, 1200.0), (2, 1200.0)]);
+
+        // The same episode in the other language version.
+        let ep2_fr: i64 = sqlx::query_scalar(
+            "SELECT id FROM vod_episodes WHERE series_pk = 2 AND episode_no = 2",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        let ep2_en: i64 = sqlx::query_scalar(
+            "SELECT id FROM vod_episodes WHERE series_pk = 1 AND episode_no = 2",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        record_progress(&st, &session("episode", ep2_fr, uid), 5900.0)
+            .await
+            .unwrap();
+        let eps: Vec<(i64, bool)> = sqlx::query_as(
+            "SELECT item_id, played FROM vod_watch WHERE kind = 'episode' ORDER BY item_id",
+        )
+        .fetch_all(db)
+        .await
+        .unwrap();
+        assert_eq!(
+            eps,
+            vec![(ep2_en.min(ep2_fr), true), (ep2_en.max(ep2_fr), true)]
+        );
+
+        // The last version played becomes the page's preferred one.
+        assert_eq!(versions(&st, uid, "movie", 1).await.unwrap().1, None);
+        remember_version(&st, uid, "movie", 2).await.unwrap();
+        let (v, preferred) = versions(&st, uid, "movie", 1).await.unwrap();
+        assert_eq!((v.len(), preferred), (2, Some(2)));
+        remember_version(&st, uid, "movie", 1).await.unwrap();
+        assert_eq!(versions(&st, uid, "movie", 2).await.unwrap().1, Some(1));
+        // An episode counts for its show.
+        remember_version(&st, uid, "episode", ep2_fr).await.unwrap();
+        assert_eq!(versions(&st, uid, "series", 1).await.unwrap().1, Some(2));
+        // A title listed once has no versions.
+        let (v, preferred) = versions(&st, uid, "movie", 3).await.unwrap();
+        assert!(v.is_empty() && preferred.is_none());
     }
 }
