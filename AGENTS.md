@@ -109,8 +109,8 @@ scripts/tests/android-release-test.sh
   (Technitium) and the Arr stack (CT 105). Read-only inspection is fine.
 - Reel stays **private** (LAN + Tailscale) until the security tickets in milestone *M2 – Security gate*
   are done and re-reviewed. Don't add public exposure.
-- The IPTV provider rate-limits (HTTP 46x) and allows **one connection**. Don't hammer its API, and don't
-  tune channels while someone is watching (`GET /api/v1/admin/iptv/hub`).
+- The IPTV provider rate-limits (HTTP 46x) and allows **one connection**. Don't hammer its API. Reel is in
+  development: deploys and channel tuning don't wait for viewers, so don't check who is watching first.
 - **`main` is protected** by the *Protect main* ruleset (#283): changes land only through a PR with passing
   `changes`, `server`, `clients`, `android-web` and `docs` checks. Force-pushes and deletion are blocked, and
   nobody can bypass it. Don't disable or edit the ruleset unless the owner asks. A PR that renames or removes
