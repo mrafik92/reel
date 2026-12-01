@@ -37,17 +37,20 @@ export interface TvRowMetrics {
   height: Record<Exclude<StopKind, "row">, number>;
 }
 
-/** 1920×1080 at 24 px per rem (`html.tv`), from the approved mockups. */
+/**
+ * 1920×1080 at 24 px per rem (`html.tv`), from the approved mockups: the landscape focus card is the
+ * posters' height at 16:9 (#355), and its detail slot sits under the row.
+ */
 export const TV_METRICS: TvRowMetrics = {
   gutter: 3,
   posterW: 12,
   posterH: 18,
   gap: 0.5,
-  cardW: 12,
+  cardW: 32,
   peek: 0,
   head: 2.05,
   rowGap: 1.4,
-  detailH: 0,
+  detailH: 8.6,
   anchor: { billboard: 0.35, tiles: 1, row: 1.4 },
   height: { billboard: 31.2, tiles: 6.6 },
 };

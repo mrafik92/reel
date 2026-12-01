@@ -30,11 +30,10 @@ export function ScrollRows(props: { rows: FeedRow[] }): JSX.Element {
   );
 }
 
-/** What the desktop hover card (#301) opens from: today it reads the library title by id. */
-function summaryOf(t: FeedTitle): ItemSummary | null {
-  if (t.item_id == null || t.source === "iptv") return null;
+/** The hover card (#301) keys on a summary; with the feed title attached it requests nothing (#355). */
+function summaryOf(t: FeedTitle): ItemSummary {
   return {
-    id: t.item_id,
+    id: t.item_id ?? 0,
     kind: t.kind,
     title: t.title,
     year: t.year,
@@ -53,18 +52,18 @@ function summaryOf(t: FeedTitle): ItemSummary | null {
 export function FeedPoster(props: { title: FeedTitle }): JSX.Element {
   const t = props.title;
   const summary = summaryOf(t);
-  const preview = summary ? cardPreview(t.href) : undefined;
+  const preview = cardPreview(t.href, t);
   return (
     <a
       class="card card--poster card--feed"
-      classList={{ "card--preview": !!preview }}
+      classList={{ "card--preview": true }}
       href={t.href}
       data-fid={t.key}
       aria-label={t.title}
-      onMouseEnter={(e) => summary && preview?.enter(summary, e.currentTarget)}
-      onMouseLeave={(e) => preview?.leave(e.currentTarget)}
-      onFocus={(e) => summary && preview?.focus(summary, e.currentTarget)}
-      onBlur={(e) => preview?.blur(e.currentTarget)}
+      onMouseEnter={(e) => preview.enter(summary, e.currentTarget)}
+      onMouseLeave={(e) => preview.leave(e.currentTarget)}
+      onFocus={(e) => preview.focus(summary, e.currentTarget)}
+      onBlur={(e) => preview.blur(e.currentTarget)}
     >
       <div class="card__frame">
         <PosterArt title={t} />
