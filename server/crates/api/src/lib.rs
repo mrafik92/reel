@@ -830,6 +830,9 @@ pub fn app(state: AppState) -> Router {
         Some(dir) => {
             let index: PathBuf = dir.join("index.html");
             let web = axum::Router::new()
+                // Hashed bundles: a missing one is a real 404, not index.html with a 200, so a page
+                // left open across a deploy fails cleanly and reloads (#347).
+                .nest_service("/assets", ServeDir::new(dir.join("assets")))
                 .fallback_service(ServeDir::new(dir).fallback(ServeFile::new(index)))
                 .layer(axum::middleware::from_fn(web_cache_headers))
                 .layer(axum::middleware::from_fn(api_not_found));
@@ -1081,6 +1084,8 @@ mod tests {
         let web = dir.join("web");
         std::fs::create_dir_all(&web).unwrap();
         std::fs::write(web.join("index.html"), "<!doctype html>reel").unwrap();
+        std::fs::create_dir_all(web.join("assets")).unwrap();
+        std::fs::write(web.join("assets/index-new.js"), "export{}").unwrap();
         let cfg = reel_core::Config {
             data_dir: dir.clone(),
             web_dir: Some(web),
@@ -1110,6 +1115,12 @@ mod tests {
             assert_eq!(s, 200, "{uri}");
             assert!(body.contains("reel"), "{uri}: {body}");
         }
+        // a current bundle is served; one from an older build is a 404, not index.html (#347)
+        let (s, body) = call("/assets/index-new.js").await;
+        assert_eq!((s.as_u16(), body.as_str()), (200, "export{}"));
+        let (s, body) = call("/assets/VodMovie-old.js").await;
+        assert_eq!(s, 404);
+        assert!(!body.contains("reel"), "{body}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
