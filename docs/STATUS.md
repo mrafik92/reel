@@ -8,6 +8,8 @@ The streaming-style redesign of the web client (#281) is deployed in `49654c1`, 
 
 The Live TV channel-list redesign (#254) is rolled back in the code to the player with horizontal channel rows, at the owner's request. The rollback is live in `c03f32b`.
 
+One file VAAPI couldn't decode switched every later transcode to software until a restart (#316): an HDR film stuttered on a Chromecast because it was tone-mapped and encoded on the CPU. Reel was restarted on 2026-12-01 (VAAPI back, the film plays on `h264_vaapi` low power). The fix is built (🧪): software decode + VAAPI encode as a fallback step, and failures remembered per file, server-wide only after 3 different files fail.
+
 The webOS direct-play audio selection fix (#255) is built: the player applies the selected audio after native tracks appear. Unit tests cover selection and incomplete track lists; verification on the LG TV and reported title remains pending.
 
 Library poster transitions and the title entrance (#252) are built for the web app. Desktop and 1920×1080 TV mode checks cover opening and returning to the selected poster, including reduced motion and the fallback without the browser animation API. Real TV verification remains pending.
