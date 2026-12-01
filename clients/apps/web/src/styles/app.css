@@ -836,6 +836,81 @@ html[data-input="pointer"] .segmented__btn[aria-pressed="true"]:focus:not(:hover
   box-shadow: none;
 }
 
+/* ---------- My Reel (#358): personal rows, each ending in "See all" ------- */
+.myreel {
+  position: relative;
+  z-index: 1;
+  padding: calc(var(--topbar-h) + 1.6rem) 0 5rem;
+}
+.myreel__head {
+  margin-bottom: 0.6rem;
+  padding: 0 var(--gutter);
+}
+.myreel__loading {
+  min-height: 60vh;
+}
+/* An empty row says so in place of its cards; "See all" still follows. */
+.myreel__empty {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: 22rem;
+  max-width: 75vw;
+  height: calc(var(--poster-w) * 1.5);
+  padding: 0 1.4rem;
+  border-radius: var(--radius);
+  background: var(--bg-1);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--ink-2);
+  font: 400 0.95rem/1.45 var(--font-body);
+}
+.seeall__frame {
+  background: var(--bg-1);
+}
+.seeall__body {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+}
+.seeall__icon {
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-bottom: 0.6rem;
+  padding: 0.55rem;
+  border-radius: 50%;
+  background: var(--fill-row);
+  font-size: 1.5rem;
+}
+.seeall__label {
+  font: 700 1rem/1.2 var(--font-body);
+}
+@media (hover: hover) {
+  .seeall:hover .seeall__icon {
+    background: var(--ink);
+    color: var(--on-light);
+  }
+}
+html[data-input="key"] .seeall:focus .seeall__icon {
+  background: var(--ink);
+  color: var(--on-light);
+}
+/* The My List grid: wrapping posters (at most 500 entries, so no virtual grid). */
+.mylist-grid {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 0 0 calc(-1 * var(--card-gap));
+}
+.mylist-grid > .card {
+  margin: 0 0 1.4rem var(--card-gap);
+}
+
 /* ---------- Title page: a glass sheet over the title's own art ------------ */
 .title-ambient {
   position: fixed;
