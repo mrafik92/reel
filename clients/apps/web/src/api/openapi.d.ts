@@ -2732,6 +2732,21 @@ export interface components {
             /** @description The hardware encoder failed at runtime; software encoding is used instead. */
             fell_back_to_software: boolean;
         };
+        TrickplayIndex: {
+            /** Format: int32 */
+            columns: number;
+            /** Format: int32 */
+            frame_count: number;
+            /** Format: int32 */
+            interval_s: number;
+            /** Format: int32 */
+            rows: number;
+            /** @description Signed JPEG sprite URLs, in chronological order. Each sheet is row-major. */
+            sheets: string[];
+        };
+        TrickplaySettings: {
+            enabled: boolean;
+        };
         TuneBody: {
             mode?: null | components["schemas"]["LiveModeDto"];
             /** @description Built-in device preset (decides which codecs HLS may copy). */

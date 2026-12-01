@@ -63,6 +63,7 @@ export interface MockApi extends Api {
 /** In-browser stand-in for reel-server (`?mock=1`): fixtures + a simulated download pipeline. */
 export function createMockApi(): MockApi {
   const db = buildDb();
+  let trickplaySettings = { enabled: true };
   enrichSummaries(db);
   if (typeof console !== "undefined") console.info("[reel] mock mode — fixture data, no server calls");
   const need = <T>(v: T | undefined, what: string): T => {
@@ -407,6 +408,10 @@ export function createMockApi(): MockApi {
     },
 
     // Playback
+    async trickplay() {
+      if (!trickplaySettings.enabled) throw new ApiError(404, "Preview unavailable");
+      return { interval_s: 10, frame_count: 9, columns: 3, rows: 3, sheets: ["/mock-media/trickplay.jpg"] };
+    },
     async decide(fileId, body) {
       await latency();
       const itemId = Math.floor(id(fileId) / 10);
@@ -689,6 +694,11 @@ export function createMockApi(): MockApi {
     async killSession(sid) {
       await latency();
       playback.delete(sid);
+    },
+    async trickplaySettings() { return trickplaySettings; },
+    async setTrickplaySettings(settings) {
+      trickplaySettings = settings;
+      return settings;
     },
     async hwaccel() {
       await latency();

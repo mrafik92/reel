@@ -251,3 +251,6 @@ export interface LoginOptions {
   /** Emergency passkey sign-in is available from this address (LAN or Tailscale). */
   passkey_login: boolean;
 }
+
+export type TrickplayIndex = S["TrickplayIndex"];
+export type TrickplaySettings = S["TrickplaySettings"];

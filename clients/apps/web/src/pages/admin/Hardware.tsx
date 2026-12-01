@@ -1,8 +1,9 @@
-import { createResource, For, Show, type JSX } from "solid-js";
+import { createResource, createSignal, For, Show, type JSX } from "solid-js";
 import { Icon } from "@reel/ui";
 import { api, type HwAccel } from "../../api";
-import { Panel } from "../../components/AdminKit";
+import { Panel, Toggle } from "../../components/AdminKit";
 import { ErrorState } from "../../components/States";
+import { toast } from "../../lib/toast";
 
 const NAMES: Record<string, string> = {
   vaapi: "VA-API", qsv: "Intel Quick Sync", nvenc: "NVIDIA NVENC", video_toolbox: "VideoToolbox", software: "Software (CPU)",
@@ -17,6 +18,15 @@ const lowPower = (h: HwAccel) => {
 };
 
 export default function Hardware(): JSX.Element {
+  return (
+    <>
+      <Transcoding />
+      <SeekPreviews />
+    </>
+  );
+}
+
+function Transcoding(): JSX.Element {
   const [hw, { refetch }] = createResource(() => api.hwaccel());
   return (
     <Panel title="Transcoding" icon="chip">
@@ -57,6 +67,36 @@ export default function Hardware(): JSX.Element {
               </dl>
             </>
           )}
+        </Show>
+      </Show>
+    </Panel>
+  );
+}
+
+function SeekPreviews(): JSX.Element {
+  const [settings, { mutate, refetch: refetchSettings }] = createResource(() => api.trickplaySettings());
+  const [saving, setSaving] = createSignal(false);
+  const setPreviews = async (enabled: boolean) => {
+    setSaving(true);
+    try {
+      mutate(await api.setTrickplaySettings({ enabled }));
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Could not save preview settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <Panel title="Seek previews">
+      <Show when={!settings.error} fallback={<ErrorState error={settings.error} onRetry={refetchSettings} />}>
+        <Show when={settings()} fallback={<p class="panel__empty">Loading…</p>}>
+          {(s) => <Toggle
+            label="Generate scrubber thumbnails"
+            hint="Generate previews for library videos when the server is free of transcodes."
+            checked={s().enabled}
+            disabled={saving()}
+            onChange={(on) => void setPreviews(on)}
+          />}
         </Show>
       </Show>
     </Panel>
