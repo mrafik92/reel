@@ -36,7 +36,7 @@
 
 ```
 merge to main ──► GitHub Actions
-                   ├── ci.yml:    cargo fmt/clippy/nextest (rustc 1.86, ffmpeg, mold), bun typecheck/build
+                   ├── ci.yml:    cargo fmt/clippy/nextest (rustc 1.100.1, ffmpeg, mold), bun typecheck/build
                    └── image.yml: docker buildx (deploy/Dockerfile) → ghcr.io/mrafik92/reel:latest + :sha-xxxx
                                   build args GIT_SHA / BUILD_DATE → shown in Settings → About
 CT 113:  deploy/ct113/deploy.py on the Mac  (ssh minix-local → pct exec 113 → compose pull/up/prune)
@@ -66,7 +66,9 @@ CT 113:  deploy/ct113/deploy.py on the Mac  (ssh minix-local → pct exec 113 �
   changes in most PRs). Test binaries and linking, the other ~95 s, can't be cached, and dependencies
   already come from the Rust cache.
 - `image.yml` keeps its Docker layer cache in the registry (`ghcr.io/mrafik92/reel:buildcache`), not the
-  Actions cache, so it can't evict the Rust cache (10 GB repo limit). The Dockerfile builds dependencies
+  Actions cache, so it can't evict the Rust cache (10 GB repo limit). The builder uses the official Rust Bookworm image and installs
+  a pinned cargo-chef. The runtime uses Debian Bookworm Slim and remains on the same glibc series.
+  The Dockerfile builds dependencies
   with cargo-chef in their own layer, keyed by `Cargo.toml`/`Cargo.lock` only, so a server change rebuilds
   just the workspace crates. BuildKit cache mounts don't help there, because each runner starts empty.
 - Server changes take ~10 min to build; web-only changes take ~1 min (cached Rust layer).

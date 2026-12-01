@@ -271,12 +271,11 @@ impl ReviewsService {
                 .await
                 .ok()
                 .flatten();
-        if let Some((j, at)) = &cached {
-            if now() - at < OMDB_TTL_SECS {
-                if let Ok(s) = serde_json::from_str(j) {
-                    return Some(s);
-                }
-            }
+        if let Some((j, at)) = &cached
+            && now() - at < OMDB_TTL_SECS
+            && let Ok(s) = serde_json::from_str(j)
+        {
+            return Some(s);
         }
         match omdb.fetch(imdb_id).await {
             Ok(Some(s)) => {

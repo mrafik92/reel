@@ -795,10 +795,10 @@ pub async fn fix_match(
         json!({"from_tmdb_id": old, "to_tmdb_id": b.tmdb_id}),
     )
     .await;
-    if let Some(m) = st.scanner.metadata() {
-        if let Err(e) = m.enrich(root).await {
-            tracing::warn!(item = root, "metadata refresh after fix match failed: {e}");
-        }
+    if let Some(m) = st.scanner.metadata()
+        && let Err(e) = m.enrich(root).await
+    {
+        tracing::warn!(item = root, "metadata refresh after fix match failed: {e}");
     }
     sqlx::query(
         "UPDATE item_reports SET status = 'resolved', handled_by = ?2, updated_at = unixepoch(), \

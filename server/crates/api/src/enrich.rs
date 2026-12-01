@@ -49,10 +49,10 @@ impl EnrichQueue {
                                     .await
                                     .ok()
                                     .flatten();
-                            if let Some(t) = tmdb {
-                                if let Err(e) = rs.mark_available_by_tmdb(t).await {
-                                    tracing::warn!(tmdb = t, "mark_available failed: {e}");
-                                }
+                            if let Some(t) = tmdb
+                                && let Err(e) = rs.mark_available_by_tmdb(t).await
+                            {
+                                tracing::warn!(tmdb = t, "mark_available failed: {e}");
                             }
                         }
                     }

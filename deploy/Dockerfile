@@ -6,7 +6,7 @@
 #
 # Stages: web (bun/vite) → build (cargo) → runtime (debian + ffmpeg with VAAPI/QSV/NVENC support).
 
-ARG RUST_VERSION=1.86
+ARG RUST_VERSION=1.100.1
 ARG BUN_VERSION=1
 # Build metadata (CI passes these; shown in Settings → About).
 ARG GIT_SHA=""
@@ -27,7 +27,11 @@ RUN cd apps/web && VITE_GIT_SHA="$GIT_SHA" VITE_BUILD_DATE="$BUILD_DATE" bun run
 # cargo-chef: the dependencies are built in their own layer, keyed only by Cargo.toml/Cargo.lock (the
 # "recipe"), so CI's registry layer cache reuses them until a dependency changes. BuildKit cache
 # mounts can't do that on CI: they live on the builder, and every GitHub runner starts empty.
-FROM lukemathwalker/cargo-chef:0.1.71-rust-${RUST_VERSION}-bookworm AS chef
+# cargo-chef publishes no Bookworm images for Rust 1.100, so install it on the official Rust Bookworm
+# image (the builder's glibc must not be newer than the bookworm-slim runtime's). server/rust-toolchain.toml
+# lists rustfmt and clippy: add them here, in a cached layer, so rustup doesn't fetch them on every build.
+FROM rust:${RUST_VERSION}-bookworm AS chef
+RUN rustup component add rustfmt clippy && cargo install cargo-chef --version 0.1.78 --locked
 WORKDIR /src
 
 FROM chef AS planner

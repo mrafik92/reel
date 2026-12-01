@@ -230,13 +230,13 @@ pub fn parse_description(xml: &str, location: &str) -> Option<Device> {
                         _ => {}
                     }
                 }
-                if stack.pop().as_deref() == Some("service") {
-                    if let (Some(t), Some(c)) = (st.take(), ctl.take()) {
-                        if t.contains(":AVTransport:") {
-                            av = av.or(Some((t, c)));
-                        } else if t.contains(":RenderingControl:") {
-                            rc = rc.or(Some((t, c)));
-                        }
+                if stack.pop().as_deref() == Some("service")
+                    && let (Some(t), Some(c)) = (st.take(), ctl.take())
+                {
+                    if t.contains(":AVTransport:") {
+                        av = av.or(Some((t, c)));
+                    } else if t.contains(":RenderingControl:") {
+                        rc = rc.or(Some((t, c)));
                     }
                 }
             }
@@ -318,10 +318,12 @@ pub fn location_matches_sender(location: &str, from: std::net::IpAddr) -> bool {
 /// Common description URLs of TVs that do not answer (or are not reachable by) multicast.
 fn probe_candidates(ip: &str) -> Vec<String> {
     const PATHS: &[&str] = &["/description.xml", "/dmr", "/"];
-    if let Some((h, port)) = ip.rsplit_once(':') {
-        if !h.is_empty() && !h.contains(']') && port.chars().all(|c| c.is_ascii_digit()) {
-            return PATHS.iter().map(|p| format!("http://{ip}{p}")).collect();
-        }
+    if let Some((h, port)) = ip.rsplit_once(':')
+        && !h.is_empty()
+        && !h.contains(']')
+        && port.chars().all(|c| c.is_ascii_digit())
+    {
+        return PATHS.iter().map(|p| format!("http://{ip}{p}")).collect();
     }
     let mut v: Vec<String> = vec![
         format!("http://{ip}:9197/dmr"),      // Samsung
@@ -990,10 +992,8 @@ async fn end_cast(st: &AppState, id: &str, stop_tv: bool) {
         }
     };
     if let Some((pid, did)) = sess {
-        if stop_tv {
-            if let Some(d) = st.cast.device(&did) {
-                let _ = st.cast.av(&d, "Stop", &[]).await;
-            }
+        if stop_tv && let Some(d) = st.cast.device(&did) {
+            let _ = st.cast.av(&d, "Stop", &[]).await;
         }
         release(st, &pid).await;
     }

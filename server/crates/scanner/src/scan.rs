@@ -307,7 +307,7 @@ impl Scanner {
                 summary.unchanged += 1;
                 summary.scanned += 1;
                 done += 1;
-                if done % 50 == 0 {
+                if done.is_multiple_of(50) {
                     self.emit(lib.id, done, total);
                 }
                 continue;
@@ -411,7 +411,7 @@ impl Scanner {
                     summary.failed += 1;
                 }
             }
-            if done % 5 == 0 || done == total {
+            if done.is_multiple_of(5) || done == total {
                 self.emit(lib.id, done, total);
             }
         }

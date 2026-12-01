@@ -171,10 +171,10 @@ fn resolve_client_ip_with_policy(
                 .collect()
         })
         .unwrap_or_default();
-    if chain.is_empty() {
-        if let Some(r) = h("x-real-ip").and_then(|v| v.trim().parse().ok()) {
-            chain.push(r);
-        }
+    if chain.is_empty()
+        && let Some(r) = h("x-real-ip").and_then(|v| v.trim().parse().ok())
+    {
+        chain.push(r);
     }
     chain.extend(peer);
     // right-most entry that is not a trusted proxy

@@ -345,18 +345,18 @@ pub fn parse_reader<R: BufRead>(
                     }
                 }
                 "programme" => {
-                    if let Some(p) = prog.take() {
-                        if !p.title.is_empty() {
-                            stats.programmes_kept += 1;
-                            out.push(p);
-                            if out.len() >= batch
-                                && !sink(XmlMsg::Programmes(std::mem::replace(
-                                    &mut out,
-                                    Vec::with_capacity(batch),
-                                )))
-                            {
-                                return Ok(stats);
-                            }
+                    if let Some(p) = prog.take()
+                        && !p.title.is_empty()
+                    {
+                        stats.programmes_kept += 1;
+                        out.push(p);
+                        if out.len() >= batch
+                            && !sink(XmlMsg::Programmes(std::mem::replace(
+                                &mut out,
+                                Vec::with_capacity(batch),
+                            )))
+                        {
+                            return Ok(stats);
                         }
                     }
                 }
@@ -370,10 +370,10 @@ pub fn parse_reader<R: BufRead>(
                                 }
                             }
                             Field::Title => {
-                                if let Some(p) = prog.as_mut() {
-                                    if p.title.is_empty() {
-                                        p.title = v;
-                                    }
+                                if let Some(p) = prog.as_mut()
+                                    && p.title.is_empty()
+                                {
+                                    p.title = v;
                                 }
                             }
                             Field::SubTitle => {

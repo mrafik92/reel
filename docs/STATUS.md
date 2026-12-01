@@ -264,7 +264,7 @@ proposal are in [#102](https://github.com/mrafik92/reel/issues/102#issuecomment-
 | IPTV | A VOD remux of a file without a container keyframe index (MPEG-TS, AVI), or from a provider that ignores `Range`, still serves ffmpeg's EVENT playlist and can't be seeked (#92). Transcodes and MKV/MP4 remuxes are seekable |
 | Downloads | 🧪 #145 adds **Needs manual import**, the Arr diagnosis for admins, and one row per download for cases like the blocked *Common Side Effects* season pack. Live verification remains pending. |
 | Requests | **Torrent searches fail in bursts, outside Reel** (#66). Root cause: gluetun's DNS-over-TLS to Cloudflare (1.1.1.1:853) times out or gets reset. Prowlarr runs inside gluetun, so every indexer fails at the same moment (`EAI_AGAIN`: 119 of 165 indexer errors from 2026-10-30 to 11-10). The same DoT path feeds gluetun's health check, which caused VPN reconnect loops of 4 h (11-03) and 3 h (11-05). Prowlarr's backoff then reaches Radarr/Sonarr as HTTP 429, and they escalate their own backoff up to 12 h. Requests made in that window search with **0 active indexers**, and Reel marks them `not_found`. There are no Cloudflare/VPN-IP blocks, and Prowlarr↔Arr sync is fine. Fix awaiting owner approval (CT 105): switch gluetun to Proton's in-tunnel DNS, then Retry the 8 `not_found` requests (releases exist for them). Surfacing this in Reel is covered by #67 |
-| Toolchain | rustc pinned to 1.86 (some crates pinned for it, e.g. wiremock 0.6.4). sqlx 0.9 needs 1.94, so sqlx stays on 0.8 and its bundled SQLite advisory (RUSTSEC-2026-0459, #80) is open. #16 ruled it not reachable from outside and acceptable for go-live (see Security posture) |
+| Toolchain | Rust 1.100.1 is pinned locally, in CI and for Docker builds (#27). Reel still uses sqlx 0.8 and its bundled SQLite advisory (RUSTSEC-2026-0459, #80) is open. #16 ruled it not reachable from outside and acceptable for go-live (see Security posture) |
 
 ## Security posture
 
@@ -319,7 +319,7 @@ server-wide in the live build. 🧪 #128 scopes both (not deployed).
   dev-server and build tools only. The image serves prebuilt static files, so none of them reach production.
 - **#80 ruling: accept, not a blocker.** The CVE needs a crafted `reel.db` plus `-wal` pair with mismatched page
   sizes, opened by Reel. Reel opens only its own database in the `0700` data dir. Writing there already means
-  full compromise. Nothing on the network reaches it. #80 stays open for the sqlx 0.9 / rustc 1.94 move, and an
+  full compromise. Nothing on the network reaches it. #80 stays open for the sqlx 0.9 move (the toolchain allows it since #27), and an
   ignore entry with this reason may go into `server/.cargo/audit.toml`.
 
 **Verdict: GO with conditions** for the Cloudflare DNS-only exposure (#32). All of these must hold before the

@@ -54,17 +54,17 @@ pub fn clean_title(name: &str) -> (String, Option<i32>) {
     // trailing "(2019)" / "[2019]"
     let mut year = None;
     for (open, close) in [('(', ')'), ('[', ']')] {
-        if t.ends_with(close) {
-            if let Some(i) = t.rfind(open) {
-                let inner = &t[i + 1..t.len() - 1];
-                if inner.len() == 4 && inner.chars().all(|c| c.is_ascii_digit()) {
-                    if let Ok(y) = inner.parse::<i32>() {
-                        if (1888..=2100).contains(&y) {
-                            year = Some(y);
-                            t = t[..i].trim().to_string();
-                        }
-                    }
-                }
+        if t.ends_with(close)
+            && let Some(i) = t.rfind(open)
+        {
+            let inner = &t[i + 1..t.len() - 1];
+            if inner.len() == 4
+                && inner.chars().all(|c| c.is_ascii_digit())
+                && let Ok(y) = inner.parse::<i32>()
+                && (1888..=2100).contains(&y)
+            {
+                year = Some(y);
+                t = t[..i].trim().to_string();
             }
         }
     }
@@ -82,12 +82,11 @@ fn year_of(v: &Value) -> Option<i32> {
         "release_date",
         "releaseDate",
     ] {
-        if let Some(s) = v.get(k).and_then(flex_str) {
-            if let Some(y) = s.get(..4).and_then(|y| y.parse::<i32>().ok()) {
-                if (1888..=2100).contains(&y) {
-                    return Some(y);
-                }
-            }
+        if let Some(s) = v.get(k).and_then(flex_str)
+            && let Some(y) = s.get(..4).and_then(|y| y.parse::<i32>().ok())
+            && (1888..=2100).contains(&y)
+        {
+            return Some(y);
         }
     }
     None

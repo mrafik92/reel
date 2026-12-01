@@ -80,10 +80,10 @@ fn pick<T: Clone>(locked: bool, cur: &Option<T>, new: Option<T>) -> Option<T> {
 pub fn sort_title(t: &str) -> String {
     let l = t.trim().to_lowercase();
     for a in ["the ", "an ", "a "] {
-        if let Some(r) = l.strip_prefix(a) {
-            if !r.is_empty() {
-                return r.to_string();
-            }
+        if let Some(r) = l.strip_prefix(a)
+            && !r.is_empty()
+        {
+            return r.to_string();
         }
     }
     l
@@ -215,12 +215,12 @@ impl Enricher {
         .fetch_all(pool)
         .await?;
         let mut dirs: Vec<PathBuf> = vec![];
-        if let Some(p) = eps.first().map(|e| PathBuf::from(&e.0)) {
-            if let Some(d) = p.parent() {
-                dirs.push(d.to_path_buf());
-                if let Some(g) = d.parent() {
-                    dirs.push(g.to_path_buf());
-                }
+        if let Some(p) = eps.first().map(|e| PathBuf::from(&e.0))
+            && let Some(d) = p.parent()
+        {
+            dirs.push(d.to_path_buf());
+            if let Some(g) = d.parent() {
+                dirs.push(g.to_path_buf());
             }
         }
         let nfo = match find_file(&dirs, &["tvshow.nfo"]) {
@@ -432,24 +432,24 @@ async fn apply_movie(
         true,
     )
     .await?;
-    if let Some(d) = d {
-        if let Some(col) = &d.belongs_to_collection {
-            let (cid,): (i64,) = sqlx::query_as(
-                "INSERT INTO collections (name, tmdb_id) VALUES (?, ?)
+    if let Some(d) = d
+        && let Some(col) = &d.belongs_to_collection
+    {
+        let (cid,): (i64,) = sqlx::query_as(
+            "INSERT INTO collections (name, tmdb_id) VALUES (?, ?)
                  ON CONFLICT(tmdb_id) DO UPDATE SET name = excluded.name RETURNING id",
-            )
-            .bind(&col.name)
-            .bind(col.id)
-            .fetch_one(pool)
-            .await?;
-            sqlx::query(
-                "INSERT OR IGNORE INTO collection_items (collection_id, item_id) VALUES (?, ?)",
-            )
-            .bind(cid)
-            .bind(item.id)
-            .execute(pool)
-            .await?;
-        }
+        )
+        .bind(&col.name)
+        .bind(col.id)
+        .fetch_one(pool)
+        .await?;
+        sqlx::query(
+            "INSERT OR IGNORE INTO collection_items (collection_id, item_id) VALUES (?, ?)",
+        )
+        .bind(cid)
+        .bind(item.id)
+        .execute(pool)
+        .await?;
     }
     Ok(())
 }
@@ -599,7 +599,7 @@ async fn apply_local_episodes(pool: &SqlitePool, show_id: i64) -> Result<()> {
             None => Nfo::default(),
         };
         let thumb = find_file(
-            &[dir.clone()],
+            std::slice::from_ref(&dir),
             &[
                 &format!("{stem}-thumb.jpg"),
                 &format!("{stem}-thumb.png"),
@@ -612,10 +612,10 @@ async fn apply_local_episodes(pool: &SqlitePool, show_id: i64) -> Result<()> {
         }
         let lk = Locked::of(&it);
         let mut o = it.clone();
-        if !lk.has("title") {
-            if let Some(t) = nonempty(nfo.title.clone()) {
-                o.title = t;
-            }
+        if !lk.has("title")
+            && let Some(t) = nonempty(nfo.title.clone())
+        {
+            o.title = t;
         }
         o.overview = pick(lk.has("overview"), &it.overview, nonempty(nfo.plot.clone()));
         o.air_date = pick(lk.has("air_date"), &it.air_date, nfo.aired.clone());
@@ -663,7 +663,7 @@ async fn apply_local_episodes(pool: &SqlitePool, show_id: i64) -> Result<()> {
         let found = find_file(&dirs, &in_show)
             .or_else(|| {
                 find_file(
-                    &[sdir.clone()],
+                    std::slice::from_ref(sdir),
                     &["poster.jpg", "poster.png", "folder.jpg", "folder.png"],
                 )
             })
@@ -708,10 +708,10 @@ async fn apply_season(pool: &SqlitePool, show: &Item, s: &SeasonDetails) -> Resu
     if let Some(it) = season {
         let lk = Locked::of(&it);
         let mut o = it.clone();
-        if !lk.has("title") {
-            if let Some(n) = nonempty(s.name.clone()) {
-                o.title = n;
-            }
+        if !lk.has("title")
+            && let Some(n) = nonempty(s.name.clone())
+        {
+            o.title = n;
         }
         o.overview = pick(
             lk.has("overview"),
@@ -743,10 +743,10 @@ async fn apply_season(pool: &SqlitePool, show: &Item, s: &SeasonDetails) -> Resu
         };
         let lk = Locked::of(&it);
         let mut o = it.clone();
-        if !lk.has("title") {
-            if let Some(n) = nonempty(e.name.clone()) {
-                o.title = n;
-            }
+        if !lk.has("title")
+            && let Some(n) = nonempty(e.name.clone())
+        {
+            o.title = n;
         }
         o.overview = pick(
             lk.has("overview"),

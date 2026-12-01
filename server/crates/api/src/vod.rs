@@ -175,10 +175,12 @@ impl AppState {
         let st = self.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(Duration::from_secs(5));
-            for n in 0u64.. {
+            let mut ticks: u8 = 0;
+            loop {
                 tick.tick().await;
                 st.vod_reap().await;
-                if n % 12 == 11 {
+                ticks = (ticks + 1) % 12;
+                if ticks == 0 {
                     st.prune_session_rows().await;
                 }
             }
@@ -1335,12 +1337,12 @@ async fn probe_cached(
             .bind(id)
             .fetch_optional(&st.db)
             .await?;
-    if let Some(j) = row {
-        if let Ok((mut f, s)) = serde_json::from_str::<(FileInfo, Vec<model::StreamInfo>)>(&j) {
-            f.path = target.url.clone();
-            f.id = vod_file_id(kind, id);
-            return Ok((f, s));
-        }
+    if let Some(j) = row
+        && let Ok((mut f, s)) = serde_json::from_str::<(FileInfo, Vec<model::StreamInfo>)>(&j)
+    {
+        f.path = target.url.clone();
+        f.id = vod_file_id(kind, id);
+        return Ok((f, s));
     }
     let ua = target
         .user_agent

@@ -480,16 +480,17 @@ impl Discovery {
             if let Some(&i) = seen.get(&key) {
                 // cast wins over crew; several crew jobs on one title are merged
                 let e = &mut entries[i];
-                if e.1 == "crew" && role == "crew" {
-                    if let Some(j) = job {
-                        match &mut e.3 {
-                            Some(old) if !old.split(", ").any(|x| x == j) => {
-                                old.push_str(", ");
-                                old.push_str(&j);
-                            }
-                            None => e.3 = Some(j),
-                            _ => {}
+                if e.1 == "crew"
+                    && role == "crew"
+                    && let Some(j) = job
+                {
+                    match &mut e.3 {
+                        Some(old) if !old.split(", ").any(|x| x == j) => {
+                            old.push_str(", ");
+                            old.push_str(&j);
                         }
+                        None => e.3 = Some(j),
+                        _ => {}
                     }
                 }
                 continue;

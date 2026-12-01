@@ -169,10 +169,11 @@ pub fn guide_keys(id: &str, names: &[String]) -> Vec<String> {
         push(&mut out, r.clone());
     }
     for r in &reduced {
-        if let Some(base) = r.strip_suffix('1') {
-            if base.len() >= 3 && base.chars().last().is_some_and(char::is_alphabetic) {
-                push(&mut out, base.to_string());
-            }
+        if let Some(base) = r.strip_suffix('1')
+            && base.len() >= 3
+            && base.chars().last().is_some_and(char::is_alphabetic)
+        {
+            push(&mut out, base.to_string());
         }
     }
     out

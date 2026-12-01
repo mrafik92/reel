@@ -272,11 +272,11 @@ async fn confine_local(path: &Path, roots: &[PathBuf]) -> Result<PathBuf> {
     let real = tokio::fs::canonicalize(path).await?;
     let mut inside = false;
     for r in roots {
-        if let Ok(r) = tokio::fs::canonicalize(r).await {
-            if real.starts_with(&r) {
-                inside = true;
-                break;
-            }
+        if let Ok(r) = tokio::fs::canonicalize(r).await
+            && real.starts_with(&r)
+        {
+            inside = true;
+            break;
         }
     }
     if !inside {
@@ -667,7 +667,7 @@ mod tests {
                 ImageKind::Poster,
                 &format!("file://{}", f.display()),
                 185,
-                &[lib.clone()],
+                std::slice::from_ref(&lib),
             )
             .await
             .unwrap();

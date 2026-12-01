@@ -46,17 +46,16 @@ fn mask_xtream(s: &str) -> String {
             let tail = &out[start..];
             let mut parts = tail.splitn(3, '/');
             let (a, b, c) = (parts.next(), parts.next(), parts.next());
-            if let (Some(a), Some(b), Some(_)) = (a, b, c) {
-                if !a.is_empty()
-                    && !b.is_empty()
-                    && !a.contains(char::is_whitespace)
-                    && !b.contains(char::is_whitespace)
-                {
-                    let end = start + a.len() + 1 + b.len();
-                    out.replace_range(start..end, "***/***");
-                    search_from = start + 7;
-                    continue;
-                }
+            if let (Some(a), Some(b), Some(_)) = (a, b, c)
+                && !a.is_empty()
+                && !b.is_empty()
+                && !a.contains(char::is_whitespace)
+                && !b.contains(char::is_whitespace)
+            {
+                let end = start + a.len() + 1 + b.len();
+                out.replace_range(start..end, "***/***");
+                search_from = start + 7;
+                continue;
             }
             search_from = start;
         }

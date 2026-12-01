@@ -31,13 +31,12 @@ async fn main() -> anyhow::Result<()> {
         .webhook_secret
         .as_deref()
         .filter(|s| !s.is_empty())
+        && s.len() < 32
     {
-        if s.len() < 32 {
-            tracing::warn!(
-                "webhook_secret is shorter than 32 characters: Radarr/Sonarr webhooks are DISABLED \
+        tracing::warn!(
+            "webhook_secret is shorter than 32 characters: Radarr/Sonarr webhooks are DISABLED \
                  until it is longer (generate one with `openssl rand -hex 32`)"
-            );
-        }
+        );
     }
     state.auth.set_require_admin_2fa(config.require_admin_2fa);
     if !config.require_admin_2fa {

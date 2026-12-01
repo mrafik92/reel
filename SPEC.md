@@ -292,7 +292,7 @@ TV series: same mechanics via Sonarr; ring shows aggregate season progress, deta
 - Optional Jellyfin-compatible API shim to bridge iOS (Infuse/Swiftfin) before a native iOS app.
 
 ## 12. Known gaps / backlog
-- Toolchain: local rustc 1.86 blocks some deps (wiremock pinned `=0.6.4`); `rustup update` recommended.
+- Toolchain: pinned in `server/rust-toolchain.toml` (Rust 1.100.1 since #27), the same version CI and the image build use.
 - Docker image + compose (`deploy/`) written but not yet built/run (no working Docker runtime on the dev Mac).
 - TV apps (webOS/Tizen) not yet verified on real hardware.
 - IPTV: channels aren't access-controlled per user; catch-up/timeshift/DVR not built; HLS-upstream segments
