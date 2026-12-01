@@ -5,6 +5,7 @@ import {
 } from "./store";
 import { classify, facetMatches, foldText, REGIONS, shortName, TOPICS, type GroupInfo } from "./groups";
 import { pressHandlers } from "./press";
+import { focusedElement, useColorKeys } from "../../lib/colorKeys";
 
 type Sort = "type" | "az";
 const SORT_KEY = "reel.live.groupSort";
@@ -122,6 +123,12 @@ export function GroupBrowser(props: { onPick: (f: Filter) => void; onClose: () =
   };
 
   const open = (g: GroupInfo) => props.onPick({ kind: "group", name: g.name });
+
+  // A dialog over the page: its legend replaces the page's.
+  useColorKeys(
+    [{ key: "red", label: "Pin or hide", when: () => !menu() && byName().has(focusedElement()?.getAttribute("data-group") ?? "") }],
+    { layer: 2 },
+  );
 
   onMount(() => {
     const offBack = onBack(() => {
@@ -328,6 +335,8 @@ export function GroupMenu(props: { g: GroupInfo; onOpen: () => void; onClose: ()
   let box!: HTMLDivElement;
   const pinned = () => groupPrefs().pinned.indexOf(props.g.name) >= 0;
   const hidden = () => isHidden(props.g.name);
+  // A small modal menu: no colour keys of its own, and the page's legend shouldn't show through.
+  useColorKeys([], { layer: 3 });
   onMount(() => {
     const off = onBack(() => {
       props.onClose();
