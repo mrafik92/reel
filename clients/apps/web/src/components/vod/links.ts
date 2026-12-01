@@ -1,6 +1,6 @@
 import { href } from "../../lib/mode";
 import type { DiscoverCard } from "../../api/types";
-import type { DiscoverCardVod, VodId, VodKind } from "../../api/vod";
+import type { VodId, VodKind } from "../../api/vod";
 
 /** Detail page for an IPTV title. */
 export function vodHref(c: { kind: VodKind; id: VodId }): string {
@@ -21,9 +21,8 @@ export function vodPlayHref(kind: "movie" | "episode", id: VodId, o: { t?: numbe
 
 /** The provider's copy of a TMDB title that isn't in the library: where "Play now (IPTV)" goes. */
 export function vodTwin(c: DiscoverCard): string | undefined {
-  const v = c as DiscoverCardVod;
   if (c.status === "available") return undefined;
-  if (v.vod_movie_id != null) return vodPlayHref("movie", v.vod_movie_id);
-  if (v.vod_series_id != null) return vodHref({ kind: "series", id: v.vod_series_id });
+  if (c.vod_movie_id != null) return vodPlayHref("movie", c.vod_movie_id);
+  if (c.vod_series_id != null) return vodHref({ kind: "series", id: c.vod_series_id });
   return undefined;
 }

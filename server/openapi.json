@@ -2348,6 +2348,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -2729,6 +2739,19 @@
             "name": "u",
             "in": "path",
             "description": "User the URL was signed for.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": true,
             "schema": {
               "type": [
@@ -3193,6 +3216,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "query",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -3293,6 +3329,19 @@
             "name": "u",
             "in": "query",
             "description": "User the URL was signed for.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": false,
             "schema": {
               "type": [
@@ -3498,6 +3547,16 @@
               }
             }
           },
+          "403": {
+            "description": "Direct playback is unavailable for this client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "",
             "content": {
@@ -3682,6 +3741,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "query",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -3763,6 +3835,19 @@
             "name": "u",
             "in": "query",
             "description": "User the URL was signed for.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": false,
             "schema": {
               "type": [
@@ -5328,6 +5413,16 @@
               }
             }
           },
+          "403": {
+            "description": "`for_cast` without the casting permission",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "",
             "content": {
@@ -5411,6 +5506,16 @@
           },
           "400": {
             "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Casting isn't enabled for this account",
             "content": {
               "application/json": {
                 "schema": {
@@ -6041,6 +6146,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "path",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -6128,6 +6246,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "path",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -6184,6 +6315,19 @@
             "name": "u",
             "in": "query",
             "description": "User the URL was signed for.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": false,
             "schema": {
               "type": [
@@ -6322,6 +6466,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "path",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -6449,6 +6606,19 @@
             "name": "u",
             "in": "query",
             "description": "User the URL was signed for.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": false,
             "schema": {
               "type": [
@@ -6947,6 +7117,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "query",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -7110,6 +7293,19 @@
             }
           },
           {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
             "name": "sig",
             "in": "path",
             "description": "HMAC-SHA256 signature (base64url).",
@@ -7187,6 +7383,19 @@
             "name": "u",
             "in": "path",
             "description": "User the URL was signed for.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
             "required": true,
             "schema": {
               "type": [
@@ -8516,7 +8725,8 @@
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/LimitsDto"
+                "$ref": "#/components/schemas/LimitsDto",
+                "description": "Omitted: the same conservative preset as an invite (2 streams, 1 transcode, 8 Mbps,\n3 + 3 requests a week); admins get no limits."
               }
             ]
           },
@@ -10268,7 +10478,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "Folders on the server. Admins only: empty for everyone else (#128)."
           }
         }
       },
@@ -10503,7 +10714,7 @@
           },
           "token": {
             "type": "string",
-            "description": "Opaque bearer token: send as `Authorization: Bearer <token>`\n(or `?token=` on the `/events` WebSocket)."
+            "description": "Opaque bearer token: send as `Authorization: Bearer <token>`. The `/events` WebSocket\ntakes a one-time ticket from `POST /auth/ws-ticket` instead."
           },
           "user": {
             "$ref": "#/components/schemas/Me"
@@ -10548,7 +10759,7 @@
           },
           "direct_live": {
             "type": "boolean",
-            "description": "The server lets this user play Live TV directly from the provider\n(`REEL_ALLOW_DIRECT_LIVE` and IPTV access)."
+            "description": "The server lets this user play Live TV directly from the provider\n(enabled by the server, with IPTV access, from the LAN or Tailscale)."
           },
           "has_password": {
             "type": "boolean",

@@ -58,6 +58,10 @@ CT 113:  deploy/ct113/deploy.py on the Mac  (ssh minix-local → pct exec 113 �
   and installed with `dpkg -i`, falling back to `apt-get` on a miss or any error. The OpenAPI check runs
   `target/debug/export-openapi`, which the test build already linked (`cargo run` would rebuild with the
   non-test feature set).
+- The `clients` job regenerates both the SDK and web API declarations from the committed
+  `server/openapi.json` and fails if either file differs. After exporting a changed server spec, run
+  `bun run --filter @reel/sdk generate` and `bun run --filter @reel/web gen:api` in `clients/` and
+  commit both outputs with the spec.
 - No sccache: it can only cache the workspace library crates (~25 s of compile; `reel-api`, the biggest,
   changes in most PRs). Test binaries and linking, the other ~95 s, can't be cached, and dependencies
   already come from the Rust cache.
@@ -114,11 +118,13 @@ Backlog → To do → Implementing → Reviewing → **Deployed** (automatic, `d
 |---|---|---|
 | `REEL_DATA_DIR` | `/appdata` | DB, caches, signing key |
 | `REEL_PUBLIC_URL` | `https://reel.rafikii.co` | Invite links; never derive URLs from Host. Also the passkey relying party and the provider redirect URI: **changing the hostname invalidates every passkey** |
+| `REEL_AUDIT_RETENTION_DAYS` | unset (`90`) | Audit rows older than this many days are deleted at startup and roughly every six hours. Values below one day use one day. SQLite reuses freed pages for future writes |
 | `REEL_REQUIRE_ADMIN_2FA` | unset (on) | An admin needs a passkey or authenticator app for admin actions (#146). `false`/`0` is the recovery lever if an admin can't enroll; it doesn't remove a factor from login |
 | `REEL_CAST_BASE_URL` | `http://10.10.10.207:8420` | Absolute LAN URLs for DLNA TVs, and for Chromecast/AirPlay when the sender is on the home LAN. Senders anywhere else get their cast URLs on `REEL_PUBLIC_URL`, because their TV is on their network, not the server's (#309) |
 | `REEL_CAST_LAN_NETWORKS` | `10.10.10.0/24,!10.10.10.1` (in `/root/reel/.env`) | Which senders count as "on the home LAN" for cast URLs (#309). CIDRs, comma-separated; `!` excludes. `10.10.10.1` is excluded because Tailscale clients arrive routed through OPNsense with that address, and their TV is wherever they are. Unset = any private address except Tailscale's |
-| `REEL_ALLOW_DIRECT_LIVE` | unset (`false`) | Lets devices play Live TV straight from the provider (opt-in per device). Turning it on sends the provider login (it is part of the stream URL) to those devices. On CT 113 it goes in `/root/reel/.env` (the compose loads it with `env_file`) |
+| `REEL_ALLOW_DIRECT_LIVE` | `true` on CT 113 (server default `false`) | Lets LAN and Tailscale clients with IPTV access opt in per device to play Live TV straight from the provider (#126). Direct playback sends the provider login in the stream URL. Set the value in `/root/reel/.env` on CT 113 (compose loads it via `env_file`) |
 | `REEL_MAX_TRANSCODES` / `REEL_MAX_USER_TRANSCODES` | `3` / `2` | Transcode caps, shared by playback and live TV: a live channel whose video is re-encoded counts once per viewer for the user and once per channel server-wide |
+| `REEL_MAX_SESSIONS` | unset (`32`) | Library and VOD playback sessions at once, server-wide, transcoded or not (#128). `0` = no cap. Live TV is bounded by the provider's connections instead |
 | `REEL_TRUST_PROXY_HEADERS` | `true` | Deprecated: believes `X-Forwarded-For` from **any** private-range peer, so any LAN host can choose its client IP. Logs a warning at startup. **Not set on CT 113** since 2026-11-15 (replaced by `REEL_TRUSTED_PROXIES`) |
 | `REEL_TRUSTED_PROXIES` | `10.10.10.73` | Proxies whose `X-Forwarded-For` is believed (comma-separated for more): Caddy CT 107 only. The client is the right-most XFF entry that isn't a trusted proxy. Startup logs `client IP taken from X-Forwarded-For of these proxies proxies=["10.10.10.73"]`. Set since 2026-11-15 (build `1a39b38`; older builds only took `[10.10.10.73]`). Compose backup: `/root/reel/docker-compose.yml.pre-trusted-proxies-20261115T034742Z` |
 | `REEL_MAX_TRANSCODES` / `REEL_MAX_USER_TRANSCODES` | `3` / `2` | Transcode caps |
