@@ -268,3 +268,88 @@ async fn pending_rename_expires_and_unrelated_files_are_not_claimed() {
         0
     );
 }
+
+#[tokio::test]
+async fn item_being_replaced_keeps_watch_state_until_the_new_file_lands() {
+    // #144: a reported file is deleted through Radarr and a new one imported later. The library
+    // item (and everyone's watch state) waits for it instead of being removed as an orphan.
+    if skip() {
+        return;
+    }
+    let (_t, movies, pool, lib) = setup().await;
+    let scanner = Scanner::new();
+    scanner.scan_library(&pool, lib).await.unwrap();
+    let alpha = item_id(&pool, "Alpha").await;
+    sqlx::query("INSERT OR IGNORE INTO users (id, username, password_hash) VALUES (1, 'u', 'x')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO watch_state (user_id, item_id, position_s, played) VALUES (1, ?, 0.5, 1)",
+    )
+    .bind(alpha)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO item_reports (user_id, item_id, item_title, item_kind, reason, status) \
+         VALUES (1, ?, 'Alpha (2020)', 'movie', 'broken', 'replacing')",
+    )
+    .bind(alpha)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    std::fs::remove_file(movies.join("Alpha (2020)/Alpha (2020).mkv")).unwrap();
+    let s = scanner.scan_library(&pool, lib).await.unwrap();
+    assert_eq!(s.removed, 1, "{s:?}");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        count(
+            &pool,
+            &format!("SELECT count(*) FROM media_items WHERE id = {alpha}")
+        )
+        .await,
+        1,
+        "held while it is being replaced"
+    );
+
+    // A different release (other duration) arrives: it joins the same item.
+    make_video(&movies.join("Alpha (2020)/Alpha (2020) WEB-DL.mkv"), 3);
+    scanner.scan_library(&pool, lib).await.unwrap();
+    assert_eq!(item_id(&pool, "Alpha").await, alpha);
+    assert_eq!(
+        count(
+            &pool,
+            &format!("SELECT count(*) FROM media_files WHERE item_id = {alpha}")
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(
+            &pool,
+            &format!("SELECT count(*) FROM watch_state WHERE item_id = {alpha} AND played = 1")
+        )
+        .await,
+        1
+    );
+
+    // Without a hold, a vanished file's item goes as before.
+    sqlx::query("UPDATE item_reports SET status = 'dismissed'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let beta = item_id(&pool, "Beta").await;
+    std::fs::remove_file(movies.join("Beta (2021)/Beta (2021).mkv")).unwrap();
+    scanner.scan_library(&pool, lib).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(
+        count(
+            &pool,
+            &format!("SELECT count(*) FROM media_items WHERE id = {beta}")
+        )
+        .await,
+        0
+    );
+}

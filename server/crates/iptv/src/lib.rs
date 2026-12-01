@@ -5,6 +5,7 @@ pub mod epg;
 pub mod epg_fetch;
 pub mod error;
 pub mod gate;
+pub mod grouping;
 pub mod hls;
 pub mod hub;
 pub mod ingest;

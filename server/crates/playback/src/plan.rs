@@ -470,21 +470,13 @@ pub async fn probe_keyframes_cmd(
     timeout: Duration,
     low_priority: bool,
 ) -> Result<Vec<f64>, PlaybackError> {
-    let mut prefix: Vec<&str> = Vec::new();
-    if low_priority {
-        if which("ionice") {
-            prefix.extend(["ionice", "-c3"]);
-        }
-        if which("nice") {
-            prefix.extend(["nice", "-n", "19"]);
-        }
-    }
     let run = |args: Vec<&str>| {
-        let mut full: Vec<&str> = prefix.clone();
-        full.push(ffprobe);
-        full.extend(args);
-        let mut cmd = Command::new(full[0]);
-        cmd.args(&full[1..])
+        let mut cmd = if low_priority {
+            crate::media::low_priority_command(ffprobe)
+        } else {
+            Command::new(ffprobe)
+        };
+        cmd.args(args)
             .arg(input)
             .stdin(Stdio::null())
             .kill_on_drop(true);
@@ -530,11 +522,6 @@ pub async fn probe_keyframes_cmd(
         *k = (*k - start).max(0.0);
     }
     Ok(kfs)
-}
-
-fn which(bin: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(bin).is_file()))
 }
 
 /// Keyframe times (relative to the container start) of the first video stream, via the disk

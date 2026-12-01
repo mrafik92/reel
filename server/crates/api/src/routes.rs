@@ -48,7 +48,8 @@ pub(crate) fn summary_select(uid: i64) -> String {
         "SELECT i.id, i.kind, i.title, i.year, i.poster, i.backdrop, \
     i.season_no, i.episode_no, i.parent_id, i.added_at, w.position_s, i.rating AS s_rating, \
     {} AS played, \
-    CAST(COALESCE(i.runtime_s, (SELECT f.duration_s FROM media_files f WHERE f.item_id = i.id \
+    CAST(COALESCE((SELECT g.end_s - g.start_s FROM media_file_segments g WHERE g.item_id = i.id \
+        ORDER BY g.file_id LIMIT 1), i.runtime_s, (SELECT f.duration_s FROM media_files f WHERE f.item_id = i.id \
         OR f.id IN (SELECT file_id FROM media_file_links WHERE item_id = i.id) \
         ORDER BY f.part_no, f.id LIMIT 1)) AS REAL) AS dur",
         played_expr(uid)
@@ -182,7 +183,12 @@ pub async fn list_libraries(
     .bind(&vis)
     .fetch_all(&st.db)
     .await?;
-    Ok(Json(rows.iter().map(library_from_row).collect()))
+    let mut libs: Vec<Library> = rows.iter().map(library_from_row).collect();
+    // the server's folder layout is admin business
+    if !u.is_admin() {
+        libs.iter_mut().for_each(|l| l.paths.clear());
+    }
+    Ok(Json(libs))
 }
 
 /// Create a library and start scanning it in the background.
@@ -296,11 +302,7 @@ pub async fn library_items(
         .await?;
     exists.ok_or(ApiError::NotFound)?;
     st.require_library(&u.user, id).await?;
-    let (sel, frm, sg) = (
-        summary_select(u.id()),
-        summary_from(u.id()),
-        st.signer(u.id()),
-    );
+    let (sel, frm, sg) = (summary_select(u.id()), summary_from(u.id()), st.signer(&u));
     let limit = one("limit")
         .and_then(|l| l.parse::<i64>().ok())
         .unwrap_or(DEFAULT_LIMIT)
@@ -408,11 +410,7 @@ pub async fn get_item(
     Path(id): Path<i64>,
 ) -> ApiResult<Json<ItemDetail>> {
     st.require_item(&u.user, id).await?;
-    let (sel, frm, sg) = (
-        summary_select(u.id()),
-        summary_from(u.id()),
-        st.signer(u.id()),
-    );
+    let (sel, frm, sg) = (summary_select(u.id()), summary_from(u.id()), st.signer(&u));
     let row = sqlx::query(&format!(
         "{sel}, i.overview, i.runtime_s, i.rating, i.content_rating, i.tmdb_id, \
          i.trailer_youtube_id, (SELECT count(*) FROM media_items c WHERE c.parent_id = i.id) AS children_count \
@@ -547,6 +545,11 @@ async fn load_files(
             video,
             audio,
             subtitles,
+            segments: if item_ids.len() > 1 {
+                crate::episode_segments::ensure(st, fid).await?
+            } else {
+                Vec::new()
+            },
             item_ids: if item_ids.len() > 1 {
                 item_ids
             } else {
@@ -570,11 +573,7 @@ pub async fn item_children(
     Path(id): Path<i64>,
 ) -> ApiResult<Json<Vec<ItemSummary>>> {
     st.require_item(&u.user, id).await?;
-    let (sel, frm, sg) = (
-        summary_select(u.id()),
-        summary_from(u.id()),
-        st.signer(u.id()),
-    );
+    let (sel, frm, sg) = (summary_select(u.id()), summary_from(u.id()), st.signer(&u));
     let rows = sqlx::query(&format!(
         "{sel}{frm} WHERE i.parent_id = ? \
          ORDER BY COALESCE(i.season_no, 0), COALESCE(i.episode_no, 0), i.id"
@@ -589,11 +588,12 @@ pub async fn item_children(
 
 async fn recent_in(
     st: &AppState,
-    uid: i64,
+    u: &AuthUser,
     vis: &Option<String>,
     library: Option<i64>,
 ) -> ApiResult<Vec<ItemSummary>> {
-    let (sel, frm, sg) = (summary_select(uid), summary_from(uid), st.signer(uid));
+    let uid = u.id();
+    let (sel, frm, sg) = (summary_select(uid), summary_from(uid), st.signer(u));
     let mut sql = format!(
         "{sel}{frm} WHERE i.kind IN ('movie','show') AND {}",
         vis_clause("i.library_id")
@@ -654,11 +654,12 @@ async fn attach_series(
 
 async fn library_continuation(
     st: &AppState,
-    uid: i64,
+    u: &AuthUser,
     vis: &Option<String>,
     library: Option<i64>,
 ) -> ApiResult<Vec<ItemSummary>> {
-    let (sel, frm, sg) = (summary_select(uid), summary_from(uid), st.signer(uid));
+    let uid = u.id();
+    let (sel, frm, sg) = (summary_select(uid), summary_from(uid), st.signer(u));
     // Include finished episodes when ranking activity, so finishing an episode supersedes an
     // older partial watch. Find the first later, playable episode that has not been finished.
     let rows = sqlx::query(&format!(
@@ -725,7 +726,7 @@ pub async fn library_continue_watching(
     st.require_library(&u.user, id).await?;
     let vis = vis_json(&st.visible(&u.user).await?);
     Ok(Json(
-        library_continuation(&st, u.id(), &vis, Some(id)).await?,
+        library_continuation(&st, &u, &vis, Some(id)).await?,
     ))
 }
 
@@ -733,7 +734,7 @@ pub async fn library_continue_watching(
 #[utoipa::path(get, path = "/home", responses((status = 200, body = Home)))]
 pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Home>> {
     let vis = vis_json(&st.visible(&u.user).await?);
-    let continue_watching = library_continuation(&st, u.id(), &vis, None).await?;
+    let continue_watching = library_continuation(&st, &u, &vis, None).await?;
     let libs: Vec<(i64, String)> = sqlx::query_as(&format!(
         "SELECT id, name FROM libraries WHERE {} ORDER BY id",
         vis_clause("id")
@@ -744,7 +745,7 @@ pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Hom
     .await?;
     let mut out_rows = Vec::new();
     for (library_id, title) in libs {
-        let items = recent_in(&st, u.id(), &vis, Some(library_id)).await?;
+        let items = recent_in(&st, &u, &vis, Some(library_id)).await?;
         out_rows.push(HomeRow {
             library_id,
             title,
@@ -753,7 +754,7 @@ pub async fn home(State(st): State<AppState>, u: AuthUser) -> ApiResult<Json<Hom
     }
     Ok(Json(Home {
         continue_watching,
-        recently_added: recent_in(&st, u.id(), &vis, None).await?,
+        recently_added: recent_in(&st, &u, &vis, None).await?,
         rows: out_rows,
     }))
 }
@@ -790,11 +791,7 @@ pub async fn search(
     }
     let esc = like_escape(&text);
     let vis = vis_json(&st.visible(&u.user).await?);
-    let (sel, frm, sg) = (
-        summary_select(u.id()),
-        summary_from(u.id()),
-        st.signer(u.id()),
-    );
+    let (sel, frm, sg) = (summary_select(u.id()), summary_from(u.id()), st.signer(&u));
     let rows = sqlx::query(&format!(
         "{sel}{frm} WHERE i.kind IN ('movie','show') \
          AND lower(i.title) LIKE ? ESCAPE '\\' AND {} \

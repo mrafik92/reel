@@ -1,13 +1,15 @@
-import { createMemo, createResource, createSignal, For, Show, type JSX } from "solid-js";
-import { useParams } from "@solidjs/router";
+import { createEffect, createMemo, createResource, createSignal, For, Show, type JSX } from "solid-js";
+import { useLocation, useNavigate, useParams } from "@solidjs/router";
 import { Icon, Img, Row, formatRuntime } from "@reel/ui";
-import { vod, type VodEpisode, type VodSeason, type VodSeries as Series } from "../api/vod";
+import { vod, type VodEpisode, type VodId, type VodSeason, type VodSeries as Series } from "../api/vod";
 import { usePageFocus } from "../lib/focus";
 import { itemHref } from "../lib/links";
 import { ErrorState } from "../components/States";
 import { RatingsStrip, ReviewsSection, useReviews } from "../components/Reviews";
+import { vodRatings } from "../lib/vodRatings";
 import { CastTile } from "../components/Cast";
-import { vodPlayHref } from "../components/vod/links";
+import { vodHref, vodPlayHref } from "../components/vod/links";
+import { VersionPicker } from "../components/vod/Versions";
 import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail";
 import { TrailerModal } from "../components/Trailer";
 import { SeasonPicker, TitleSheet } from "../components/TitleSheet";
@@ -16,14 +18,25 @@ import { SeasonPicker, TitleSheet } from "../components/TitleSheet";
 export default function VodSeries(): JSX.Element {
   const params = useParams<{ id: string }>();
   const [s, { refetch }] = createResource(() => params.id, (id) => vod.series(id));
+  const navigate = useNavigate();
+  const location = useLocation<{ version?: boolean }>();
+  // Each version of a show has its own seasons, so a version is a page (#137). Opening the show
+  // from a card goes to the version this user last played; a version picked by hand stays.
+  const openVersion = (id: VodId) => navigate(vodHref({ kind: "series", id }), { replace: true, state: { version: true } });
+  createEffect(() => {
+    const x = s();
+    const pref = x?.preferred_version_id;
+    if (x && pref != null && String(pref) !== String(x.id) && !location.state?.version) openVersion(pref);
+  });
   let el!: HTMLDivElement;
   usePageFocus(() => !!s() || !!s.error, () => el);
 
   return (
     <div class="page detail vdetail" ref={el}>
       <Show when={!s.error} fallback={<ErrorState error={s.error} title="Couldn’t open this IPTV series" onRetry={refetch} />}>
-        <Show when={s()} fallback={<VodSkeleton />}>
-          {(x) => <SeriesBody s={x()} />}
+        {/* Keyed: another version is another show, with its own season and episode state. */}
+        <Show when={s()} keyed fallback={<VodSkeleton />}>
+          {(x) => <SeriesBody s={x} onVersion={openVersion} />}
         </Show>
       </Show>
     </div>
@@ -44,7 +57,7 @@ function nextUp(seasons: VodSeason[]): { season: VodSeason; ep: VodEpisode } | u
   return flat[last + 1] ?? flat[0];
 }
 
-function SeriesBody(props: { s: Series }): JSX.Element {
+function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.Element {
   const s = () => props.s;
   const seasons = () => s().seasons.slice().sort((a, b) => a.season_no - b.season_no);
   const up = createMemo(() => nextUp(seasons()));
@@ -81,6 +94,7 @@ function SeriesBody(props: { s: Series }): JSX.Element {
               </a>
             )}
           </Show>
+          <VersionPicker versions={s().versions} selected={s().id} preferred={s().preferred_version_id} onSelect={(id) => String(id) !== String(s().id) && props.onVersion(id)} />
           <Show when={s().trailer_youtube_id}>
             <button type="button" class="btn" onClick={() => setTrailer(true)}>
               <Icon name="film" /> <span>Trailer</span>
@@ -100,11 +114,8 @@ function SeriesBody(props: { s: Series }): JSX.Element {
             <span>{seasons().length} {seasons().length === 1 ? "season" : "seasons"} · {nEpisodes()} episodes</span>
           </Show>
           <Show when={(s().genres ?? []).length}><span>{s().genres!.slice(0, 3).join(" / ")}</span></Show>
-          <Show when={s().rating}>
-            <span class="meta__rating"><Icon name="star" filled /> {s().rating!.toFixed(1)}</span>
-          </Show>
         </p>
-        <RatingsStrip data={reviews()} />
+        <RatingsStrip data={{ ratings: vodRatings(s(), reviews()) }} />
         <Show when={local()}>
           <p class="vlib"><Icon name="check" /> <span><strong>Also in your library.</strong> Open it there to play from your own server.</span></p>
         </Show>

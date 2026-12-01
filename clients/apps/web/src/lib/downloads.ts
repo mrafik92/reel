@@ -3,6 +3,7 @@ import { createDownloadProgressStore, getServerUrl, onServerUrlChange, type Down
 import { ReelEvents, type RequestProgressEvent, type ReelEvent } from "@reel/sdk";
 import { api, backend, getToken, invalidate, type DiscoverCard, type DownloadItem, type DownloadsEvent, type ProgressDto, type RequestDto } from "../api";
 import { MOCK } from "./mode";
+import { groupDownloads, manualImportInfo } from "./downloadGroups";
 import { onResume } from "./connection";
 
 /**
@@ -43,7 +44,7 @@ function setQueueItems(items: DownloadItem[]): void {
   const prev = queue();
   setQueue(items);
   // Something finished importing since last time → library views refetch.
-  if (prev.some((p) => p.state === "importing" && !items.some((i) => i.id === p.id))) {
+  if (prev.some((p) => (p.state === "importing" || p.state === "import_blocked") && !items.some((i) => i.id === p.id))) {
     ["home", "libraryItems", "item", "children", "search", "discover"].forEach((k) => invalidate(k));
   }
 }
@@ -81,14 +82,15 @@ export interface Activity {
   eta_seconds: number | null;
   speed_bps: number | null;
   count: number;
+  manualImport?: ReturnType<typeof manualImportInfo>;
 }
-const RANK: Partial<Record<DownloadItem["state"], number>> = { downloading: 5, importing: 4, queued: 3, stalled: 2, failed: 1 };
+const RANK: Partial<Record<DownloadItem["state"], number>> = { downloading: 6, queued: 5, import_blocked: 4, stalled: 3, importing: 2, failed: 1 };
 
 /** Size-weighted aggregate (a season pack = one ring). */
 export function aggregate(items: DownloadItem[]): Activity | undefined {
   if (!items.length) return undefined;
   let w = 0, p = 0, speed = 0, eta = 0, best = items[0]!.state;
-  for (const i of items) {
+  for (const { item: i } of groupDownloads(items)) {
     const size = i.size_bytes || 1;
     w += size;
     p += i.progress * size;
@@ -96,7 +98,7 @@ export function aggregate(items: DownloadItem[]): Activity | undefined {
     eta = Math.max(eta, i.eta_seconds ?? 0);
     if ((RANK[i.state] ?? 0) > (RANK[best] ?? 0)) best = i.state;
   }
-  return { state: best, progress: p / w, eta_seconds: eta || null, speed_bps: speed || null, count: items.length };
+  return { state: best, progress: p / w, eta_seconds: eta || null, speed_bps: speed || null, count: items.length, manualImport: manualImportInfo(items) };
 }
 
 const index = createRoot(() => {
@@ -136,7 +138,7 @@ export const queueSummary = createRoot(() =>
   createMemo(() => {
     const items = queue().filter((i) => i.state !== "failed");
     const active = items.filter((i) => i.state === "downloading" || i.state === "importing" || i.state === "queued");
-    return { count: items.length, failed: queue().length - items.length, active: aggregate(active) };
+    return { count: groupDownloads(items).length, failed: groupDownloads(queue().filter((i) => i.state === "failed")).length, active: aggregate(active) };
   }),
 );
 

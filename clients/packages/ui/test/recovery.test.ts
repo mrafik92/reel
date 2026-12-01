@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
 import { RecoveryPolicy, failureKind, hlsConfig } from "../src/recovery";
 import { HlsJsAdapter, prefersNativeHls } from "../src/player";
 
@@ -245,6 +245,29 @@ describe("HlsJsAdapter keeps a paused video paused (#100)", () => {
 });
 
 describe("HlsJsAdapter stall diagnostics (#96)", () => {
+  test("a VOD master that never starts requesting media reports a startup error (#245)", async () => {
+    jest.useFakeTimers();
+    const v = playableVideo();
+    v.readyState = 0;
+    const a = new HlsJsAdapter(v as unknown as HTMLVideoElement);
+    try {
+      await a.load("http://s/stream/x.mp4");
+      const pipeline = a as unknown as { startup: string; hls: { stopLoad(): void; destroy(): void } };
+      let stopped = 0;
+      pipeline.startup = "manifest";
+      pipeline.hls = { stopLoad: () => { stopped++; }, destroy: () => undefined };
+      const errors: string[] = [];
+      a.on("error", (e) => { if (e.fatal && e.startup) errors.push(e.message); });
+      await a.play(); // No waiting/stalled DOM events.
+      jest.advanceTimersByTime(25_000);
+      expect(errors).toEqual(["The stream opened but the player could not start loading video"]);
+      expect(stopped).toBe(1);
+    } finally {
+      a.destroy();
+      jest.useRealTimers();
+    }
+  });
+
   test("says whether a segment is stuck in flight or none was requested", () => {
     const v = playableVideo();
     v.currentTime = 105.5;
@@ -295,4 +318,69 @@ describe("prefersNativeHls", () => {
     expect(prefersNativeHls(el("maybe"), { vendor: "", userAgent: "TV" })).toBe(true);
     g.MediaSource = had;
   });
+});
+
+describe("HlsJsAdapter keeps ABR off a variant the server refused (#246)", () => {
+  test("a 429 on the lowest rung raises ABR's floor for 30 s, then lifts it", async () => {
+    jest.useFakeTimers();
+    const warn = console.warn;
+    console.warn = () => undefined;
+    const a = new HlsJsAdapter(playableVideo() as unknown as HTMLVideoElement);
+    try {
+      await a.load("http://s/stream/x.mp4", { variants: { start: "1080p", select: {} } });
+      const hls = {
+        levels: [{ maxBitrate: 816_000 }, { maxBitrate: 1_536_000 }, { maxBitrate: 3_096_000 }],
+        config: { minAutoBitrate: 0 },
+        autoLevelCapping: -1,
+        destroy: () => undefined,
+      };
+      const inner = a as unknown as { hls: typeof hls; levelIds: string[]; refuseLevel(level: number): void };
+      inner.hls = hls;
+      inner.levelIds = ["480p", "720p", "1080p"];
+      inner.refuseLevel(0);
+      expect(hls.config.minAutoBitrate).toBe(1_536_000);
+      expect(hls.autoLevelCapping).toBe(-1);
+      // Refused again before it expires: still off, from the latest refusal.
+      jest.advanceTimersByTime(20_000);
+      inner.refuseLevel(0);
+      jest.advanceTimersByTime(20_000);
+      expect(hls.config.minAutoBitrate).toBe(1_536_000);
+      jest.advanceTimersByTime(10_000);
+      expect(hls.config.minAutoBitrate).toBe(0);
+      // A quality cap made afterwards still applies with the refusal.
+      inner.refuseLevel(0);
+      expect(a.selectVariant({ allow: ["480p", "720p"] })).toBe(true);
+      expect({ cap: hls.autoLevelCapping, floor: hls.config.minAutoBitrate }).toEqual({ cap: 1, floor: 1_536_000 });
+    } finally {
+      a.destroy();
+      console.warn = warn;
+      jest.useRealTimers();
+    }
+  });
+});
+
+test("HlsJsAdapter: one fragment requested 8 times in 2 s takes its variant out of ABR (#246)", async () => {
+  const warn = console.warn;
+  console.warn = () => undefined;
+  const a = new HlsJsAdapter(playableVideo() as unknown as HTMLVideoElement);
+  try {
+    await a.load("http://s/stream/x.mp4", { variants: { start: "480p", select: {} } });
+    const hls = {
+      levels: [{ maxBitrate: 816_000 }, { maxBitrate: 1_536_000 }, { maxBitrate: 3_096_000 }],
+      config: { minAutoBitrate: 0 },
+      autoLevelCapping: -1,
+      destroy: () => undefined,
+    };
+    const inner = a as unknown as { hls: typeof hls; levelIds: string[]; noteFragLoading(level: number, sn: number): void };
+    inner.hls = hls;
+    inner.levelIds = ["480p", "720p", "1080p"];
+    // Fragments in order, and a retry of one: no loop.
+    for (const sn of [10, 11, 12, 12, 13]) inner.noteFragLoading(0, sn);
+    expect(hls.config.minAutoBitrate).toBe(0);
+    for (let i = 0; i < 8; i++) inner.noteFragLoading(0, 12);
+    expect(hls.config.minAutoBitrate).toBe(1_536_000);
+  } finally {
+    a.destroy();
+    console.warn = warn;
+  }
 });

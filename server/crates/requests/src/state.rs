@@ -5,7 +5,7 @@ use std::time::Duration;
 use reel_core::RequestState;
 
 use crate::{
-    arr::{QueueItem, parse_timeleft},
+    arr::{QueueItem, already_imported, parse_timeleft},
     models::ItemProgress,
 };
 
@@ -33,6 +33,13 @@ pub fn classify(item: &QueueItem) -> RequestState {
 
     if status == "failed" || state == "failed" || state == "failedpending" {
         return RequestState::Failed;
+    }
+    if item.sizeleft == 0.0
+        && (state == "importblocked"
+            || state == "importpending"
+                && (matches!(tds.as_str(), "warning" | "error") || status == "warning"))
+    {
+        return RequestState::ImportBlocked;
     }
     if state == "importblocked" {
         return RequestState::Stalled;
@@ -75,7 +82,7 @@ pub struct Aggregate {
 /// Size-weighted aggregation. `None` when there are no items.
 ///
 /// State precedence: any `Downloading` → downloading; else `Queued`; else `Stalled`;
-/// else `Importing`; else (all failed) `Failed`.
+/// else `ImportBlocked`; else `Importing`; else (all failed) `Failed`.
 pub fn aggregate(items: &[&QueueItem]) -> Option<Aggregate> {
     if items.is_empty() {
         return None;
@@ -88,6 +95,8 @@ pub fn aggregate(items: &[&QueueItem]) -> Option<Aggregate> {
         RequestState::Queued
     } else if has(RequestState::Stalled) {
         RequestState::Stalled
+    } else if has(RequestState::ImportBlocked) {
+        RequestState::ImportBlocked
     } else if has(RequestState::Importing) {
         RequestState::Importing
     } else {
@@ -100,7 +109,7 @@ pub fn aggregate(items: &[&QueueItem]) -> Option<Aggregate> {
         .sum();
     let progress = if size > 0.0 {
         (1.0 - left / size).clamp(0.0, 1.0) as f32
-    } else if state == RequestState::Importing {
+    } else if matches!(state, RequestState::Importing | RequestState::ImportBlocked) {
         1.0
     } else {
         0.0
@@ -111,11 +120,20 @@ pub fn aggregate(items: &[&QueueItem]) -> Option<Aggregate> {
         .filter(|(_, s)| matches!(s, RequestState::Downloading | RequestState::Queued))
         .filter_map(|(i, _)| i.timeleft.as_deref().and_then(parse_timeleft))
         .max();
-    let error = items
-        .iter()
-        .zip(&states)
-        .filter(|(_, s)| matches!(s, RequestState::Failed | RequestState::Stalled))
-        .find_map(|(i, _)| i.error_message.clone());
+    let error = if state == RequestState::ImportBlocked {
+        items
+            .iter()
+            .zip(&states)
+            .filter(|(_, s)| **s == state)
+            .filter_map(|(i, _)| i.message())
+            .max_by_key(|message| !already_imported(message))
+    } else {
+        items
+            .iter()
+            .zip(&states)
+            .filter(|(_, s)| matches!(s, RequestState::Failed | RequestState::Stalled))
+            .find_map(|(i, _)| i.error_message.clone())
+    };
     Some(Aggregate {
         state,
         progress,
@@ -196,6 +214,27 @@ mod tests {
                 "{status}/{state}/{tds}"
             );
         }
+    }
+
+    #[test]
+    fn completed_blocked_import_preserves_specific_reason() {
+        let item: QueueItem = serde_json::from_str(include_str!(
+            "../tests/fixtures/common-side-effects-blocked.json"
+        ))
+        .unwrap();
+        let reason = "Single episode file contains all episodes in seasons. Review file name or manually import";
+        assert_eq!(item.message().as_deref(), Some(reason));
+        assert_eq!(classify(&item), RequestState::ImportBlocked);
+        let importing = q("completed", "importPending", "ok", 100.0, 0.0);
+        let aggregate = aggregate(&[&importing, &item]).unwrap();
+        assert_eq!(aggregate.state, RequestState::ImportBlocked);
+        assert_eq!(aggregate.progress, 1.0);
+        assert_eq!(aggregate.error.as_deref(), Some(reason));
+        assert_eq!(aggregate.eta_seconds, None);
+        assert_eq!(
+            classify(&q("completed", "importPending", "warning", 100.0, 0.0)),
+            RequestState::ImportBlocked
+        );
     }
 
     #[test]

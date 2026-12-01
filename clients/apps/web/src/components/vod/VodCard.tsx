@@ -1,6 +1,7 @@
 import { Show, type JSX } from "solid-js";
 import { Icon, Img } from "@reel/ui";
 import type { VodCard as Card } from "../../api/vod";
+import { cardRating } from "../../lib/vodRatings";
 import { vodHref } from "./links";
 import "../../styles/vod.css";
 
@@ -23,7 +24,7 @@ export function VodCard(props: {
     const p = c().progress;
     return p && p > 0.005 && p < 0.995 ? p : 0;
   };
-  const rating = () => (c().rating && c().rating! > 0 ? c().rating!.toFixed(1) : "");
+  const rating = () => cardRating(c());
   // "Series" only matters where films and series mix (search); the Shows page already says so.
   const sub = () => props.subtitle ?? [c().year ?? "", c().kind === "series" && props.badge !== false ? "Series" : ""].filter(Boolean).join(" · ");
   const inLib = () => !!c().library_item_id;
@@ -35,7 +36,7 @@ export function VodCard(props: {
       data-fid={props.focusId ?? `v:${c().kind}:${c().id}`}
       data-autofocus={props.autofocus ? "" : undefined}
       onFocus={() => props.onFocus?.(c())}
-      aria-label={`${c().title}${sub() ? ", " + sub() : ""}${rating() ? ", rated " + rating() : ""}${inLib() ? ", also in your library" : ", on IPTV"}`}
+      aria-label={`${c().title}${sub() ? ", " + sub() : ""}${rating() ? ", " + rating() : ""}${inLib() ? ", also in your library" : ", on IPTV"}`}
     >
       <div class="card__frame">
         <Img

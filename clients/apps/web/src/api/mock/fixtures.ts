@@ -380,7 +380,10 @@ function multiEpisode(db: Db, rec: Rec): MediaFile[] | undefined {
   const ids = season.childIds.slice(0, 2);
   const first = db.byId.get(ids[0]!)!;
   const f = filesFor(first)[0]!;
-  return [{ ...f, id: ids[0]! * 10 + 1, item_ids: ids }];
+  // Chapters split it at 0:45 (#25).
+  const half = f.duration_s / 2;
+  const segments = ids.map((item_id, k) => ({ item_id, start_s: k * half, end_s: (k + 1) * half, source: "chapter" as const }));
+  return [{ ...f, id: ids[0]! * 10 + 1, item_ids: ids, segments }];
 }
 
 export function home(db: Db): Home {

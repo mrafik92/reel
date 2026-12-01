@@ -4,6 +4,8 @@ import { favouriteCount, filter, filterKey, groupPrefs, groups, query, setFilter
 import { classify, prefixOf, shortName, type GroupInfo } from "./groups";
 import { GroupBrowser, GroupMenu } from "./GroupBrowser";
 import { pressHandlers } from "./press";
+import { focusedElement, useColorKeys } from "../../lib/colorKeys";
+import { ColorKeySlot } from "../ColorKeyLegend";
 
 
 /**
@@ -33,13 +35,22 @@ export function Filters(props: { class?: string; label?: boolean }): JSX.Element
   });
   const pinned = (n: string) => groupPrefs().pinned.indexOf(n) >= 0;
 
+  // Green and Red act on this row, so only while it's on screen: full-screen Live TV keeps it
+  // mounted but hidden, and a browser opened there would trap focus out of sight.
+  const rowShown = () => !!row && getComputedStyle(row).visibility !== "hidden";
+  const free = () => !browsing() && !menu();
+  useColorKeys([
+    { key: "red", label: "Pin or hide", when: () => free() && !!focusedElement()?.getAttribute("data-group") },
+    { key: "green", label: "All groups", when: free },
+  ]);
+
   onMount(() => {
     requestAnimationFrame(() => {
       const el = row?.querySelector<HTMLElement>('.livechip[aria-pressed="true"]');
       if (el && row && el.offsetLeft + el.offsetWidth > row.clientWidth) row.scrollLeft = Math.max(0, el.offsetLeft - row.clientWidth / 3);
     });
     const offKeys = onRemoteKey((e) => {
-      if (browsing() || menu() || document.querySelector("[data-nav-trap]")) return false;
+      if (browsing() || menu() || document.querySelector("[data-nav-trap]") || !rowShown()) return false;
       if (e.key === "green" || (e.original.key === "b" && !/^(INPUT|TEXTAREA)$/.test((e.original.target as HTMLElement)?.tagName ?? ""))) {
         setBrowsing(true);
         return true;
@@ -74,6 +85,7 @@ export function Filters(props: { class?: string; label?: boolean }): JSX.Element
         <p class="rowlabel">
           <span>Your groups</span>
           <span class="rowlabel__hint">Hold OK on a group to pin or hide it</span>
+          <ColorKeySlot />
         </p>
       </Show>
       <div ref={row} class="livefilters" data-nav-scroll="x" data-nav-group role="toolbar" aria-label="Channel groups">

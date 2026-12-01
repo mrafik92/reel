@@ -81,7 +81,7 @@ pub async fn get_person(
     Path(tmdb_id): Path<i64>,
 ) -> ApiResult<Json<PersonDto>> {
     let p = st.requests.discovery().person(tmdb_id).await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     let mut credits: Vec<PersonCreditDto> = p
         .credits
         .iter()
@@ -216,7 +216,7 @@ pub async fn get_reviews(
     })?;
     let svc = ReviewsService::new(st.db.clone(), tmdb, st.omdb.clone(), st.trakt.clone());
     let b = svc.get(media, tmdb_id).await?;
-    let sg = st.signer(u.id());
+    let sg = st.signer(&u);
     Ok(Json(ReviewsDto {
         ratings: b.ratings.iter().map(rating_dto).collect(),
         reviews: b.reviews.iter().map(|r| review_dto(r, &sg)).collect(),
@@ -233,6 +233,9 @@ pub struct DownloadDto {
     pub id: String,
     pub arr_server_id: i64,
     pub arr_name: String,
+    /// Arr download identifier, shared by episode records for a season pack.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub download_id: Option<String>,
     /// `movie` | `tv`
     pub media_type: crate::requests::MediaTypeDto,
     pub title: String,
@@ -248,7 +251,7 @@ pub struct DownloadDto {
     pub episode: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub episode_title: Option<String>,
-    /// queued | downloading | stalled | importing | failed
+    /// queued | downloading | stalled | importing | import_blocked | failed
     pub state: RequestState,
     /// 0..1
     pub progress: f32,
@@ -284,9 +287,10 @@ pub struct DownloadDto {
 pub(crate) async fn downloads_for(
     st: &AppState,
     user: &reel_auth::User,
+    session_id: i64,
     items: &[DownloadItem],
 ) -> Vec<DownloadDto> {
-    let sg = st.signer(user.id);
+    let sg = st.auth.signer(user.id, Some(session_id));
     let mine: Vec<&DownloadItem> = items
         .iter()
         .filter(|i| user.is_admin() || i.request_user_id == Some(user.id))
@@ -335,6 +339,7 @@ pub(crate) async fn downloads_for(
             id: i.id.clone(),
             arr_server_id: i.arr_server_id,
             arr_name: i.arr_name.clone(),
+            download_id: i.download_id.clone(),
             media_type: i.media_type.into(),
             title: i.title.clone(),
             release_title: i.release_title.clone(),
@@ -349,8 +354,16 @@ pub(crate) async fn downloads_for(
             size_bytes: i.size_bytes,
             sizeleft_bytes: i.sizeleft_bytes,
             speed_bps: i.speed_bps,
-            error: i.error.clone(),
-            status_text: i.status_text.clone(),
+            error: if scoped && i.state == RequestState::ImportBlocked {
+                None
+            } else {
+                i.error.clone()
+            },
+            status_text: if scoped && i.state == RequestState::ImportBlocked {
+                None
+            } else {
+                i.status_text.clone()
+            },
             client_state: i.client_state.clone(),
             request_id: i.request_id,
             library_item_id: lib,
@@ -369,5 +382,7 @@ pub async fn list_downloads(
     u: AuthUser,
 ) -> ApiResult<Json<Vec<DownloadDto>>> {
     let items = st.requests.downloads().await?;
-    Ok(Json(downloads_for(&st, &u.user, &items).await))
+    Ok(Json(
+        downloads_for(&st, &u.user, u.session_id, &items).await,
+    ))
 }

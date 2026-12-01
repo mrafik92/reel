@@ -51,6 +51,14 @@ async fn multi_episode_file_is_listed_per_episode_and_progress_goes_to_the_watch
     let shows = dir.path().join("shows");
     let f = shows.join("Duo (2020)/Season 01/Duo - S01E02E03.mp4");
     std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+    // Chapters name the episodes: episode 3 starts at 1.5 s.
+    let chapters = dir.path().join("chapters.txt");
+    std::fs::write(
+        &chapters,
+        ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1500\ntitle=Episode 2\n\
+         [CHAPTER]\nTIMEBASE=1/1000\nSTART=1500\nEND=4000\ntitle=Episode 3\n",
+    )
+    .unwrap();
     assert!(
         Command::new("ffmpeg")
             .args([
@@ -67,6 +75,18 @@ async fn multi_episode_file_is_listed_per_episode_and_progress_goes_to_the_watch
                 "lavfi",
                 "-i",
                 "sine=duration=4",
+                "-f",
+                "ffmetadata",
+                "-i",
+            ])
+            .arg(&chapters)
+            .args([
+                "-map",
+                "0:v",
+                "-map",
+                "1:a",
+                "-map_chapters",
+                "2",
                 "-c:v",
                 "libx264",
                 "-pix_fmt",
@@ -133,7 +153,16 @@ async fn multi_episode_file_is_listed_per_episode_and_progress_goes_to_the_watch
     let fid = d3["files"][0]["id"].as_i64().unwrap();
     assert!(d3["files"][0]["duration_s"].as_f64().unwrap() > 3.0);
 
-    // playing episode 3 starts the file; progress is credited to episode 3
+    // each episode owns a stretch of the file, from its chapter
+    let seg = |start: f64, end: f64, item: i64, source: &str| json!({"item_id": item, "start_s": start, "end_s": end, "source": source});
+    let segments = &d3["files"][0]["segments"];
+    assert_eq!(segments[0], seg(0.0, 1.5, e2, "chapter"), "{segments}");
+    assert_eq!(segments[1]["item_id"], e3);
+    assert_eq!(segments[1]["start_s"], 1.5);
+    let end = segments[1]["end_s"].as_f64().unwrap();
+    assert!((end - 4.0).abs() < 0.2, "{segments}");
+
+    // playing episode 3: progress is relative to its stretch and credited to it
     let decide = |body: Value| {
         send(
             &app,
@@ -149,11 +178,11 @@ async fn multi_episode_file_is_listed_per_episode_and_progress_goes_to_the_watch
         400,
         "not part of the file"
     );
-    let (s, v) = decide(json!({"preset":"web_chrome","item_id": e3})).await;
+    let (s, v) = decide(json!({"preset":"web_chrome","item_id": e3, "start_s": 1.5})).await;
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["mode"], "direct_play");
-    let sid = v["session_id"].as_str().unwrap();
-    let prog = |p: f64| {
+    let sid = v["session_id"].as_str().unwrap().to_owned();
+    let prog = |sid: &str, p: f64| {
         send(
             &app,
             "POST",
@@ -161,39 +190,68 @@ async fn multi_episode_file_is_listed_per_episode_and_progress_goes_to_the_watch
             Some(json!({"position_s": p})),
         )
     };
-    assert_eq!(prog(1.5).await.0, 204);
+    assert_eq!(prog(&sid, 2.5).await.0, 204);
     let (_, home) = get(&app, "/api/v1/home").await;
     assert_eq!(home["continue_watching"].as_array().unwrap().len(), 1);
     assert_eq!(home["continue_watching"][0]["id"], e3);
     let p = home["continue_watching"][0]["progress"].as_f64().unwrap();
-    assert!(p > 0.2 && p < 0.6, "progress relative to the file: {p}");
-    assert_eq!(
-        get(&app, &format!("/api/v1/items/{e2}")).await.1["played"],
-        false
+    assert!(
+        (p - 1.0 / (end - 1.5)).abs() < 0.05,
+        "progress within episode 3: {p}"
     );
 
-    // finishing the file marks every episode in it played
-    assert_eq!(prog(3.9).await.0, 204);
-    assert_eq!(
-        get(&app, &format!("/api/v1/items/{e2}")).await.1["played"],
-        true
-    );
-    assert_eq!(
-        get(&app, &format!("/api/v1/items/{e3}")).await.1["played"],
-        true
-    );
-    assert_eq!(
-        get(&app, "/api/v1/home").await.1["continue_watching"],
-        json!([])
-    );
-    // default (no item_id) credits the first episode
+    // finishing episode 3 doesn't mark episode 2, which wasn't watched
+    assert_eq!(prog(&sid, end - 0.1).await.0, 204);
+    let played = |item: i64| {
+        let app = app.clone();
+        async move { get(&app, &format!("/api/v1/items/{item}")).await.1["played"].clone() }
+    };
+    assert_eq!(played(e3).await, true);
+    assert_eq!(played(e2).await, false);
+
+    // episode 2 from the top (the default item), then on into episode 3
     let (_, v) = decide(json!({"preset":"web_chrome"})).await;
-    let sid2 = v["session_id"].as_str().unwrap();
+    let sid2 = v["session_id"].as_str().unwrap().to_owned();
     let item: i64 =
         sqlx::query_scalar("SELECT item_id FROM playback_sessions WHERE session_key = ?")
-            .bind(sid2)
+            .bind(&sid2)
             .fetch_one(&db)
             .await
             .unwrap();
     assert_eq!(item, e2);
+    assert_eq!(prog(&sid2, 0.7).await.0, 204);
+    assert_eq!(played(e2).await, false);
+    let p = get(&app, "/api/v1/home").await.1["continue_watching"][0]["progress"].clone();
+    assert!((p.as_f64().unwrap() - 0.7 / 1.5).abs() < 0.05, "{p}");
+    assert_eq!(prog(&sid2, 2.0).await.0, 204);
+    assert_eq!(played(e2).await, true, "played through into episode 3");
+
+    // an admin can move the split, and go back to the chapters
+    let starts = format!("/api/v1/admin/files/{fid}/episode-starts");
+    let (s, v) = send(
+        &app,
+        "PUT",
+        &starts,
+        Some(json!({"starts": [{"item_id": e3, "start_s": 2.0}, {"item_id": e2, "start_s": 0.0}]})),
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v[0], seg(0.0, 2.0, e2, "manual"));
+    let (_, d2) = get(&app, &format!("/api/v1/items/{e2}")).await;
+    assert_eq!(d2["files"][0]["segments"][1]["start_s"], 2.0);
+    for bad in [
+        json!({"starts": [{"item_id": e2, "start_s": 0.0}]}),
+        json!({"starts": [{"item_id": e2, "start_s": 0.5}, {"item_id": e3, "start_s": 2.0}]}),
+        json!({"starts": [{"item_id": e2, "start_s": 0.0}, {"item_id": e3, "start_s": 3.9}]}),
+    ] {
+        assert_eq!(
+            send(&app, "PUT", &starts, Some(bad.clone())).await.0,
+            400,
+            "{bad}"
+        );
+    }
+    let (s, v) = send(&app, "PUT", &starts, Some(json!({"starts": null}))).await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v[1]["start_s"], 1.5);
+    assert_eq!(v[1]["source"], "chapter");
 }

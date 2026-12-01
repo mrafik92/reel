@@ -7,7 +7,7 @@ import { mockQuality } from "./select";
 import { ApiError } from "../http";
 import type { DecideResponse } from "../types";
 import type {
-  VodApi, VodCard, VodCategory, VodEpisode, VodHolder, VodId, VodKind, VodLane, VodMovie, VodQuery, VodSeason, VodSeries,
+  VodApi, VodCard, VodCategory, VodEpisode, VodHolder, VodId, VodKind, VodLane, VodMovie, VodQuery, VodSeason, VodSeries, VodVersion,
 } from "../vod";
 import { backdropArt, hash, posterArt, rng } from "./art";
 import { buildDb, castFor, SAMPLE_VIDEO } from "./fixtures";
@@ -103,19 +103,33 @@ const AR_NUM = ["٢", "٣"];
 const DISCOVER_MOVIES: [string, number, number][] = [["Tidewater", 700012, 2014], ["Halflight", 700015, 2021], ["Saltwind", 700017, 2009], ["Kingfisher", 700018, 2016], ["Nightswimmers", 700003, 2019], ["Velvet Fog", 700022, 2012]];
 const DISCOVER_SHOWS: [string, number, number][] = [["Lighthouse Keepers", 800000, 2017], ["Signal & Noise", 800007, 2022], ["Glasshouse", 800008, 2020]];
 
-interface MovieRec extends VodMovie {
+/** #137: a listing of a title the provider has several times; rank 0 is the one cards show. */
+interface VersionInfo {
+  group?: string;
+  rank?: number;
+  name_raw?: string;
+  tags?: Pick<VodVersion, "quality" | "language" | "codec" | "hdr" | "cut">;
+}
+
+interface MovieRec extends VodMovie, VersionInfo {
   overview_ar?: boolean;
 }
+type SeriesRec = VodSeries & VersionInfo;
+const isExtraVersion = (x: VersionInfo) => (x.rank ?? 0) > 0;
 
 export interface VodDb {
   movieCats: VodCategory[];
   seriesCats: VodCategory[];
   movies: MovieRec[];
-  series: VodSeries[];
+  series: SeriesRec[];
   movieById: Map<string, MovieRec>;
   seriesById: Map<string, VodSeries>;
   episodeById: Map<string, { series: VodSeries; season: VodSeason; ep: VodEpisode }>;
 }
+
+/** Cached TMDB score for most titles with metadata; from the title hash so the seeded RNG is untouched. */
+const mockTmdbRating = (hasMeta: boolean, s: number): number | null =>
+  hasMeta && s % 5 !== 0 ? Math.round((5.2 + (s % 41) / 10) * 10) / 10 : null;
 
 function build(): VodDb {
   const r = rng(2026);
@@ -159,6 +173,7 @@ function build(): VodDb {
       id: mid++, kind: "movie", title, year: 1958 + Math.floor(Math.pow(r(), 0.45) * 69),
       poster_url: r() > 0.07 ? posterArt(title, s) : null,
       rating: hasMeta && r() > 0.15 ? Math.round((4.6 + r() * 4.2) * 10) / 10 : null,
+      tmdb_rating: mockTmdbRating(hasMeta, s),
       genres: g1 === g2 ? [g1] : [g1, g2],
       tmdb_id: hasMeta ? 900000 + mid : null,
       category_id: cat.id,
@@ -196,7 +211,7 @@ function build(): VodDb {
   });
   DISCOVER_MOVIES.forEach(([t, tmdb, year], i) => {
     addMovie([17, 35, 18, 36, 19, 20][i]!, {
-      title: t, tmdb_id: tmdb, year, poster_url: posterArt(t, hash(t) % 100000), added_at: NOW_S - (i + 3) * 3600 * 7,
+      title: t, tmdb_id: tmdb, year, rating: 7.1, tmdb_rating: 8.3, poster_url: posterArt(t, hash(t) % 100000), added_at: NOW_S - (i + 3) * 3600 * 7,
     });
   });
   // Someone else is on the provider whenever this one is opened (mock 429, other user).
@@ -212,7 +227,7 @@ function build(): VodDb {
   });
 
   // ---- Series
-  const series: VodSeries[] = [];
+  const series: SeriesRec[] = [];
   let sid = 20001;
   let eid = 300001;
   const addSeries = (catIdx: number, o: Partial<VodSeries> = {}): VodSeries => {
@@ -246,6 +261,7 @@ function build(): VodDb {
       id: sid++, kind: "series", title, year: 1995 + Math.floor(Math.pow(r(), 0.4) * 32),
       poster_url: r() > 0.06 ? posterArt(title, s) : null,
       rating: hasMeta && r() > 0.2 ? Math.round((5 + r() * 4) * 10) / 10 : null,
+      tmdb_rating: mockTmdbRating(hasMeta, s),
       genres: [seed[3] ?? pick(GENRES)],
       tmdb_id: hasMeta ? 950000 + sid : null,
       category_id: cat.id,
@@ -271,7 +287,7 @@ function build(): VodDb {
     addSeries([15, 16][i]!, { title: rec.summary.title, year: rec.summary.year, tmdb_id: rec.tmdb_id, library_item_id: rec.summary.id, poster_url: rec.summary.poster_url, backdrop_url: rec.summary.backdrop_url, overview: rec.overview, cast: rec.cast });
   });
   DISCOVER_SHOWS.forEach(([t, tmdb, year], i) => {
-    addSeries([15, 16, 20][i]!, { title: t, tmdb_id: tmdb, year, poster_url: posterArt(t, hash(t) % 100000) });
+    addSeries([15, 16, 20][i]!, { title: t, tmdb_id: tmdb, year, rating: 6.8, tmdb_rating: 8.1, poster_url: posterArt(t, hash(t) % 100000) });
   });
   // In progress: second season, a few episodes in.
   [0, 7, 42].forEach((i, k) => {
@@ -288,6 +304,30 @@ function build(): VodDb {
     s.progress = 0.4;
   });
 
+  // #137: the same title listed several times (qualities, languages, cuts). Added last so the
+  // seeded catalog above stays the same.
+  const versions = <T extends VodCard & VersionInfo>(list: T[], title: string, own: [string, VersionInfo["tags"]], extra: [string, VersionInfo["tags"], () => T][]) => {
+    const base = list.find((x) => x.title === title);
+    if (!base) return;
+    Object.assign(base, { group: title, rank: 0, name_raw: own[0], tags: own[1] });
+    extra.forEach(([name, tags, make], i) => Object.assign(make(), { group: title, rank: i + 1, name_raw: name, tags }));
+  };
+  const twin = (m: MovieRec, catIdx: number, container: string) => () =>
+    addMovie(catIdx, { title: m.title, year: m.year, tmdb_id: m.tmdb_id, rating: m.rating, tmdb_rating: m.tmdb_rating, poster_url: m.poster_url, backdrop_url: m.backdrop_url, overview: m.overview, runtime_s: m.runtime_s, container, cast: m.cast });
+  const tide = movies.find((x) => x.title === "Tidewater")!;
+  versions(movies, "Tidewater", ["EN - Tidewater (2014) 4K", { quality: "4K", language: "English" }], [
+    ["AR | Tidewater (2014) FHD", { quality: "1080p", language: "Arabic" }, twin(tide, 0, "mkv")],
+    ["MULTI | Tidewater [HEVC]", { language: "Multi-audio", codec: "HEVC" }, twin(tide, 1, "mkv")],
+  ]);
+  const half = movies.find((x) => x.title === "Halflight")!;
+  versions(movies, "Halflight", ["Halflight (2021) Director's Cut FHD", { cut: "Director’s cut", quality: "1080p" }], [
+    ["Halflight (2021) [Theatrical] HD", { cut: "Theatrical cut", quality: "HD" }, twin(half, 1, "mp4")],
+  ]);
+  const keepers = series.find((x) => x.title === "Lighthouse Keepers")!;
+  versions(series, "Lighthouse Keepers", ["EN - Lighthouse Keepers (2017)", { language: "English" }], [
+    ["FR - Lighthouse Keepers (2017)", { language: "French" }, () => addSeries(1, { title: keepers.title, tmdb_id: keepers.tmdb_id, year: keepers.year, rating: keepers.rating, tmdb_rating: keepers.tmdb_rating, poster_url: keepers.poster_url })],
+  ]);
+
   const movieById = new Map(movies.map((m) => [String(m.id), m]));
   const seriesById = new Map(series.map((s) => [String(s.id), s]));
   const episodeById = new Map<string, { series: VodSeries; season: VodSeason; ep: VodEpisode }>();
@@ -297,8 +337,9 @@ function build(): VodDb {
 
 // ---------------------------------------------------------------------------
 
+const shownScore = (x: VodCard) => x.tmdb_rating ?? x.rating ?? 0;
 const card = (x: VodCard): VodCard => ({
-  id: x.id, kind: x.kind, title: x.title, year: x.year, poster_url: x.poster_url, rating: x.rating, genres: x.genres,
+  id: x.id, kind: x.kind, title: x.title, year: x.year, poster_url: x.poster_url, rating: x.rating, tmdb_rating: x.tmdb_rating, genres: x.genres,
   tmdb_id: x.tmdb_id, category_id: x.category_id, library_item_id: x.library_item_id, progress: x.progress, played: x.played,
 });
 const titleKey = (s: string) => s.replace(/^(the|a|an)\s+/i, "").toLowerCase();
@@ -307,7 +348,8 @@ function sortCards<T extends VodCard & { added_at?: number | null }>(list: T[], 
   const out = list.slice();
   const byTitle = (a: T, b: T) => (titleKey(a.title) < titleKey(b.title) ? -1 : 1);
   switch (sort) {
-    case "rating": return out.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || byTitle(a, b));
+    // Like the server: the score the card shows (TMDB when cached, else the provider's).
+    case "rating": return out.sort((a, b) => shownScore(b) - shownScore(a) || byTitle(a, b));
     case "year": return out.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || byTitle(a, b));
     case "title": return out.sort(byTitle);
     default: return out.sort((a, b) => (b.added_at ?? 0) - (a.added_at ?? 0) || Number(b.id) - Number(a.id));
@@ -324,13 +366,13 @@ export function searchVod(q: string, limit = 30): VodCard[] {
   const n = fold(q.trim());
   if (!n) return [];
   const db = vodDb();
-  const hits = (db.movies as VodCard[]).concat(db.series).filter((x) => fold(x.title).indexOf(n) >= 0);
+  const hits = ([...db.movies, ...db.series] as (VodCard & VersionInfo)[]).filter((x) => !isExtraVersion(x) && fold(x.title).indexOf(n) >= 0);
   hits.sort((a, b) => Number(fold(b.title).indexOf(n) === 0) - Number(fold(a.title).indexOf(n) === 0));
   return hits.slice(0, limit).map(card);
 }
 
 /** Discover cards: the IPTV twin of a TMDB title, if the provider carries it. */
-export function vodIdsFor(tmdbId: number): { vod_movie_id?: VodId; vod_series_id?: VodId } {
+export function vodIdsFor(tmdbId: number): { vod_movie_id?: number; vod_series_id?: number } {
   const db = vodDb();
   const m = db.movies.find((x) => x.tmdb_id === tmdbId && !x.library_item_id);
   if (m) return { vod_movie_id: m.id };
@@ -344,7 +386,22 @@ const sessions = new Set<string>();
 
 export function mockVod(): VodApi {
   const db = vodDb();
-  const pool = (t: VodKind): (VodCard & { added_at?: number | null })[] => (t === "movie" ? db.movies : db.series);
+  // One card per title (#137): extra versions only show on the title page.
+  const pool = (t: VodKind): (VodCard & { added_at?: number | null })[] => (t === "movie" ? db.movies : db.series).filter((x) => !isExtraVersion(x));
+  const chosen = new Map<string, VodId>();
+  const versionsOf = (kind: VodKind, x: VersionInfo & { id: VodId }) => {
+    if (!x.group) return {};
+    const cats = kind === "movie" ? db.movieCats : db.seriesCats;
+    const all: (VodCard & VersionInfo & { container?: string | null; runtime_s?: number | null })[] = kind === "movie" ? db.movies : db.series;
+    const list = all.filter((o) => o.group === x.group).sort((a, b) => (a.rank ?? 0) - (b.rank ?? 0));
+    return {
+      versions: list.map((o): VodVersion => ({
+        id: o.id, name: o.name_raw ?? o.title, ...o.tags, container: o.container ?? null, runtime_s: o.runtime_s ?? null,
+        category: cats.find((c) => c.id === o.category_id)?.name ?? null,
+      })),
+      preferred_version_id: chosen.get(`${kind}:${x.group}`) ?? null,
+    };
+  };
 
   return {
     async continuation(type) {
@@ -402,13 +459,13 @@ export function mockVod(): VodApi {
       await latency();
       const m = db.movieById.get(String(id));
       if (!m) throw new ApiError(404, "Not on your IPTV provider anymore");
-      return { ...m, cast: m.cast.slice() };
+      return { ...m, cast: m.cast.slice(), ...versionsOf("movie", m) };
     },
     async series(id) {
       await latency();
       const s = db.seriesById.get(String(id));
       if (!s) throw new ApiError(404, "Not on your IPTV provider anymore");
-      return JSON.parse(JSON.stringify(s)) as VodSeries;
+      return { ...(JSON.parse(JSON.stringify(s)) as VodSeries), ...versionsOf("series", s) };
     },
     async lanes(type) {
       await latency();
@@ -416,7 +473,7 @@ export function mockVod(): VodApi {
       const noun = type === "movie" ? "films" : "series";
       const out: VodLane[] = [];
       out.push({ key: "new", kind: "new", title: "Recently added", subtitle: "Fresh from your provider", items: sortCards(all, "added").slice(0, 24).map(card), see_all: { query: "sort=added" } });
-      out.push({ key: "top", kind: "top_rated", title: "Top rated", items: sortCards(all.filter((x) => x.rating), "rating").slice(0, 24).map(card), see_all: { query: "sort=rating" } });
+      out.push({ key: "top", kind: "top_rated", title: "Top rated", items: sortCards(all.filter((x) => shownScore(x) > 0), "rating").slice(0, 24).map(card), see_all: { query: "sort=rating" } });
       const cats = type === "movie" ? db.movieCats : db.seriesCats;
       const featured = type === "movie" ? [0, 17, 35, 1, 55, 40, 70, 9] : [0, 2, 11, 15, 14, 3];
       featured.forEach((i) => {
@@ -434,6 +491,7 @@ export function mockVod(): VodApi {
         const m = db.movieById.get(String(body.id));
         if (!m) throw new ApiError(404, "Not on your IPTV provider anymore");
         title = m.title;
+        if (m.group) chosen.set(`movie:${m.group}`, m.id);
         if (m.title === "Signal Lost") {
           // What a non-admin sees: no names, just "in use".
           throw new ApiError(429, "All 1 connection(s) of this provider are in use by other viewers right now. Try again in a moment.", 120);
@@ -442,6 +500,8 @@ export function mockVod(): VodApi {
         const e = db.episodeById.get(String(body.id));
         if (!e) throw new ApiError(404, "This episode isn't on your IPTV provider anymore");
         title = `${e.series.title} · S${e.season.season_no} E${e.ep.episode_no}`;
+        const sr = e.series as SeriesRec;
+        if (sr.group) chosen.set(`series:${sr.group}`, sr.id);
       }
       if (holder && body.takeover) holder = null;
       if (holder) {
@@ -455,28 +515,33 @@ export function mockVod(): VodApi {
       const sid = `vod-${Math.random().toString(36).slice(2, 10)}`;
       sessions.add(sid);
       const arabic = /[\u0600-\u06ff]/.test(title);
-      const res: DecideResponse = {
-        session_id: sid,
+      const decision: DecideResponse["decision"] = {
         mode: "remux",
+        reasons: ["IPTV source: container repackaged for this device"],
+        audio_index: body.audio_index ?? 1,
+        subtitle_index: body.subtitle_index ?? null,
+        video: { type: "copy" },
+        audio: { type: "copy" },
+        subtitle: body.subtitle_index === 3 ? { type: "sidecar", format: "vtt" } : { type: "none" },
+      };
+      // Provider files are typically 1080p H.264 at ~4.5 Mbps.
+      const quality = mockQuality({ width: 1920, height: 1080, hdr: "none", kbps: 4500 }, body, decision);
+      return {
+        session_id: sid,
+        ...quality,
         url: SAMPLE_VIDEO,
         audio: [
           { index: 1, codec: "aac", channels: 2, language: arabic ? "ara" : "eng", title: null, default: true },
           ...(arabic ? [] : [{ index: 2, codec: "ac3", channels: 6, language: "fre", title: "Français", default: false }]),
         ],
         subtitles: arabic ? [] : [{ index: 3, stream_id: 1, language: "ara", title: null, forced: false, external: false, url: "/mock-media/subs.vtt?lang=ara" }],
-        decision: {
-          mode: "remux",
-          reasons: ["IPTV source: container repackaged for this device"],
-          audio_index: body.audio_index ?? 1,
-          subtitle_index: body.subtitle_index ?? null,
-          video: { type: "copy" },
-          audio: { type: "copy" },
-          subtitle: body.subtitle_index === 3 ? { type: "sidecar", format: "vtt" } : { type: "none" },
+        selected: {
+          audio_index: decision.audio_index,
+          subtitle_index: decision.subtitle_index,
+          reason: "IPTV playback",
         },
+        variants: [],
       };
-      // Provider files are typically 1080p H.264 at ~4.5 Mbps.
-      const qd = mockQuality({ width: 1920, height: 1080, hdr: "none", kbps: 4500 }, body, res.decision);
-      return Object.assign(res, { mode: qd.mode, decision: qd.decision, quality: qd.quality, bitrate_kbps: qd.bitrate_kbps, quality_options: qd.quality_options });
     },
     async stopHolder(h) {
       await sleep(300);
