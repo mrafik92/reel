@@ -48,19 +48,18 @@ function videoEl(): HTMLVideoElement | undefined {
 }
 
 /**
- * MSE first (hls.js path: Chrome/Edge/Firefox, incl. Chrome's HEVC on macOS/Windows with hardware
- * support), then `canPlayType` — which is what counts for Safari's native HLS and TV browsers.
+ * Probe the actual playback lane. A browser can accept a codec through the video element and
+ * still reject it in MediaSource, where hls.js needs to create a SourceBuffer.
  */
-function supports(mimes: string[]): boolean {
-  const ms = typeof MediaSource !== "undefined" ? MediaSource : undefined;
+function supports(mimes: string[], native: boolean): boolean {
   return mimes.some((m) => {
     try {
-      if (ms && typeof ms.isTypeSupported === "function" && ms.isTypeSupported(m)) return true;
+      return native
+        ? !!videoEl()?.canPlayType(m)
+        : MediaSource.isTypeSupported(m);
     } catch {
-      /* odd MIME strings can throw on old engines */
+      return false; // odd MIME strings can throw on old engines
     }
-    const el = videoEl();
-    return !!el && el.canPlayType(m) !== "";
   });
 }
 
@@ -71,19 +70,22 @@ export function hasNativeHls(): boolean {
 }
 
 export function detectWebProfile(platform: DeviceProfile["platform"] = "web"): DeviceProfile {
+  const el = videoEl();
+  const native = typeof MediaSource === "undefined" || typeof MediaSource.isTypeSupported !== "function" ||
+    (!!el && prefersNativeHls(el));
   const bitDepth: Partial<Record<VideoCodec, number>> = {};
   const video: VideoCodec[] = [];
   (Object.keys(VIDEO_MIME) as VideoCodec[]).forEach((k) => {
-    const eight = supports(VIDEO_MIME[k]);
-    const ten = !!VIDEO_MIME_10[k] && supports(VIDEO_MIME_10[k]!);
+    const eight = supports(VIDEO_MIME[k], native);
+    const ten = !!VIDEO_MIME_10[k] && supports(VIDEO_MIME_10[k]!, native);
     if (!eight && !ten) return;
     video.push(k);
     bitDepth[k] = ten ? 10 : 8;
   });
-  const audio = (Object.keys(AUDIO_MIME) as AudioCodec[]).filter((k) => supports(AUDIO_MIME[k]));
+  const audio = (Object.keys(AUDIO_MIME) as AudioCodec[]).filter((k) => supports(AUDIO_MIME[k], native));
   const containers = ["mp4"];
-  if (supports(['video/webm; codecs="vp9"', 'video/webm; codecs="vp8"'])) containers.push("webm");
-  if (supports(["video/x-matroska"])) containers.push("mkv");
+  if (supports(['video/webm; codecs="vp9"', 'video/webm; codecs="vp8"'], true)) containers.push("webm");
+  if (supports(["video/x-matroska"], true)) containers.push("mkv");
   return { platform, video, audio, containers, bitDepth };
 }
 
