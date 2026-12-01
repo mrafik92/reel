@@ -39,7 +39,7 @@ keep their layouts and only get the new top navigation.
 | Preview card (#172, #281, #301) | Opens over the focused or hovered tile after 450 ms; neighbours slide aside (A87) | TV: the fixed landscape focus card (§3.5, #355). Desktop: same behaviour, new content |
 | Home data | `GET /home` (continue watching, recently added, per-library rows) plus `browseLanes` for one film library; IPTV rows fetched apart | One server-built feed (§7.2, #175) |
 | Continue watching / Next up (#135), My List (#139) | In review (PRs #334, #340) | Rows of the feed |
-| Artwork | Posters, backdrops, trailers (#302). No logo art, no taglines | §7.1, #350 |
+| Artwork | Posters, backdrops, trailers (#302). Logo art and taglines are in the API (#350) but no page shows them | §7.1, #350 |
 | Genres | Library genres in `browse.rs` lanes; IPTV genres from the provider and TMDB (#239) | Merged categories (§7.3, #351) |
 | Title details | A page change (`Item`, `VodMovie`, `VodSeries`) | Pop-over, unchanged plan (#173) |
 

@@ -94,7 +94,7 @@ pub async fn get_person(
             popularity: c.popularity,
         })
         .collect();
-    scope_cards(&st, &u.user, credits.iter_mut().map(|c| &mut c.card)).await?;
+    scope_cards(&st, &u.user, &sg, credits.iter_mut().map(|c| &mut c.card)).await?;
     Ok(Json(PersonDto {
         tmdb_id: p.tmdb_id,
         name: p.name,
