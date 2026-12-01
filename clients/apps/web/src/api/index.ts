@@ -9,6 +9,7 @@ import type {
   NotificationTarget, PatchUser, ProgressDto, RequestDto, RequestState, SetupStatus, UpdateArrServer, UserDto,
   DiscoverDetailWithCast, PersonDetail, Reviews, DownloadItem, GenreCount, LibraryFilters, BrowseLane, SearchAll,
   CreateOidcProvider, LinkedIdentity, LoginOptions, OidcProviderAdmin, OidcProviderPublic, PatchOidcProvider,
+  TrickplayIndex, TrickplaySettings,
   AccountSecurity, DeviceLinkInfo, DevicePairing, DeviceSession, MfaChallenge, MfaLogin, RecoveryCodes, TotpEnrollment,
   CreateReport, ReportCreated, ReportDto, ReportStatus,
 } from "./types";
@@ -105,6 +106,7 @@ export interface Api {
 
   // Playback
   decide(fileId: Id, body: DecideRequest): Promise<DecideResponse>;
+  trickplay(fileId: Id, signal?: AbortSignal): Promise<TrickplayIndex>;
   progress(sessionId: string, body: { position_s: number; paused?: boolean }, keepalive?: boolean): Promise<void>;
   stopPlayback(sessionId: string, keepalive?: boolean): Promise<void>;
 
@@ -155,6 +157,8 @@ export interface Api {
   sessions(): Promise<AdminSession[]>;
   killSession(id: string): Promise<void>;
   hwaccel(): Promise<HwAccelStatus>;
+  trickplaySettings(): Promise<TrickplaySettings>;
+  setTrickplaySettings(settings: TrickplaySettings): Promise<TrickplaySettings>;
 }
 
 // Media URLs are server-relative and pre-signed; only the origin is prefixed (TV builds run from file://).
@@ -238,6 +242,7 @@ const httpApi: Api = {
   itemReports: (id) => http.get(`/items/${id}/reports`),
 
   decide: (fileId, body) => http.post(`/playback/${fileId}/decide`, body),
+  trickplay: (id, signal) => http.get(`/playback/${id}/trickplay`, undefined, { signal }),
   progress: (sid, body, keepalive) => http.post(`/playback/${encodeURIComponent(sid)}/progress`, body, { keepalive }),
   stopPlayback: (sid, keepalive) => http.del(`/playback/${encodeURIComponent(sid)}`, { keepalive }),
 
@@ -281,6 +286,8 @@ const httpApi: Api = {
   sessions: () => http.get("/admin/sessions"),
   killSession: (id) => http.del(`/admin/sessions/${encodeURIComponent(id)}`),
   hwaccel: () => http.get("/admin/hwaccel"),
+  trickplaySettings: () => http.get("/admin/trickplay"),
+  setTrickplaySettings: (settings) => http.patch("/admin/trickplay", settings),
 };
 
 let impl: Promise<Api> | undefined;

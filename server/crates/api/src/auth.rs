@@ -315,6 +315,20 @@ impl AppState {
         q: &SignedQuery,
         scope: &str,
     ) -> ApiResult<User> {
+        Ok(self
+            .media_user_from(None, false, headers, q, scope)
+            .await?
+            .0)
+    }
+
+    /// [`Self::media_user`] plus the caller's session (the bearer token's, or the signed URL's
+    /// `ses=`), for media routes that hand out signed URLs of their own (#128).
+    pub async fn media_caller(
+        &self,
+        headers: &HeaderMap,
+        q: &SignedQuery,
+        scope: &str,
+    ) -> ApiResult<(User, Option<i64>)> {
         self.media_user_from(None, false, headers, q, scope).await
     }
 
@@ -327,7 +341,7 @@ impl AppState {
         q: &SignedQuery,
         scope: &str,
     ) -> ApiResult<User> {
-        self.media_user_from(peer, true, headers, q, scope).await
+        Ok(self.media_user_from(peer, true, headers, q, scope).await?.0)
     }
 
     async fn media_user_from(
@@ -337,7 +351,7 @@ impl AppState {
         headers: &HeaderMap,
         q: &SignedQuery,
         scope: &str,
-    ) -> ApiResult<User> {
+    ) -> ApiResult<(User, Option<i64>)> {
         // every IPTV/VOD-backed scope, artwork included (#128)
         let feature = if scope.starts_with("live:") || scope.starts_with("logo:") {
             Some(Feature::Iptv)
@@ -350,12 +364,12 @@ impl AppState {
             None
         };
         if let Some(t) = bearer(headers) {
-            let mut user = self.auth.authenticate(t).await?.0;
+            let (mut user, session) = self.auth.authenticate(t).await?;
             if allow_powers {
                 self.grant_admin_powers(&mut user, peer, headers).await?;
             }
             check_feature(&user, feature)?;
-            return Ok(user);
+            return Ok((user, Some(session.id)));
         }
         match (q.exp, q.u, q.sig.as_deref()) {
             (Some(exp), Some(u), Some(sig)) => {
@@ -364,7 +378,7 @@ impl AppState {
                     .verify_signature(scope, u, q.ses, exp, sig)
                     .await?;
                 check_feature(&user, feature)?;
-                Ok(user)
+                Ok((user, q.ses))
             }
             _ => Err(ApiError::Unauthorized(
                 "authentication required (token or signed URL)".into(),

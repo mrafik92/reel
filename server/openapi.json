@@ -1612,6 +1612,48 @@
         }
       }
     },
+    "/api/v1/admin/trickplay": {
+      "get": {
+        "operationId": "settings",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrickplaySettings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "update_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrickplaySettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrickplaySettings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "summary": "All accounts.",
@@ -5782,6 +5824,179 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/playback/{file_id}/trickplay": {
+      "get": {
+        "operationId": "index",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "Media file id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "exp",
+            "in": "query",
+            "description": "Expiry (unix seconds).",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "u",
+            "in": "query",
+            "description": "User the URL was signed for.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "query",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sig",
+            "in": "query",
+            "description": "HMAC-SHA256 signature (base64url).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrickplayIndex"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Preview unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/playback/{file_id}/trickplay/{sheet}": {
+      "get": {
+        "operationId": "sprite",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "Media file id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sheet",
+            "in": "path",
+            "description": "One-based sheet number",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "exp",
+            "in": "path",
+            "description": "Expiry (unix seconds).",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "u",
+            "in": "path",
+            "description": "User the URL was signed for.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "ses",
+            "in": "path",
+            "description": "Session the URL was signed for: the URL stops working when that session ends.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "sig",
+            "in": "path",
+            "description": "HMAC-SHA256 signature (base64url).",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "404": {
+            "description": "Sheet unavailable"
           }
         }
       }
@@ -13650,6 +13865,56 @@
           "fell_back_to_software": {
             "type": "boolean",
             "description": "The hardware encoder failed several starts in a row (not merely once) and is disabled for\na 10-minute cool-down; software encoding is used meanwhile."
+          }
+        }
+      },
+      "TrickplayIndex": {
+        "type": "object",
+        "required": [
+          "interval_s",
+          "frame_count",
+          "columns",
+          "rows",
+          "sheets"
+        ],
+        "properties": {
+          "columns": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "frame_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "interval_s": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "sheets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Signed JPEG sprite URLs, in chronological order. Each sheet is row-major."
+          }
+        }
+      },
+      "TrickplaySettings": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
           }
         }
       },

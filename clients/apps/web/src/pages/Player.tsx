@@ -29,6 +29,7 @@ import { toast } from "../lib/toast";
 import { ErrorState } from "../components/States";
 import { CtlButton, Osd, Scrubber, Transport, Volume, useOsd, type ScrubberApi } from "../components/player/Controls";
 import { playerHeading, volumeIcon } from "../lib/playerChrome";
+import { frameAt } from "../lib/trickplay";
 import { overlayStep, type OverlayEvent } from "../lib/playerOverlay";
 import { TracksMenu } from "../components/player/TracksMenu";
 import { ReportProblem } from "../components/ReportProblem";
@@ -124,6 +125,13 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   const [search, setSearch] = useSearchParams<{ file?: string; start?: string; t?: string; audio?: string; sub?: string; cast?: string }>();
   const file: MediaFile | undefined =
     props.item.files.find((f) => String(f.id) === search.file) ?? props.item.files[0];
+
+  const previewRequest = new AbortController();
+  onCleanup(() => previewRequest.abort());
+  const [trickplay] = createResource(
+    !props.source && file?.id,
+    (id) => api.trickplay(id, previewRequest.signal).catch(() => undefined),
+  );
 
   /** Human label for a subtitle (session options lack the codec, so merge it from the file). */
   const subLabel = (s: { index: number; language?: string | null; title?: string | null; forced: boolean; external: boolean }) =>
@@ -1556,6 +1564,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
             duration={dur()}
             buffered={bufferedEnd()}
             onSeek={seekTo}
+            thumbAt={(time) => frameAt(trickplay.latest, time)}
             onPreview={(t) => {
               setScrub(t);
               poke();

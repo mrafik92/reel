@@ -206,40 +206,12 @@ export interface LoginOptions {
   passkey_login: boolean;
 }
 
-/**
- * "Report a problem" (#144). In `server/openapi.json`; added by hand here because a full
- * `gen:api` regeneration pulls in unrelated schema drift (#105).
- */
-export type ReportReason = "wrong_file" | "wrong_match" | "broken" | "subtitles" | "other";
-export type ReportStatus = "open" | "replacing" | "resolved" | "dismissed" | "failed";
-export interface ReportDto {
-  id: number;
-  /** `null` once the library item is gone. */
-  item_id: number | null;
-  item_title: string;
-  /** `movie` | `episode` */
-  item_kind: string;
-  reason: ReportReason;
-  message?: string | null;
-  language?: string | null;
-  status: ReportStatus;
-  /** What Reel did, or why it couldn't. */
-  outcome?: string | null;
-  /** The replacement download (a request). */
-  request_id?: number | null;
-  user_id: number;
-  username?: string | null;
-  mine: boolean;
-  created_at: number;
-  updated_at: number;
-}
-export interface CreateReport {
-  reason: ReportReason;
-  message?: string | null;
-  language?: string | null;
-}
-export interface ReportCreated {
-  report: ReportDto;
-  /** The title already had an open report for this reason. */
-  duplicate: boolean;
-}
+export type TrickplayIndex = S["TrickplayIndex"];
+export type TrickplaySettings = S["TrickplaySettings"];
+
+/** "Report a problem" (#144). */
+export type ReportReason = S["ReportReason"];
+export type ReportStatus = S["ReportStatus"];
+export type ReportDto = S["ReportDto"];
+export type CreateReport = S["CreateReport"];
+export type ReportCreated = S["ReportCreated"];
