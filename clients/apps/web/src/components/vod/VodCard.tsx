@@ -2,6 +2,7 @@ import { Show, type JSX } from "solid-js";
 import { Icon, Img } from "@reel/ui";
 import type { VodCard as Card } from "../../api/vod";
 import { vodHref } from "./links";
+import { isMyListKey, toggleMyList } from "../../lib/mylist";
 import "../../styles/vod.css";
 
 /**
@@ -35,6 +36,11 @@ export function VodCard(props: {
       data-fid={props.focusId ?? `v:${c().kind}:${c().id}`}
       data-autofocus={props.autofocus ? "" : undefined}
       onFocus={() => props.onFocus?.(c())}
+      onKeyDown={(e) => {
+        if (!isMyListKey(e)) return;
+        e.preventDefault();
+        void toggleMyList({ type: c().kind === "series" ? "series" : "movie", vod_id: c().id }, c().title);
+      }}
       aria-label={`${c().title}${sub() ? ", " + sub() : ""}${rating() ? ", rated " + rating() : ""}${inLib() ? ", also in your library" : ", on IPTV"}`}
     >
       <div class="card__frame">

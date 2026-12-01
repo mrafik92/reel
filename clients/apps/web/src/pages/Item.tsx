@@ -23,6 +23,7 @@ import { href } from "../lib/mode";
 import { itemActivity } from "../lib/downloads";
 import { episodeTag } from "../lib/continue";
 import { CastText, InfoLine, RoundAction, SeasonPicker, TitleSheet } from "../components/TitleSheet";
+import { MyListButton } from "../components/MyList";
 import { EpisodeList } from "../components/EpisodeList";
 import { TrailerModal } from "../components/Trailer";
 
@@ -223,6 +224,9 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
           disabled={savingPlayed()}
           onClick={() => void togglePlayed()}
         />
+        <Show when={it().kind === "movie" || it().kind === "show"}>
+          <MyListButton item={{ item_id: it().id as number }} variant="round" />
+        </Show>
         <Show when={!TV && !isShow() && file()}>
           <RoundAction
             icon={<Icon name="cast" />}

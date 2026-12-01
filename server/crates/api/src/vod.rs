@@ -619,6 +619,35 @@ async fn one_card(st: &AppState, u: &AuthUser, kind: &'static str, id: i64) -> A
     Ok(cards.remove(0))
 }
 
+/// Cards for a set of rows of one kind (missing rows left out), keyed by id.
+pub(crate) async fn vod_cards_by_id(
+    st: &AppState,
+    u: &AuthUser,
+    kind: &str,
+    ids: &[i64],
+) -> ApiResult<HashMap<i64, VodCard>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let kind = parse_kind(Some(kind))?;
+    let from = if kind == "movie" {
+        movie_from(u.id())
+    } else {
+        "vod_series m".to_string()
+    };
+    let rows = sqlx::query(&format!(
+        "SELECT {} FROM {from} WHERE m.id IN (SELECT value FROM json_each(?)) AND m.missing = 0",
+        card_cols(kind)
+    ))
+    .bind(serde_json::to_string(ids).unwrap_or_default())
+    .fetch_all(&st.db)
+    .await?;
+    let sg = st.signer(u.id());
+    let mut cards: Vec<VodCard> = rows.iter().map(|r| card_from_row(kind, r, &sg)).collect();
+    attach_library(st, u, &mut cards).await?;
+    Ok(cards.into_iter().map(|c| (c.id, c)).collect())
+}
+
 fn cast_names(json: Option<String>) -> Vec<String> {
     json.and_then(|j| serde_json::from_str::<Vec<String>>(&j).ok())
         .unwrap_or_default()
@@ -789,6 +818,8 @@ pub async fn vod_series_detail(
     .bind(id)
     .fetch_all(&st.db)
     .await?;
+    // Opening the page shows the episodes: clears "new episodes" on My List (#139).
+    crate::mylist::mark_series_seen(&st, u.id(), id).await?;
     let mut by_season: std::collections::BTreeMap<i64, Vec<VodEpisode>> = Default::default();
     for r in &eps {
         let eid: i64 = r.get("id");

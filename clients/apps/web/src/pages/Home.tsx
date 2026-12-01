@@ -10,6 +10,7 @@ import { ErrorState, SkeletonRow, FirstRun } from "../components/States";
 import { itemHref, libraryHref, playHref } from "../lib/links";
 import { laneHref } from "../lib/browse";
 import { LibraryContinue, VodContinue } from "../components/ContinueWatching";
+import { MyListRow } from "../components/MyList";
 import { vod } from "../api/vod";
 import { AMBIENT_W, useAmbientArt } from "../lib/ambient";
 import { cardPreview } from "../lib/preview";
@@ -68,6 +69,7 @@ export default function Home(): JSX.Element {
                   </Show>
                   <LibraryContinue items={h().continue_watching} />
                   <VodContinue data={vodHistory()} home />
+                  <MyListRow badge />
                   <For each={picks() ?? []}>
                     {(lane) => {
                       const more = laneHref(lane, libs());

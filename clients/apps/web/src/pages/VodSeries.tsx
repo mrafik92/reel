@@ -11,6 +11,7 @@ import { vodPlayHref } from "../components/vod/links";
 import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail";
 import { TrailerModal } from "../components/Trailer";
 import { SeasonPicker, TitleSheet } from "../components/TitleSheet";
+import { MyListButton } from "../components/MyList";
 
 /** An IPTV series: hero, season tabs, and the episode list with progress. */
 export default function VodSeries(): JSX.Element {
@@ -81,6 +82,7 @@ function SeriesBody(props: { s: Series }): JSX.Element {
               </a>
             )}
           </Show>
+          <MyListButton item={{ type: "series", vod_id: s().id }} />
           <Show when={s().trailer_youtube_id}>
             <button type="button" class="btn" onClick={() => setTrailer(true)}>
               <Icon name="film" /> <span>Trailer</span>

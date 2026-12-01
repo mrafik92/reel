@@ -1,4 +1,5 @@
 import { createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { MyListButton } from "./MyList";
 import { Portal } from "solid-js/web";
 import {
   Backdrop, focusElement, focusFirst, formatEta, formatRuntime, formatSpeed, Icon, Img, onBack, ProgressRing, RING_LABEL,
@@ -162,6 +163,7 @@ export function DiscoverSheet(props: { media: MediaType; tmdbId: number; seed?: 
                           </a>
                         )}
                       </Show>
+                      <MyListButton item={{ type: props.media === "tv" ? "series" : "movie", tmdb_id: props.tmdbId, title: c().title, year: c().year }} />
                       <Show when={d()?.trailer_youtube_id}>
                         <button type="button" class="btn" onClick={() => setTrailer(true)}>
                           <Icon name="film" /> <span>Trailer</span>
