@@ -1,5 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { BILLBOARD_SWIPE, billboardActions, billboardChips, MAX_PHONE_CHIPS, nextFeatured, stepAction, swipedFeatured } from "../src/lib/billboard";
+import {
+  advanceDelay,
+  BILLBOARD_SWIPE,
+  billboardActions,
+  billboardChips,
+  holdEnds,
+  holdRotation,
+  KEY_HOLD_MS,
+  MAX_ART_WAIT_MS,
+  MAX_PHONE_CHIPS,
+  nextFeatured,
+  ROTATE_MS,
+  rotationFill,
+  shouldAdvance,
+  startRotation,
+  stepAction,
+  swipedFeatured,
+  TOUCH_HOLD_MS,
+  untilFull,
+} from "../src/lib/billboard";
 import { createSwipe } from "../src/lib/swipe";
 import type { FeedTitle } from "../src/lib/feed";
 
@@ -51,6 +70,70 @@ describe("chips and rotation", () => {
     expect(nextFeatured(0, 5)).toBe(1);
     expect(nextFeatured(4, 5)).toBe(0);
     expect(nextFeatured(0, 0)).toBe(0);
+  });
+});
+
+describe("rotation clock (#442)", () => {
+  test("6 s per title, faster than #171's 10 s", () => {
+    expect(ROTATE_MS).toBe(6000);
+  });
+
+  test("the bar fills over the time to the next title, and the change comes when it is full", () => {
+    const r = startRotation(1000);
+    expect(rotationFill(r, 1000)).toBe(0);
+    expect(rotationFill(r, 4000)).toBeCloseTo(0.5);
+    expect(untilFull(r, 4000)).toBe(3000);
+    expect(shouldAdvance(r, 6999, true)).toBe(false);
+    expect(shouldAdvance(r, 7000, true)).toBe(true);
+    expect(rotationFill(r, 20_000)).toBe(1);
+  });
+
+  test("held, the fill stops where it is; resumed, it goes on from there", () => {
+    let r = startRotation(0);
+    r = holdRotation(r, true, 2000);
+    expect(rotationFill(r, 2000)).toBeCloseTo(1 / 3);
+    // Ten seconds of holding change nothing.
+    expect(rotationFill(r, 12_000)).toBeCloseTo(1 / 3);
+    expect(untilFull(r, 12_000)).toBe(Infinity);
+    expect(shouldAdvance(r, 12_000, true)).toBe(false);
+    expect(advanceDelay(r, 12_000)).toBe(Infinity);
+    r = holdRotation(r, false, 12_000);
+    expect(rotationFill(r, 12_000)).toBeCloseTo(1 / 3);
+    expect(untilFull(r, 12_000)).toBe(4000);
+    expect(shouldAdvance(r, 16_000, true)).toBe(true);
+    // Holding twice, or resuming twice, is the same as once.
+    expect(holdRotation(r, false, 13_000)).toBe(r);
+  });
+
+  test("a title starting while held starts with an empty bar that waits", () => {
+    const r = startRotation(500, true);
+    expect(rotationFill(r, 60_000)).toBe(0);
+    expect(shouldAdvance(r, 60_000, true)).toBe(false);
+  });
+
+  test("a full bar waits for the next picture, but not for ever", () => {
+    const r = startRotation(0);
+    expect(shouldAdvance(r, 6000, false)).toBe(false);
+    expect(rotationFill(r, 7000)).toBe(1);
+    expect(advanceDelay(r, 7000)).toBe(MAX_ART_WAIT_MS - 1000);
+    expect(shouldAdvance(r, 7000, true)).toBe(true);
+    expect(shouldAdvance(r, 6000 + MAX_ART_WAIT_MS, false)).toBe(true);
+    expect(advanceDelay(r, 1000)).toBe(5000);
+  });
+
+  test("after the last title comes the first; by hand it goes both ways", () => {
+    expect(nextFeatured(4, 5)).toBe(0);
+    expect(swipedFeatured(0, -1, 5)).toBe(4);
+    expect(swipedFeatured(4, 1, 5)).toBe(0);
+    expect(swipedFeatured(2, -1, 5)).toBe(1);
+    expect(swipedFeatured(0, 1, 1)).toBe(0);
+  });
+
+  test("a key press holds about one interval, a touch more briefly", () => {
+    expect(holdEnds(100, "key")).toBe(100 + KEY_HOLD_MS);
+    expect(holdEnds(100, "touch")).toBe(100 + TOUCH_HOLD_MS);
+    expect(KEY_HOLD_MS).toBe(ROTATE_MS);
+    expect(TOUCH_HOLD_MS).toBeLessThan(KEY_HOLD_MS);
   });
 });
 

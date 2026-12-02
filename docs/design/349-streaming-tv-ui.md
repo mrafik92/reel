@@ -78,10 +78,13 @@ mockup disagree, the mockup wins.
   when there is no logo. Under it one metadata line: `Movie · Drama · 2025 · 2h 8m · [PG-13]`
   (`Show · Drama · 2022 · 3 Seasons · [TV-MA]` for series).
 - **Bottom-right:** up to three badge chips (§7.4): "Recently added", "#2 in Movies", "Because you watched …".
-- **Rotation:** up to five featured titles, advancing every 10 s while the billboard isn't focused, with pager
-  dots top-right. Titles come from the feed (§7.2).
+- **Rotation (#442):** up to five featured titles, a new one every 6 s, with pager dots top-right; the dot of
+  the title on screen is a small bar that fills until the next one (a scaled bar, transform only; no fill
+  with reduced motion). A key press on the billboard holds it about one interval and the bar stops; resting
+  there with focus does not. Titles come from the feed (§7.2).
 - **Focused:** a white outline, and Play / More info / My List buttons appear under the metadata line.
-  Left / Right move between the buttons, OK activates. Rotation pauses.
+  Left / Right move between the buttons, OK activates. Left from Play and Right from My List go to the
+  previous and next title (#442).
 
 ![Home, billboard focused](349-streaming-tv-ui/tv-home-billboard-focus.jpg)
 
