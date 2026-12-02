@@ -42,6 +42,8 @@ pub(crate) struct CatTitle {
     /// 0–10: the library's TMDB score, else the cached TMDB score of the IPTV row, else the
     /// provider's.
     pub rating: Option<f64>,
+    /// `rating` is TMDB's (library metadata, or the IPTV ratings cache), not the provider's.
+    pub rating_tmdb: bool,
     /// TMDB vote count, when known (IPTV ratings cache).
     pub votes: Option<i64>,
     /// Movies only.
@@ -194,7 +196,9 @@ impl Catalog {
                     t.lib.push(copy);
                     t.tmdb_id = t.tmdb_id.or(id.tmdb_id);
                     t.year = t.year.or(id.year);
-                    t.rating = t.rating.or(rating);
+                    if t.rating.is_none() && rating.is_some() {
+                        (t.rating, t.rating_tmdb) = (rating, true);
+                    }
                     t.runtime_s = t.runtime_s.or(runtime);
                     t.poster |= poster;
                     t.backdrop |= backdrop;
@@ -211,6 +215,7 @@ impl Catalog {
                     vod: None,
                     genres: vec![],
                     rating,
+                    rating_tmdb: rating.is_some(),
                     votes: None,
                     runtime_s: runtime,
                     added_at: r.get("added_at"),
@@ -250,7 +255,8 @@ impl Catalog {
             );
             let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT m.id, m.title, m.title_norm, m.year, m.tmdb_id, m.genres, m.group_key, \
-                   COALESCE(r.score, NULLIF(m.rating, 0)) AS rating, r.vote_count, \
+                   COALESCE(r.score, NULLIF(m.rating, 0)) AS rating, r.score IS NOT NULL AS tmdb_score, \
+                   r.vote_count, \
                    CAST({runtime} AS INTEGER) AS runtime, COALESCE(m.added_at, 0) AS added_at, \
                    m.poster IS NOT NULL AS has_poster, \
                    (m.backdrop IS NOT NULL OR json_extract(r.details_json, '$.backdrop') IS NOT NULL) \
@@ -269,6 +275,7 @@ impl Catalog {
                     year: r.get("year"),
                 };
                 let rating = r.get::<Option<f64>, _>("rating").filter(|x| *x > 0.0);
+                let tmdb_score: bool = r.get("tmdb_score");
                 let (poster, backdrop): (bool, bool) = (r.get("has_poster"), r.get("has_backdrop"));
                 let idx = match cat.find(&id) {
                     Some(idx) => {
@@ -279,7 +286,9 @@ impl Catalog {
                             t.vod = Some(vod);
                             t.tmdb_id = t.tmdb_id.or(id.tmdb_id);
                             t.year = t.year.or(id.year);
-                            t.rating = t.rating.or(rating);
+                            if t.rating.is_none() && rating.is_some() {
+                                (t.rating, t.rating_tmdb) = (rating, tmdb_score);
+                            }
                             t.votes = r.get("vote_count");
                             t.runtime_s = t.runtime_s.or(r.get("runtime"));
                             t.poster |= poster;
@@ -301,6 +310,7 @@ impl Catalog {
                         vod: Some(vod),
                         genres: vec![],
                         rating,
+                        rating_tmdb: tmdb_score && rating.is_some(),
                         votes: r.get("vote_count"),
                         runtime_s: r.get::<Option<i64>, _>("runtime").filter(|x| *x > 0),
                         added_at: r.get("added_at"),

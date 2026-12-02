@@ -265,7 +265,10 @@ async fn library_and_iptv_titles_show_once() {
     assert_eq!(matrix["content_rating"], "R");
     assert_eq!(matrix["rating"], 8.2);
     assert_eq!(matrix["in_list"], false);
-    assert_eq!(matrix["badges"], json!([]));
+    assert_eq!(
+        matrix["badges"],
+        json!([{"kind": "new", "label": "Recently added"}, {"kind": "top_rated", "label": "Top rated"}])
+    );
     assert!(
         matrix["poster_url"]
             .as_str()
@@ -595,6 +598,14 @@ async fn because_you_watched_uses_cached_recommendations() {
         ["Drama 0", "Drama 1", "Drama 2", "Drama 3"],
         "catalog titles only, not the seed"
     );
+    assert!(
+        r["items"][0]["badges"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({"kind": "because", "label": "Because you watched The Matrix"})),
+        "{}",
+        r["items"][0]
+    );
 }
 
 #[tokio::test]
@@ -836,6 +847,178 @@ async fn categories_respect_restricted_users() {
         get(&app(e.state.clone()), "/api/v1/categories").await.0,
         401
     );
+}
+
+async fn viewers(e: &Env, n: i64) {
+    for id in 2..2 + n {
+        sqlx::query("INSERT INTO users (id, username, password_hash) VALUES (?, ?, '!')")
+            .bind(id)
+            .bind(format!("viewer{id}"))
+            .execute(&e.db)
+            .await
+            .unwrap();
+    }
+}
+
+fn badge_labels(t: &Value) -> Vec<String> {
+    t["badges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["label"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn top10(pages: &[Value]) -> Vec<String> {
+    row(&rows(pages), "top10")
+        .map(|r| {
+            r["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["title"].as_str().unwrap().to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[tokio::test]
+async fn top_10_ranks_this_weeks_viewers_then_fills_from_trending() {
+    let tmdb = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/trending/movie/week"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "page": 1, "results": [{"id": 504}, {"id": 603}, {"id": 424242}, {"id": 505}]
+        })))
+        .expect(1)
+        .mount(&tmdb)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/trending/tv/week"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"page": 1, "results": []})))
+        .expect(1)
+        .mount(&tmdb)
+        .await;
+    let e = env(Some(&tmdb)).await;
+    viewers(&e, 3).await;
+    // This week: The Matrix 3 viewers; Dark 2 viewers / 3 plays (episodes); Drama 0 2 viewers / 2
+    // plays; Amélie (IPTV) 1 viewer. Drama 1: 4 viewers, but 8 days ago.
+    sqlx::raw_sql(
+        "INSERT INTO watch_state (user_id, item_id, position_s, played, last_played_at) VALUES
+            (1, 1, 0, 1, unixepoch() - 3600), (2, 1, 100, 0, unixepoch()), (3, 1, 0, 1, unixepoch()),
+            (2, 4, 0, 1, unixepoch()), (2, 5, 0, 1, unixepoch()), (3, 4, 0, 1, unixepoch()),
+            (2, 30, 0, 1, unixepoch()), (3, 30, 0, 1, unixepoch()),
+            (1, 31, 0, 1, unixepoch() - 8 * 86400), (2, 31, 0, 1, unixepoch() - 8 * 86400),
+            (3, 31, 0, 1, unixepoch() - 8 * 86400), (4, 31, 0, 1, unixepoch() - 8 * 86400);
+         INSERT INTO vod_watch (user_id, kind, item_id, position_s, played, last_played_at)
+            VALUES (4, 'movie', 11, 0, 1, unixepoch());",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    let first = all_pages(&e.admin, "type=all").await;
+    assert_eq!(top10(&first), ["The Matrix", "Dark", "Drama 0", "Amélie"]);
+    assert_eq!(
+        row(&rows(&first), "top10").unwrap()["title"],
+        "Top 10 on Reel this week"
+    );
+    // Trending was fetched in the background: it fills the list on a later feed.
+    let mut filled = vec![];
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        e.state.feed.invalidate(1);
+        filled = top10(&all_pages(&e.admin, "type=all").await);
+        if filled.len() > 4 {
+            break;
+        }
+    }
+    assert_eq!(
+        filled,
+        [
+            "The Matrix",
+            "Dark",
+            "Drama 0",
+            "Amélie",
+            "Drama 3",
+            "Drama 4"
+        ]
+    );
+    // per kind, with the rank badge wherever the title appears
+    let movies = all_pages(&e.admin, "type=movie").await;
+    assert_eq!(
+        top10(&movies),
+        ["The Matrix", "Drama 0", "Amélie", "Drama 3", "Drama 4"]
+    );
+    assert_eq!(
+        row(&rows(&movies), "top10").unwrap()["title"],
+        "Top 10 movies on Reel this week"
+    );
+    let shows = all_pages(&e.admin, "type=show").await;
+    assert!(top10(&shows).is_empty(), "one show is too few for a row");
+    let all = all_pages(&e.admin, "type=all").await;
+    assert_eq!(
+        badge_labels(&find(&all, "Drama 0").unwrap())[0],
+        "#2 in Movies"
+    );
+    assert_eq!(badge_labels(&find(&all, "Dark").unwrap())[0], "#1 in Shows");
+    assert_eq!(
+        badge_labels(&find(&all, "The Matrix").unwrap()),
+        ["#1 in Movies", "Recently added", "Top rated"],
+        "three at most"
+    );
+    // a restricted user ranks only what they can see
+    let kim = user(&e, "kim", vec![1, 2], false).await;
+    let pages = all_pages(&kim, "type=movie").await;
+    assert!(!top10(&pages).contains(&"Amélie".to_string()));
+}
+
+#[tokio::test]
+async fn rating_and_new_episode_badges() {
+    let e = env(None).await;
+    sqlx::raw_sql(
+        "UPDATE media_items SET added_at = unixepoch() - 60 * 86400, rating = 7.86 WHERE id = 37;
+         UPDATE media_items SET added_at = unixepoch() - 30 * 86400 WHERE id IN (2, 3, 4, 5);
+         INSERT INTO media_items (id, library_id, kind, parent_id, title, season_no, episode_no, added_at)
+            VALUES (6, 2, 'episode', 3, 'Truths', 1, 3, unixepoch() - 3600);
+         INSERT INTO media_files (item_id, path, size, mtime, duration_s)
+            VALUES (6, '/s/d3.mkv', 1, 1, 3000);
+         UPDATE vod_movies SET rating = 6.0, added_at = unixepoch() - 60 * 86400 WHERE id = 60;
+         -- Babylon Berlin: watched a week ago, the provider changed it yesterday
+         INSERT INTO vod_watch (user_id, kind, item_id, position_s, played, last_played_at)
+            VALUES (1, 'episode', 40, 0, 1, unixepoch() - 7 * 86400);
+         UPDATE vod_series SET added_at = unixepoch() - 86400 WHERE id = 21;",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    let pages = all_pages(&e.admin, "type=all").await;
+    assert_eq!(
+        badge_labels(&find(&pages, "Drama 7").unwrap()),
+        ["★ 7.9 on TMDB"]
+    );
+    assert_eq!(
+        badge_labels(&find(&pages, "Comedy 0").unwrap()),
+        ["★ 6.0"],
+        "provider score"
+    );
+    assert_eq!(
+        badge_labels(&find(&pages, "Dark").unwrap()),
+        ["Top rated", "New episodes"],
+        "an episode added after the show"
+    );
+    let berlin = badge_labels(&find(&pages, "Babylon Berlin").unwrap());
+    assert!(berlin.contains(&"New episodes".to_string()), "{berlin:?}");
+    // watching the new episode clears it
+    sqlx::query(
+        "INSERT INTO watch_state (user_id, item_id, position_s, played, last_played_at) \
+         VALUES (1, 6, 0, 1, unixepoch())",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    e.state.feed.invalidate(1);
+    let pages = all_pages(&e.admin, "type=all").await;
+    assert!(!badge_labels(&find(&pages, "Dark").unwrap()).contains(&"New episodes".to_string()));
 }
 
 /// Budget check against a large catalog (the ticket: first page under 300 ms and 60 KB gzipped
