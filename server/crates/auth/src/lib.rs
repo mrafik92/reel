@@ -12,8 +12,8 @@ pub mod totp;
 
 pub use error::{AuthError, AuthResult};
 pub use model::{
-    AuditEntry, Device, Invite, InviteInfo, Limits, NewUser, Permissions, Role, SessionInfo, User,
-    UserPatch,
+    AuditEntry, Device, Invite, InviteInfo, LibraryAccess, Limits, NewUser, Permissions, Role,
+    SessionInfo, User, UserPatch,
 };
 pub use ratelimit::{LimiterConfig, RateLimiter};
 pub use service::{

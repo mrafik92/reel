@@ -464,6 +464,7 @@ async fn lanes_compose_per_user_with_tmdb_recommendations() {
             role: Role::User,
             limits: Limits::default(),
             library_ids: vec![1],
+            all_libraries: false,
         })
         .await
         .unwrap();
@@ -829,6 +830,7 @@ async fn search_all_respects_library_access_and_auth() {
             password: "another long password".into(),
             role: Role::User,
             limits: Limits::default(),
+            all_libraries: false,
             library_ids: vec![1],
         })
         .await

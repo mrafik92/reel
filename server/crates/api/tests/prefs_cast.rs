@@ -86,6 +86,7 @@ async fn user(e: &Env, name: &str) -> Router {
             role: Role::User,
             limits: Limits::default(),
             library_ids,
+            all_libraries: false,
         })
         .await
         .unwrap();

@@ -483,6 +483,7 @@ async fn regular_user(e: &Env) -> String {
             role: reel_auth::Role::User,
             limits: Default::default(),
             library_ids: vec![],
+            all_libraries: false,
         })
         .await
         .unwrap();

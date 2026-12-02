@@ -97,6 +97,9 @@ pub struct User {
     pub created_at: i64,
     pub limits: Limits,
     pub perms: Permissions,
+    /// Sees every library, including ones added later (#412); otherwise only its
+    /// `library_access` rows.
+    pub all_libraries: bool,
     /// This request may use admin powers. Always `false` when loaded from the database: the API
     /// sets it only for a bearer session on the LAN or Tailscale (#127), so a code path that
     /// forgets the check gets a regular user.
@@ -111,6 +114,10 @@ impl User {
     /// The account's stored role, wherever the request comes from.
     pub fn has_admin_role(&self) -> bool {
         self.role == Role::Admin
+    }
+    /// Sees every library: admins, and accounts granted all libraries.
+    pub fn sees_all_libraries(&self) -> bool {
+        self.has_admin_role() || self.all_libraries
     }
     pub fn can_iptv(&self) -> bool {
         self.has_admin_role() || self.perms.iptv_access
@@ -154,6 +161,8 @@ pub struct NewUser {
     pub role: Role,
     pub limits: Limits,
     pub library_ids: Vec<i64>,
+    /// Every library, including later ones; `library_ids` is then ignored.
+    pub all_libraries: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -163,7 +172,12 @@ pub struct UserPatch {
     pub role: Option<Role>,
     pub disabled: Option<bool>,
     pub limits: Option<Limits>,
+    /// Replaces the explicit library set and turns "all libraries" off, unless
+    /// `all_libraries` is `Some(true)`.
     pub library_ids: Option<Vec<i64>>,
+    /// `Some(true)`: every library (the explicit set is cleared). `Some(false)`: only the
+    /// explicit set.
+    pub all_libraries: Option<bool>,
     pub perms: Option<Permissions>,
 }
 
@@ -173,12 +187,29 @@ pub struct Invite {
     pub code: String,
     pub created_by: i64,
     pub library_ids: Vec<i64>,
+    /// The new account sees every library; `library_ids` is then empty.
+    pub all_libraries: bool,
     pub limits: Limits,
     /// Permissions of the account the invite creates (default: none).
     pub perms: Permissions,
     pub expires_at: Option<i64>,
     pub used_by: Option<i64>,
     pub used_at: Option<i64>,
+}
+
+/// Library access of an account, or of the account an invite creates.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LibraryAccess {
+    /// Every library, including ones added later (#412).
+    All,
+    /// Exactly these libraries (empty: none).
+    Only(Vec<i64>),
+}
+
+impl LibraryAccess {
+    pub fn new(all: bool, ids: Vec<i64>) -> Self {
+        if all { Self::All } else { Self::Only(ids) }
+    }
 }
 
 /// Public view of an invite (for the accept page).

@@ -10456,6 +10456,10 @@
       "CreateInviteBody": {
         "type": "object",
         "properties": {
+          "all_libraries": {
+            "type": "boolean",
+            "description": "The new user sees every library, including ones added later; `library_ids` is then\nignored."
+          },
           "expires_in_days": {
             "type": [
               "integer",
@@ -10471,7 +10475,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "Libraries the new user may access."
+            "description": "Libraries the new user may access (empty: none, unless `all_libraries`)."
           },
           "limits": {
             "oneOf": [
@@ -10699,12 +10703,17 @@
           "password"
         ],
         "properties": {
+          "all_libraries": {
+            "type": "boolean",
+            "description": "Every library, including ones added later; `library_ids` is then ignored."
+          },
           "library_ids": {
             "type": "array",
             "items": {
               "type": "integer",
               "format": "int64"
-            }
+            },
+            "description": "Libraries the user may access (empty: none, unless `all_libraries`)."
           },
           "limits": {
             "oneOf": [
@@ -12523,11 +12532,16 @@
           "code",
           "url",
           "library_ids",
+          "all_libraries",
           "limits",
           "permissions",
           "status"
         ],
         "properties": {
+          "all_libraries": {
+            "type": "boolean",
+            "description": "The new account sees every library, including ones added later."
+          },
           "code": {
             "type": "string"
           },
@@ -13435,7 +13449,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "Visible library ids; absent = all libraries (admin)."
+            "description": "Visible library ids; absent = all libraries (admins and accounts with all libraries)."
           },
           "limits": {
             "$ref": "#/components/schemas/LimitsDto"
@@ -14203,6 +14217,13 @@
       "PatchUserBody": {
         "type": "object",
         "properties": {
+          "all_libraries": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "True: every library, including ones added later (the explicit set is cleared). False:\nonly `library_ids`."
+          },
           "disabled": {
             "type": [
               "boolean",
@@ -14219,7 +14240,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "Replaces the set of accessible libraries."
+            "description": "Replaces the set of accessible libraries and turns `all_libraries` off (unless it is sent\nas true)."
           },
           "limits": {
             "oneOf": [
@@ -16913,9 +16934,14 @@
           "created_at",
           "limits",
           "permissions",
-          "library_ids"
+          "library_ids",
+          "all_libraries"
         ],
         "properties": {
+          "all_libraries": {
+            "type": "boolean",
+            "description": "Sees every library, including ones added later (`library_ids` is then empty)."
+          },
           "created_at": {
             "type": "integer",
             "format": "int64"
@@ -16933,7 +16959,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "Libraries the user may access (ignored for admins, who see everything)."
+            "description": "Libraries the user may access (ignored for admins, who see everything). Empty with\n`all_libraries` false: no library at all."
           },
           "limits": {
             "$ref": "#/components/schemas/LimitsDto"

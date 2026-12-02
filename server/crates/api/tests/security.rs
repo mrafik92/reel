@@ -301,6 +301,7 @@ async fn signed_urls_die_when_the_user_changes_password_is_reset_disabled_or_rev
                 role: reel_auth::Role::User,
                 limits: Default::default(),
                 library_ids: vec![],
+                all_libraries: false,
             })
             .await
             .unwrap()
@@ -863,6 +864,7 @@ async fn invited_users_start_without_live_tv_vod_requests_or_casting_until_an_ad
             password: PW.into(),
             role: reel_auth::Role::User,
             limits: Default::default(),
+            all_libraries: false,
             library_ids: vec![],
         })
         .await
@@ -1036,6 +1038,7 @@ fn client_supplied_device_profiles_cannot_force_a_hevc_encode_for_non_admins() {
         created_at: 0,
         limits: Default::default(),
         perms: reel_auth::Permissions::all(),
+        all_libraries: false,
         admin_powers: true,
     };
     let mut p = reel_playback::DeviceProfile::preset("tizen").unwrap();
@@ -1445,6 +1448,7 @@ async fn cast_urls_and_provider_artwork_follow_the_permissions() {
             username: "nocast".into(),
             password: PW.into(),
             role: reel_auth::Role::User,
+            all_libraries: false,
             limits: Default::default(),
             library_ids: vec![],
         })

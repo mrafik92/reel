@@ -254,6 +254,7 @@ async fn discover_download_progress_is_only_shown_to_the_requester() {
             role: reel_auth::Role::User,
             limits: Default::default(),
             library_ids: vec![],
+            all_libraries: false,
         })
         .await
         .unwrap();

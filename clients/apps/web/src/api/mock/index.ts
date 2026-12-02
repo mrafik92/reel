@@ -244,14 +244,14 @@ export function createMockApi(): MockApi {
 
   // ---- Admin fixtures ----------------------------------------------------------
   const users: UserDto[] = [
-    { id: 1, username: "rafik", role: "admin", disabled: false, library_ids: [], created_at: nowS() - 86400 * 90, permissions: permissions(), limits: lim({ auto_approve: true, quota_window_days: 7 }) },
-    { id: 2, username: "maya", role: "user", disabled: false, library_ids: [1, 2], created_at: nowS() - 86400 * 30, permissions: permissions(), limits: lim({ auto_approve: true, max_streams: 2, max_transcodes: 1, max_bitrate_kbps: 20000, request_quota_movies: 10, request_quota_tv: 3, quota_window_days: 7 }) },
-    { id: 3, username: "theo", role: "user", disabled: false, library_ids: [3], created_at: nowS() - 86400 * 4, permissions: permissions(), limits: lim({ auto_approve: false, max_streams: 1, max_transcodes: 1, quota_window_days: 7, request_quota_movies: 3 }) },
-    { id: 4, username: "guest", role: "user", disabled: true, library_ids: [1], created_at: nowS() - 86400 * 120, permissions: permissions(), limits: lim({ auto_approve: false, quota_window_days: 7 }) },
+    { id: 1, username: "rafik", role: "admin", disabled: false, library_ids: [], all_libraries: true, created_at: nowS() - 86400 * 90, permissions: permissions(), limits: lim({ auto_approve: true, quota_window_days: 7 }) },
+    { id: 2, username: "maya", role: "user", disabled: false, library_ids: [1, 2], all_libraries: false, created_at: nowS() - 86400 * 30, permissions: permissions(), limits: lim({ auto_approve: true, max_streams: 2, max_transcodes: 1, max_bitrate_kbps: 20000, request_quota_movies: 10, request_quota_tv: 3, quota_window_days: 7 }) },
+    { id: 3, username: "theo", role: "user", disabled: false, library_ids: [], all_libraries: true, created_at: nowS() - 86400 * 4, permissions: permissions(), limits: lim({ auto_approve: false, max_streams: 1, max_transcodes: 1, quota_window_days: 7, request_quota_movies: 3 }) },
+    { id: 4, username: "guest", role: "user", disabled: true, library_ids: [1], all_libraries: false, created_at: nowS() - 86400 * 120, permissions: permissions(), limits: lim({ auto_approve: false, quota_window_days: 7 }) },
   ];
   const invites: InviteDto[] = [
-    { id: 1, code: "Q7WK-PLMN", status: "pending", url: `${location.origin}/invite/Q7WK-PLMN`, library_ids: [1, 2], permissions: permissions(), limits: lim({ max_streams: 2, quota_window_days: 7 }), expires_at: nowS() + 86400 * 5 },
-    { id: 2, code: "ZX81-AABB", status: "used", url: `${location.origin}/invite/ZX81-AABB`, library_ids: [3], permissions: permissions(), limits: lim({ quota_window_days: 7 }), used_by: 3, used_at: nowS() - 86400 * 4 },
+    { id: 1, code: "Q7WK-PLMN", status: "pending", url: `${location.origin}/invite/Q7WK-PLMN`, library_ids: [], all_libraries: true, permissions: permissions(), limits: lim({ max_streams: 2, quota_window_days: 7 }), expires_at: nowS() + 86400 * 5 },
+    { id: 2, code: "ZX81-AABB", status: "used", url: `${location.origin}/invite/ZX81-AABB`, library_ids: [3], all_libraries: false, permissions: permissions(), limits: lim({ quota_window_days: 7 }), used_by: 3, used_at: nowS() - 86400 * 4 },
   ];
   const arr: ArrServer[] = [
     { id: 1, kind: "radarr", name: "Radarr", url: "http://radarr:7878", api_key_hint: "••••3f9a", is_4k: false, default_profile: 4, default_root: "/media/films" },
@@ -708,7 +708,7 @@ export function createMockApi(): MockApi {
     async createUser(b) {
       await latency();
       if (users.some((u) => u.username === b.username)) throw new ApiError(409, "Username taken");
-      const u: UserDto = { id: users.length + 1, username: b.username, role: b.role ?? "user", disabled: false, library_ids: b.library_ids ?? [], created_at: nowS(), permissions: b.permissions ?? permissions(), limits: lim(b.limits ?? {}) };
+      const u: UserDto = { id: users.length + 1, username: b.username, role: b.role ?? "user", disabled: false, all_libraries: !!b.all_libraries, library_ids: b.all_libraries ? [] : b.library_ids ?? [], created_at: nowS(), permissions: b.permissions ?? permissions(), limits: lim(b.limits ?? {}) };
       users.push(u);
       return u;
     },
@@ -717,7 +717,9 @@ export function createMockApi(): MockApi {
       const u = need(users.find((x) => x.id === uid), "User");
       if (b.disabled != null) u.disabled = b.disabled;
       if (b.role) u.role = b.role;
-      if (b.library_ids) u.library_ids = b.library_ids;
+      if (b.all_libraries) Object.assign(u, { all_libraries: true, library_ids: [] });
+      else if (b.library_ids) Object.assign(u, { all_libraries: false, library_ids: b.library_ids });
+      else if (b.all_libraries === false) u.all_libraries = false;
       if (b.limits) u.limits = b.limits;
       if (b.permissions) u.permissions = b.permissions;
       if (b.username) u.username = b.username;
@@ -733,7 +735,7 @@ export function createMockApi(): MockApi {
     async createInvite(b) {
       await latency();
       const code = Math.random().toString(36).slice(2, 6).toUpperCase() + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
-      const inv: InviteDto = { id: invites.length + 1, code, status: "pending", url: `${location.origin}/invite/${code}`, library_ids: b.library_ids ?? [], permissions: b.permissions ?? permissions(), limits: lim(b.limits ?? {}), expires_at: b.expires_in_days ? nowS() + b.expires_in_days * 86400 : null };
+      const inv: InviteDto = { id: invites.length + 1, code, status: "pending", url: `${location.origin}/invite/${code}`, all_libraries: !!b.all_libraries, library_ids: b.all_libraries ? [] : b.library_ids ?? [], permissions: b.permissions ?? permissions(), limits: lim(b.limits ?? {}), expires_at: b.expires_in_days ? nowS() + b.expires_in_days * 86400 : null };
       invites.unshift(inv);
       return inv;
     },

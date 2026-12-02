@@ -76,24 +76,42 @@ export function Select(
 }
 
 /** Pick zero or more libraries (empty = all libraries). */
-export function LibraryPicker(props: { libraries: Library[]; value: number[]; onChange: (v: number[]) => void; label?: string }): JSX.Element {
-  const toggle = (id: number) =>
-    props.onChange(props.value.indexOf(id) >= 0 ? props.value.filter((x) => x !== id) : props.value.concat(id));
+/** Library access of an account or invite (#412): every library, including ones added later, or exactly `ids` (empty: none). */
+export interface LibraryAccess {
+  all: boolean;
+  ids: number[];
+}
+
+/** One line for a user or invite row: "All libraries", "No libraries" or the names. */
+export function libraryAccessSummary(a: LibraryAccess, name: (id: number) => string): string {
+  if (a.all) return "All libraries";
+  return a.ids.length ? a.ids.map(name).join(", ") : "No libraries";
+}
+
+export function LibraryPicker(props: { libraries: Library[]; value: LibraryAccess; onChange: (v: LibraryAccess) => void; label?: string }): JSX.Element {
+  const on = (id: number) => !props.value.all && props.value.ids.indexOf(id) >= 0;
+  const toggle = (id: number) => {
+    const ids = props.value.all ? [] : props.value.ids;
+    props.onChange({ all: false, ids: ids.indexOf(id) >= 0 ? ids.filter((x) => x !== id) : ids.concat(id) });
+  };
   return (
     <div class="field">
       <span class="field__label">{props.label ?? "Library access"}</span>
       <div class="chips" data-nav-group>
-        <button type="button" class="chip chip--toggle" aria-pressed={props.value.length === 0} onClick={() => props.onChange([])}>
-          <Show when={props.value.length === 0}><Icon name="check" /></Show> All libraries
+        <button type="button" class="chip chip--toggle" aria-pressed={props.value.all} onClick={() => props.onChange({ all: true, ids: [] })}>
+          <Show when={props.value.all}><Icon name="check" /></Show> All libraries
         </button>
         <For each={props.libraries}>
           {(l) => (
-            <button type="button" class="chip chip--toggle" aria-pressed={props.value.indexOf(l.id) >= 0} onClick={() => toggle(l.id)}>
-              <Show when={props.value.indexOf(l.id) >= 0}><Icon name="check" /></Show> {l.name}
+            <button type="button" class="chip chip--toggle" aria-pressed={on(l.id)} onClick={() => toggle(l.id)}>
+              <Show when={on(l.id)}><Icon name="check" /></Show> {l.name}
             </button>
           )}
         </For>
       </div>
+      <span class="field__hint">
+        {props.value.all ? "Includes libraries you add later." : props.value.ids.length ? "Only the selected libraries." : "No libraries: they won't see any films or shows."}
+      </span>
     </div>
   );
 }

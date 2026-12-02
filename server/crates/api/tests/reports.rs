@@ -68,6 +68,7 @@ async fn env(tmdb: &MockServer) -> Env {
             role: Role::User,
             limits: Limits::default(),
             library_ids: vec![1, 2],
+            all_libraries: false,
         })
         .await
         .unwrap();

@@ -3243,11 +3243,16 @@ export interface components {
         };
         CreateInviteBody: {
             /**
+             * @description The new user sees every library, including ones added later; `library_ids` is then
+             *     ignored.
+             */
+            all_libraries?: boolean;
+            /**
              * Format: int32
              * @description Validity in days (default 7; 0 = never expires).
              */
             expires_in_days?: number | null;
-            /** @description Libraries the new user may access. */
+            /** @description Libraries the new user may access (empty: none, unless `all_libraries`). */
             library_ids?: number[];
             limits?: null | components["schemas"]["LimitsDto"];
             permissions?: null | components["schemas"]["PermissionsDto"];
@@ -3315,6 +3320,9 @@ export interface components {
             wait_for_buffering?: boolean | null;
         };
         CreateUserBody: {
+            /** @description Every library, including ones added later; `library_ids` is then ignored. */
+            all_libraries?: boolean;
+            /** @description Libraries the user may access (empty: none, unless `all_libraries`). */
             library_ids?: number[];
             limits?: null | components["schemas"]["LimitsDto"];
             password: string;
@@ -3916,6 +3924,8 @@ export interface components {
             user_ids: number[];
         };
         InviteDto: {
+            /** @description The new account sees every library, including ones added later. */
+            all_libraries: boolean;
             code: string;
             /** Format: int64 */
             expires_at?: number | null;
@@ -4230,7 +4240,7 @@ export interface components {
             has_password: boolean;
             /** Format: int64 */
             id: number;
-            /** @description Visible library ids; absent = all libraries (admin). */
+            /** @description Visible library ids; absent = all libraries (admins and accounts with all libraries). */
             library_ids?: number[] | null;
             limits: components["schemas"]["LimitsDto"];
             /** @description An admin who must add a second factor before getting admin powers. */
@@ -4462,9 +4472,17 @@ export interface components {
             wait_for_buffering: boolean;
         };
         PatchUserBody: {
+            /**
+             * @description True: every library, including ones added later (the explicit set is cleared). False:
+             *     only `library_ids`.
+             */
+            all_libraries?: boolean | null;
             /** @description Disabling signs the user out everywhere. */
             disabled?: boolean | null;
-            /** @description Replaces the set of accessible libraries. */
+            /**
+             * @description Replaces the set of accessible libraries and turns `all_libraries` off (unless it is sent
+             *     as true).
+             */
             library_ids?: number[] | null;
             limits?: null | components["schemas"]["LimitsDto"];
             /** @description Admin password reset; signs the user out everywhere. */
@@ -5316,12 +5334,17 @@ export interface components {
             url?: string | null;
         };
         UserDto: {
+            /** @description Sees every library, including ones added later (`library_ids` is then empty). */
+            all_libraries: boolean;
             /** Format: int64 */
             created_at: number;
             disabled: boolean;
             /** Format: int64 */
             id: number;
-            /** @description Libraries the user may access (ignored for admins, who see everything). */
+            /**
+             * @description Libraries the user may access (ignored for admins, who see everything). Empty with
+             *     `all_libraries` false: no library at all.
+             */
             library_ids: number[];
             limits: components["schemas"]["LimitsDto"];
             permissions: components["schemas"]["PermissionsDto"];

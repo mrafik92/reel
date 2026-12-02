@@ -406,7 +406,7 @@ impl AppState {
 
     /// 404 unless `user` may see `library_id`.
     pub async fn require_library(&self, user: &User, library_id: i64) -> ApiResult<()> {
-        if user.has_admin_role() {
+        if user.sees_all_libraries() {
             return Ok(());
         }
         let ok: Option<i64> =
@@ -594,7 +594,7 @@ pub struct Me {
     /// The server lets this user play Live TV directly from the provider
     /// (enabled by the server, with IPTV access, from the LAN or Tailscale).
     pub direct_live: bool,
-    /// Visible library ids; absent = all libraries (admin).
+    /// Visible library ids; absent = all libraries (admins and accounts with all libraries).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library_ids: Option<Vec<i64>>,
 }
@@ -1043,13 +1043,17 @@ pub struct UserDto {
     pub created_at: i64,
     pub limits: LimitsDto,
     pub permissions: PermissionsDto,
-    /// Libraries the user may access (ignored for admins, who see everything).
+    /// Libraries the user may access (ignored for admins, who see everything). Empty with
+    /// `all_libraries` false: no library at all.
     pub library_ids: Vec<i64>,
+    /// Sees every library, including ones added later (`library_ids` is then empty).
+    pub all_libraries: bool,
 }
 
 async fn user_dto(st: &AppState, u: User) -> ApiResult<UserDto> {
     Ok(UserDto {
         library_ids: st.auth.library_ids(u.id).await?,
+        all_libraries: u.all_libraries,
         id: u.id,
         username: u.username,
         role: u.role.into(),
@@ -1081,8 +1085,12 @@ pub struct CreateUserBody {
     /// Omitted: the same conservative preset as an invite (2 streams, 1 transcode, 8 Mbps,
     /// 3 + 3 requests a week); admins get no limits.
     pub limits: Option<LimitsDto>,
+    /// Libraries the user may access (empty: none, unless `all_libraries`).
     #[serde(default)]
     pub library_ids: Vec<i64>,
+    /// Every library, including ones added later; `library_ids` is then ignored.
+    #[serde(default)]
+    pub all_libraries: bool,
     /// Feature permissions (default: all on for accounts an admin creates directly).
     pub permissions: Option<PermissionsDto>,
 }
@@ -1115,6 +1123,7 @@ pub async fn create_user(
                 }
             }),
             library_ids: b.library_ids,
+            all_libraries: b.all_libraries,
         })
         .await?;
     let u = match b.permissions {
@@ -1167,8 +1176,12 @@ pub struct PatchUserBody {
     pub disabled: Option<bool>,
     /// Replaces all limits (omitted fields become unlimited).
     pub limits: Option<LimitsDto>,
-    /// Replaces the set of accessible libraries.
+    /// Replaces the set of accessible libraries and turns `all_libraries` off (unless it is sent
+    /// as true).
     pub library_ids: Option<Vec<i64>>,
+    /// True: every library, including ones added later (the explicit set is cleared). False:
+    /// only `library_ids`.
+    pub all_libraries: Option<bool>,
     /// Replaces the feature permissions.
     pub permissions: Option<PermissionsDto>,
 }
@@ -1190,6 +1203,7 @@ pub async fn patch_user(
     let detail = json!({
         "username": b.username, "role": b.role, "disabled": b.disabled,
         "limits": b.limits.is_some(), "library_ids": b.library_ids,
+        "all_libraries": b.all_libraries,
         "password_reset": b.password.is_some(),
     });
     let u = st
@@ -1203,6 +1217,7 @@ pub async fn patch_user(
                 disabled: b.disabled,
                 limits: b.limits.map(Into::into),
                 library_ids: b.library_ids,
+                all_libraries: b.all_libraries,
                 perms: b.permissions.map(Into::into),
             },
         )
@@ -1263,6 +1278,8 @@ pub struct InviteDto {
     /// Shareable link: `{public_url}/invite/{code}`.
     pub url: String,
     pub library_ids: Vec<i64>,
+    /// The new account sees every library, including ones added later.
+    pub all_libraries: bool,
     pub limits: LimitsDto,
     /// Permissions of the account the invite creates.
     pub permissions: PermissionsDto,
@@ -1300,6 +1317,7 @@ fn invite_dto(base: &str, i: reel_auth::Invite) -> InviteDto {
         id: i.id,
         code: i.code,
         library_ids: i.library_ids,
+        all_libraries: i.all_libraries,
         limits: i.limits.into(),
         permissions: i.perms.into(),
         expires_at: i.expires_at,
@@ -1329,9 +1347,13 @@ pub async fn list_invites(
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CreateInviteBody {
-    /// Libraries the new user may access.
+    /// Libraries the new user may access (empty: none, unless `all_libraries`).
     #[serde(default)]
     pub library_ids: Vec<i64>,
+    /// The new user sees every library, including ones added later; `library_ids` is then
+    /// ignored.
+    #[serde(default)]
+    pub all_libraries: bool,
     /// Limits preset for the new user (default: 2 streams, 1 transcode, 8 Mbit/s, 3 movie + 3 show
     /// requests per 7 days).
     pub limits: Option<LimitsDto>,
@@ -1361,7 +1383,7 @@ pub async fn create_invite(
         .auth
         .create_invite_with(
             a.id(),
-            b.library_ids,
+            reel_auth::LibraryAccess::new(b.all_libraries, b.library_ids),
             b.limits
                 .map(Into::into)
                 .unwrap_or_else(reel_auth::Limits::invite_default),
@@ -1373,7 +1395,7 @@ pub async fn create_invite(
         &a.user,
         "invite_create",
         Some(inv.id.to_string()),
-        json!({"library_ids": inv.library_ids}),
+        json!({"library_ids": inv.library_ids, "all_libraries": inv.all_libraries}),
     )
     .await;
     let base = base_url(&st, &headers);

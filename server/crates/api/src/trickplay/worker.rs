@@ -375,6 +375,7 @@ mod tests {
                 password: pw.into(),
                 role: Role::User,
                 library_ids: vec![1],
+                all_libraries: false,
                 limits: Default::default(),
             })
             .await
