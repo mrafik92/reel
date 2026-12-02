@@ -6,6 +6,7 @@ export * from "./navigation";
 export { keepFocusOnOverlayMove, overlayMount, overlayTarget } from "./overlay";
 export * from "./types";
 export * from "./format";
+export * from "./watch";
 export { Icon, type IconName } from "./components/Icon";
 export { Img, type ImgProps } from "./components/Img";
 export { ProgressRing, RING_LABEL, type RingState, type ProgressRingProps } from "./components/ProgressRing";

@@ -173,7 +173,9 @@ invite expires with the room or after 30 min. A user can mute invites in Setting
 ### 5.1 Sync controller
 
 `packages/ui/src/watch/` holds a framework-free `RoomSync` built on top of a `PlayerAdapter`: socket,
-offset (§3.2), drift loop (§3.3), status reports and the stall timer (§3.4). It suppresses the events its
+offset (§3.2), drift loop (§3.3) and status reports (§3.4). The client only debounces a stall (250 ms,
+so a blip of a few frames doesn't flap `status`); the server times the 1.5 s that makes the room wait,
+from the first `buffering` report. It suppresses the events its
 own `seek`/`play`/`pause` cause, so a correction isn't sent back to the room as a command. The player page
 wraps the user's own controls: in a room they send commands and the player follows the state that comes
 back (with an optimistic local change, so a pause feels instant).
