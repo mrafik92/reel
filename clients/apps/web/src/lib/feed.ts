@@ -1,8 +1,8 @@
 /**
  * The view-model of the streaming-style Home (epic #349). Every component of the new Home takes these
- * types and nothing else, so the data source can change underneath: today a mock fixture
- * (`api/mock/homeFeed.ts`) or an adapter over the endpoints on `main` (`api/homeFeedLegacy.ts`); from
- * wave 2 the server feed `GET /home/feed` (#175). Field names follow design doc §7.2.
+ * types and nothing else. They come from the server feed (`GET /home/feed`, #175) through one adapter,
+ * `lib/feedWire.ts`, which turns its ids and play targets into links; mock mode serves the same wire
+ * shape (`api/mock/feed.ts`). Field names follow design doc §7.2.
  *
  * Pure: no Solid, no `@reel/ui`, so the helpers are unit-tested as they are.
  */
@@ -46,8 +46,10 @@ export interface FeedTitle {
   /** 0..1, Continue watching. */
   progress?: number | null;
   remaining_s?: number | null;
-  /** An episode in progress: "S2:E3". Not in §7.2 yet; the series' art and title stand for it. */
+  /** The episode Play starts, from the play target: "S2:E3". The series' art and title stand for it. */
   episode?: string | null;
+  /** In the user's My List (#139). */
+  in_list?: boolean;
   badges: FeedBadge[];
   /** Where OK / a click goes: the title page (in Continue watching, the player, which resumes). */
   href: string;
@@ -57,7 +59,7 @@ export interface FeedTitle {
 
 export interface FeedRow {
   id: string;
-  /** `continue`, `my_list`, `because`, `top10`, `new`, `genre`, `library`, … */
+  /** `continue`, `my_list`, `because`, `top10`, `new`, `genre`, `category`. */
   kind: string;
   title: string;
   items: FeedTitle[];
@@ -76,6 +78,8 @@ export interface HomeFeed {
   billboard: FeedTitle[];
   tiles: FeedTile[];
   rows: FeedRow[];
+  /** Cursor of the next page of rows; absent on the last page. */
+  next?: string | null;
 }
 
 /** One stop of the vertical model (design doc §4). Wave 1 only builds rows; #171 and #356 add the rest. */

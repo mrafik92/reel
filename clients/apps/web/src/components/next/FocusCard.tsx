@@ -14,7 +14,7 @@ const LOGO_W = 500;
  * element started meanwhile. Decoding first means the fade-in never shows a half-painted image.
  */
 const tokens = new WeakMap<HTMLImageElement, object>();
-function loadInto(img: HTMLImageElement | undefined, url: string | undefined, done: () => void): void {
+export function loadInto(img: HTMLImageElement | undefined, url: string | undefined, done: () => void): void {
   if (!img) return;
   const tok = {};
   tokens.set(img, tok);
