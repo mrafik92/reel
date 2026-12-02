@@ -17,6 +17,7 @@ import { onResume } from "../lib/connection";
 import { ErrorState } from "../components/States";
 import { TitlePop } from "../components/TitlePop";
 import { InviteCards } from "../components/watch/InviteCard";
+import { JoinCodeDialog } from "../components/watch/JoinCodeDialog";
 import { PHONE_QUERY, POP_DEPTH, parseTitleParam, popDecision, popOf, titleParam, titlePath } from "../lib/titlePop";
 import "../styles/browse.css";
 
@@ -49,6 +50,8 @@ const NAV: NavItem[] = [
 /** Pages behind the phone bar's More tab that aren't NAV items (Settings, the design lab). */
 const MORE_EXTRA = /^\/(settings|admin|dev)(\/|$)/;
 const LOGOUT = "logout";
+/** More sheet: opens Join with code (#432). Phones have no account menu outside Home. */
+const JOIN_CODE = "join-code";
 
 /** Routes reachable without a session. */
 const PUBLIC = /^\/(login|setup|invite\/|connect)/;
@@ -82,6 +85,7 @@ export function Shell(props: ParentProps): JSX.Element {
   const isPublic = () => PUBLIC.test(loc.pathname);
   // Phone bottom bar: the destinations that don't fit sit in a sheet behind "More" (#180).
   const [moreOpen, setMoreOpen] = createSignal(false);
+  const [joiningByCode, setJoiningByCode] = createSignal(false);
 
   initTvNavigation({ tv: TV });
 
@@ -237,6 +241,7 @@ export function Shell(props: ParentProps): JSX.Element {
                 ? `${myReel().count} active`
                 : undefined,
     }));
+    opts.push({ value: JOIN_CODE, title: "Join with code", icon: "users", detail: "Watch together" });
     opts.push({ value: settingsPath(), title: "Settings", icon: "gear" });
     if (MOCK || import.meta.env.DEV) opts.push({ value: "/dev/rings", title: "Design lab", icon: "layers" });
     opts.push({ value: LOGOUT, title: "Sign out", icon: "logout" });
@@ -361,10 +366,14 @@ export function Shell(props: ParentProps): JSX.Element {
               onClose={() => setMoreOpen(false)}
               onSelect={(v) => {
                 if (v === LOGOUT) signOut();
+                else if (v === JOIN_CODE) setJoiningByCode(true);
                 else navigate(v);
               }}
               footer={<>Signed in as {currentUser()?.username ?? "…"}</>}
             />
+          </Show>
+          <Show when={joiningByCode()}>
+            <JoinCodeDialog onClose={() => setJoiningByCode(false)} />
           </Show>
           <PreviewLayer />
           <main class="main" data-nav-group>
