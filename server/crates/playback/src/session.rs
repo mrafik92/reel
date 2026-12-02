@@ -372,6 +372,7 @@ struct Session {
     total_segments: u32,
     source_video_codec: Option<String>,
     source_hdr: Hdr,
+    source_bit_depth: Option<i64>,
     /// What ffmpeg opens: a local path or a loopback upstream-proxy URL (never a provider URL).
     input: String,
     /// Process-budget slot held while the session exists.
@@ -992,6 +993,7 @@ impl SessionManager {
             total_segments,
             source_video_codec: video.and_then(|v| v.codec.as_deref().map(normalize_codec)),
             source_hdr: video.map(|v| v.hdr).unwrap_or_default(),
+            source_bit_depth: video.and_then(|v| v.bit_depth),
             input,
             permit: Mutex::new(permit),
             burn_in: Mutex::new(burn_in),
@@ -1881,6 +1883,7 @@ impl SessionManager {
             hwaccel: &hw,
             source_video_codec: s.source_video_codec.as_deref(),
             source_hdr: s.source_hdr,
+            source_bit_depth: s.source_bit_depth,
             burn_in: if v.decision.subtitle == SubtitleAction::BurnIn {
                 s.burn_in.lock().unwrap().clone()
             } else {
