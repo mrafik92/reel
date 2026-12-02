@@ -69,7 +69,12 @@ export type ClientMessage =
   /** Anyone ends a wait; the waited-for members catch up by themselves. */
   | { t: "play_without" }
   /** Every 2 s or on change. */
-  | { t: "status"; pos: number; buffering: boolean; ready: boolean };
+  | { t: "status"; pos: number; buffering: boolean; ready: boolean }
+  /**
+   * This connection leaves on purpose (Leave room, closing the player), sent right before the socket
+   * closes. A socket that closes without it counts as dropped: the room waits 5 minutes for it (#418).
+   */
+  | { t: "leave" };
 
 /** Server → client. */
 export type ServerMessage =
