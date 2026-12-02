@@ -14,6 +14,8 @@
  * - `data-nav-scroll="x"` horizontal scroller; focused children are kept in view.
  * - `data-nav-anchor`    vertical anchor (e.g. a row); on TV the page scrolls so the
  *                        anchor sits at `--nav-anchor-top` (default 30vh).
+ * - `data-nav-anchors`   on a `data-nav-scroll="y"` scroller: on TV its anchors place it the way
+ *                        the page's anchors place the page (a page-sized pop-over, #173).
  * - `data-nav-lateral`   only enterable with left/right (side rails), so up/down in
  *                        content never jumps into the nav.
  * - `data-nav-top`       the top bar: a separate layer over the page. Left/right stay inside it,
@@ -446,8 +448,13 @@ function scrollIntoViewSmart(el: HTMLElement, smooth: boolean): void {
   // Inner vertical scroller (e.g. side sheets, episode lists).
   const sy = el.closest<HTMLElement>('[data-nav-scroll="y"]');
   if (sy) {
-    const er = el.getBoundingClientRect();
     const sr = sy.getBoundingClientRect();
+    const yAnchor = tv && sy.hasAttribute("data-nav-anchors") ? el.closest<HTMLElement>("[data-nav-anchor]") : null;
+    if (yAnchor && sy.contains(yAnchor)) {
+      scrollBy(sy, 0, yAnchor.getBoundingClientRect().top - sr.top - anchorTop(yAnchor, sr.height), behavior);
+      return;
+    }
+    const er = el.getBoundingClientRect();
     const m = Math.min(80, sr.height * 0.15);
     let delta = 0;
     if (er.top < sr.top + m) delta = er.top - sr.top - m;
@@ -461,10 +468,8 @@ function scrollIntoViewSmart(el: HTMLElement, smooth: boolean): void {
   const vh = window.innerHeight;
   const anchor = el.closest<HTMLElement>("[data-nav-anchor]");
   if (anchor && tv) {
-    const topVar = getComputedStyle(anchor).getPropertyValue("--nav-anchor-top").trim();
-    const top = topVar.endsWith("vh") ? (parseFloat(topVar) / 100) * vh : parseFloat(topVar) || vh * 0.3;
     const ar = anchor.getBoundingClientRect();
-    const wanted = window.pageYOffset + ar.top - top;
+    const wanted = window.pageYOffset + ar.top - anchorTop(anchor, vh);
     window.scrollTo({ top: Math.max(0, wanted), behavior });
     return;
   }
@@ -473,6 +478,12 @@ function scrollIntoViewSmart(el: HTMLElement, smooth: boolean): void {
   if (r.top < margin) window.scrollTo({ top: Math.max(0, window.pageYOffset + r.top - margin), behavior });
   else if (r.bottom > vh - margin)
     window.scrollTo({ top: window.pageYOffset + r.bottom - vh + margin, behavior });
+}
+
+/** Where an anchor rests, in px from the top of its scroller (`--nav-anchor-top`, default 30%). */
+function anchorTop(anchor: HTMLElement, height: number): number {
+  const v = getComputedStyle(anchor).getPropertyValue("--nav-anchor-top").trim();
+  return v.endsWith("vh") ? (parseFloat(v) / 100) * window.innerHeight : parseFloat(v) || height * 0.3;
 }
 
 /** The x offset of an element's own computed transform, mid-transition included (0 for none). */

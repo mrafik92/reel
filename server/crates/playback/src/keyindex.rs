@@ -269,7 +269,9 @@ fn parse_cues(body: &[u8], video_track: Option<u64>, scale_ns: u64, seg_data: u6
             None => tracks.first(),
         };
         if video_track.is_none() || hit.is_some() {
-            let pos = hit.and_then(|(_, p)| *p).map(|p| seg_data + p);
+            let pos = hit
+                .and_then(|(_, p)| *p)
+                .and_then(|p| seg_data.checked_add(p));
             out.push((t as f64 * scale_ns as f64 / 1e9, pos));
         }
     }

@@ -142,7 +142,8 @@ pub fn measured_peak_kbps(
     window_s: f64,
 ) -> Option<u32> {
     let (t, o) = (&idx.times, &idx.offsets);
-    if t.len() < 2 || o.len() != t.len() || file_avg_kbps == 0 {
+    if t.len() < 2 || o.len() != t.len() || file_avg_kbps == 0 || o.windows(2).any(|w| w[0] > w[1])
+    {
         return None;
     }
     let kbps = |i: usize, j: usize| (o[j] - o[i]) as f64 * 8.0 / (t[j] - t[i]) / 1000.0;
@@ -654,6 +655,10 @@ mod tests {
 
         // offsets that don't describe this file (rate far from the probed average)
         assert_eq!(measured_peak_kbps(&k, avg * 5, 30.0), None);
+        // Older caches can be edited or partially corrupt; don't subtract descending offsets.
+        let mut descending = k.clone();
+        descending.offsets[60] = 0;
+        assert_eq!(measured_peak_kbps(&descending, avg, 30.0), None);
         // no offsets
         let bare = crate::keyindex::KeyIndex {
             times: vec![0.0, 10.0],

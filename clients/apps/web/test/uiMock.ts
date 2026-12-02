@@ -1,4 +1,5 @@
 import { detectDeviceProfile, withoutDirectPlay } from "../../../packages/ui/src/profile";
+import { iso1, isSdh, languageName } from "../../../packages/ui/src/format";
 
 /**
  * Stand-in for the @reel/ui barrel, which pulls in Solid components. Bun shares `mock.module` across
@@ -18,6 +19,10 @@ export const uiMock = () => ({
   presetFor: () => "web_chrome",
   detectDeviceProfile,
   withoutDirectPlay,
+  // Pure helpers the mock-mode fixtures reach through `lib/tracks.ts`.
+  iso1,
+  isSdh,
+  languageName,
   isTvUserAgent: () => false,
   getServerUrl: () => "https://reel.test",
   onServerUrlChange: () => undefined,

@@ -2,7 +2,7 @@
 
 > **Status (2026-12-02).** The owner approved the mockups on 2026-12-01 ("looks good"). The top navigation
 > (§3.1, #353) and the My Reel tab (§3.8, #358) are built, and behind `?next=1` the TV row engine (#354, §3.4 and
-> §4) and the focus card (#355, §3.5 and the hover card in §5), the server feed (§7.2, #175), the categories API (§7.3, #351) and badges with the Top 10 (§7.4, #352); the rest isn't yet. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
+> §4), the focus card (#355, §3.5 and the hover card in §5), the billboard (#171, §3.2), the category tiles and page (#356, §3.3 and §3.6), the server feed (§7.2, #175, which the new Home reads), the categories API (§7.3, #351) and badges with the Top 10 (§7.4, #352); the rest isn't yet. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
 > still open.
 
 Epic #349 · sub-issues #350–#360, plus #171, #173 and #175 from the older browse epic (#176).

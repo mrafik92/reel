@@ -10,6 +10,7 @@ import { previewPlacement, previewWidth, qualityBadge, translateXOf, type Previe
 import { toast } from "../lib/toast";
 import { focusBadge, myListRefOf, type FeedTitle } from "../lib/feed";
 import { toggleMyList } from "../lib/mylist";
+import { titleOfSearch } from "../lib/titlePop";
 import { BadgeGlyph, MetaLine } from "./next/FocusCard";
 
 /** The card's exit (CSS `.preview` transition). */
@@ -85,7 +86,8 @@ export function PreviewLayer(): JSX.Element {
       }, LEAVE_MS);
     }
   });
-  createEffect(on(() => loc.pathname, closePreview, { defer: true }));
+  // A new page, or a title pop-over opening over this one (#173).
+  createEffect(on(() => `${loc.pathname} ${titleOfSearch(loc.search) ?? ""}`, closePreview, { defer: true }));
 
   onMount(() => {
     const onScroll = () => previewScrolled();
