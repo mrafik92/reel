@@ -316,7 +316,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   };
 
   /** (Re)start playback: decide → load. Used on open and when audio/burn-in subs change. */
-  const start = async (at: number, forCast?: "airplay") => {
+  const start = async (at: number, forCast?: "airplay", handover = false) => {
     if (!file) return;
     // While AirPlay is on, every reopen (error recovery, track change) is for the TV (#381).
     if (!forCast && airplaying()) forCast = "airplay";
@@ -336,22 +336,32 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     gone = false;
     probed = false;
     stalls.settle();
-    const prev = session();
-    if (forCast === "airplay" && prev) {
-      // Safari handed the TV this session's URL as the route switched: keep it until the TV has
-      // the new one, or it gets a 404 and AirPlay drops (#381).
+    // A library handover overlaps the browser stream. IPTV releases the previous provider
+    // connection first, and track changes and retries don't need the handover grace.
+    const previous = handover && !props.source ? session() : undefined;
+    if (previous) {
+      report(true);
       setSession(undefined);
-      setTimeout(() => api.stopPlayback(prev.session_id).catch(() => undefined), AIRPLAY_HANDOVER_MS);
     } else endSession();
+    const open = () => openSession({ audio: audio(), subtitle: subChosen ? sub() : null, start: at }, forCast);
     let d: DecideResponse;
     try {
-      d = await openSession({ audio: audio(), subtitle: subChosen ? sub() : null, start: at }, forCast);
+      d = await open().catch(async (error: unknown) => {
+        if (!previous || !(error instanceof ApiError) || error.status !== 429) throw error;
+        // A stream cap can require releasing the browser session before admitting AirPlay.
+        await api.stopPlayback(previous.session_id);
+        return open();
+      });
+      if (previous) {
+        setTimeout(() => api.stopPlayback(previous.session_id).catch(() => undefined), AIRPLAY_HANDOVER_MS);
+      }
       if (forCast && !/^https?:/i.test(d.url)) {
         // Source didn't honour for_cast: convert the session for the receiver.
         const c = await casting.castUrl(d.session_id);
         d = { ...d, url: c.url };
       }
     } catch (e) {
+      if (previous) api.stopPlayback(previous.session_id).catch(() => undefined);
       if (trace === timing) trace?.finish("failed");
       setBuffering(false);
       setRecovering(undefined);
@@ -958,7 +968,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         v.disableRemotePlayback = true;
         setTimeout(() => (v.disableRemotePlayback = false), 1500);
       },
-    }).then(() => start(pos(), "airplay"));
+    }).then(() => start(pos(), "airplay", true));
   };
 
   // ---- transport -------------------------------------------------------------
