@@ -11,6 +11,7 @@ import { ScrollRows } from "../components/next/ScrollRows";
 import { TvRows } from "../components/next/TvRows";
 import { Billboard, createBillboard } from "../components/next/Billboard";
 import { ScrollTiles } from "../components/next/Tiles";
+import { PhoneTools } from "../components/next/PhoneTools";
 import "../styles/next.css";
 
 /**
@@ -56,6 +57,7 @@ export function StreamHome(props: { type: FeedType }): JSX.Element {
           <span class="logo__mark" aria-hidden="true"><i /></span>
           <span class="logo__word">reel</span>
         </span>
+        <PhoneTools />
       </div>
       <Switch>
         <Match when={feed.error}>
