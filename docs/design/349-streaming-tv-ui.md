@@ -71,7 +71,8 @@ mockup disagree, the mockup wins.
 
 - A rounded card (radius 1.1 rem) from gutter to gutter, 30 rem tall, directly under the navigation. The
   category tiles and the first row's title show below it.
-- **Artwork:** the backdrop, full-bleed, with a bottom and left scrim for the text.
+- **Artwork:** the backdrop, full-bleed, with a bottom and left scrim for the text. The best one known: the library
+  copy's image, then TMDB's, the IPTV provider's picture only when TMDB has none (#416, ARCHITECTURE A135).
 - **Bottom-left:** the title's logo art (at most 46% of the card's width, 9 rem tall), or the title in text
   when there is no logo. Under it one metadata line: `Movie · Drama · 2025 · 2h 8m · [PG-13]`
   (`Show · Drama · 2022 · 3 Seasons · [TV-MA]` for series).
@@ -323,7 +324,7 @@ The mockup CSS uses some of these for speed of drawing; production CSS must not.
 | Row step and snap | 30 fps or better on the webOS TV | Transforms only; `will-change` only while moving |
 | Input to movement | Under 100 ms | No request and no layout read on a key press |
 | DOM | At most 3 rows mounted (previous, focused, next), about 10 cards per row | Windowed by the row engine |
-| Images | Posters 342 px wide; focus-card backdrop 780 px; billboard 1280 px; logos up to 500 px | Sized URLs from the image cache; nothing larger is decoded |
+| Images | Posters 342 px wide; focus-card backdrop 780 px; billboard 1920 px (the card is 1776 px on a 1920×1080 TV, #416); logos up to 500 px | Sized URLs from the image cache; the billboard's step comes from `TV_METRICS` × `devicePixelRatio`, never the original; nothing larger is decoded |
 | Artwork while a key is held | None requested | 150 ms rest before loading |
 | Feed | First response under 300 ms on the server, under 60 KB compressed | Cached per user; rows after the fourth are paged |
 | Home first paint on TV | Under 2 s after the app shell | Billboard and first row from the first feed page |
