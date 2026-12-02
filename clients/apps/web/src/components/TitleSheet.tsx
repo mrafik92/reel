@@ -1,33 +1,72 @@
-import { createSignal, For, Show, type JSX } from "solid-js";
-import { useNavigate } from "@solidjs/router";
+import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
+import { useNavigate, useParams } from "@solidjs/router";
 import { Backdrop, Icon, Sheet } from "@reel/ui";
 import { AMBIENT_W, useAmbientArt } from "../lib/ambient";
 import { TV } from "../lib/mode";
 import { outsideClick } from "../lib/outsideClick";
+import { usePageFocus } from "../lib/focus";
+import { useTitlePop } from "../lib/titlePop";
+
+/** The title's id: from the pop-over when it draws this page (#173), else from the route. */
+export function useTitleId(): () => string {
+  const pop = useTitlePop();
+  const params = useParams<{ id: string }>();
+  return () => (pop ? pop.ref.id : params.id);
+}
 
 /**
- * The title page's frame: the title's art, stretched and dimmed, fills the page behind one glass
- * sheet. `head` sits over the lower part of the sheet's backdrop. Still a route (#173 is the true
- * overlay), so ✕ just goes back. TV has no ✕: Back on the remote does the same. A click on the empty
- * space around the sheet closes it too (#373); phones have no such space, the sheet is full width.
+ * Focus once the title has its data. As a page: restore or focus the first control (`usePageFocus`).
+ * In the pop-over: tell it, and it focuses Play inside itself; the page under it keeps its own focus.
+ */
+export function useTitleFocus(ready: () => boolean, container: () => HTMLElement | undefined): void {
+  const pop = useTitlePop();
+  if (!pop) {
+    usePageFocus(ready, container);
+    return;
+  }
+  let done = false;
+  createEffect(() => {
+    let ok: boolean;
+    try {
+      ok = ready();
+    } catch {
+      // An errored resource throws; the error state is showing.
+      ok = true;
+    }
+    if (done || !ok) return;
+    done = true;
+    pop.ready();
+  });
+}
+
+/**
+ * The title's frame: one glass sheet, with `head` over the lower part of its backdrop. As a page, the
+ * title's art, stretched and dimmed, fills the screen behind it and ✕ goes back. In the pop-over
+ * (#173) the dimmed page it was opened from is behind it instead, and ✕ closes the pop-over. TV has no
+ * ✕: Back on the remote does the same. A click on the empty space around the sheet closes it too
+ * (#373); phones have no such space, the sheet is full width.
  */
 export function TitleSheet(props: { backdrop?: string | null; head: JSX.Element; children?: JSX.Element }): JSX.Element {
   const navigate = useNavigate();
-  const ambient = useAmbientArt(() => props.backdrop);
+  const pop = useTitlePop();
+  const ambient = useAmbientArt(() => (pop ? null : props.backdrop));
   const close = () => {
-    if (window.history.length > 1) window.history.back();
+    if (pop) pop.close();
+    else if (window.history.length > 1) window.history.back();
     else navigate("/");
   };
   // The phone layout (≤ 760 px) is full width: a tap under a short sheet must not leave the page.
   const outside = outsideClick(close, () => !window.matchMedia || !window.matchMedia("(max-width: 760px)").matches);
   return (
     <>
-      <div class="title-ambient" aria-hidden="true">
-        <Show when={props.backdrop}>
-          <Backdrop src={ambient()} width={AMBIENT_W} class="title-ambient__art" />
-        </Show>
-        <div class="title-ambient__fade" />
-      </div>
+      <Show when={!pop}>
+        <div class="title-ambient" aria-hidden="true">
+          <Show when={props.backdrop}>
+            <Backdrop src={ambient()} width={AMBIENT_W} class="title-ambient__art" />
+          </Show>
+          <div class="title-ambient__fade" />
+        </div>
+      </Show>
       <div class="tsheet-wrap" onMouseDown={outside.onMouseDown} onClick={outside.onClick}>
       <article class="tsheet glass">
         <Show when={!TV}>

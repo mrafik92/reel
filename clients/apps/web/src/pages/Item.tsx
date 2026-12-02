@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, Show, type JSX } from "solid-js";
-import { useNavigate, useParams } from "@solidjs/router";
+import { useNavigate } from "@solidjs/router";
 import {
   Icon, Row, Sheet, focusElement,
   audioLabel, codecName, channelsLabel, episodeCode, fileTags, formatBytes, formatRemaining, formatRuntime,
@@ -10,7 +10,6 @@ import { api, invalidateLibrary } from "../api";
 import { isAdmin } from "../lib/auth";
 import { manualImportText } from "../lib/downloadGroups";
 import { toast } from "../lib/toast";
-import { usePageFocus } from "../lib/focus";
 import { playHref, toPath } from "../lib/links";
 import { previewSelection } from "../lib/tracks";
 import { loadPrefs, playbackPrefs } from "../lib/prefs";
@@ -24,7 +23,7 @@ import { CastTile } from "../components/Cast";
 import { href } from "../lib/mode";
 import { itemActivity } from "../lib/downloads";
 import { episodeTag } from "../lib/continue";
-import { CastText, InfoLine, RoundAction, SeasonPicker, TitleSheet } from "../components/TitleSheet";
+import { CastText, InfoLine, RoundAction, SeasonPicker, TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
 import { EpisodeList } from "../components/EpisodeList";
 import { TrailerModal } from "../components/Trailer";
@@ -35,13 +34,13 @@ type Picker = "audio" | "sub" | "version" | "cast" | null;
 const AUTO = -2;
 
 export default function Item(): JSX.Element {
-  const params = useParams<{ id: string }>();
-  const [item, { refetch }] = createResource(() => Number(params.id), (id) => api.item(id));
+  const id = useTitleId();
+  const [item, { refetch }] = createResource(() => Number(id()), (n) => api.item(n));
 
   // Shows are "ready" once episodes are in, so focus lands on Play, not the cast row.
   const [bodyReady, setBodyReady] = createSignal(false);
   let el!: HTMLDivElement;
-  usePageFocus(() => (!!item() && bodyReady()) || !!item.error, () => el);
+  useTitleFocus(() => (!!item() && bodyReady()) || !!item.error, () => el);
 
   return (
     <div class="page detail" ref={el}>
