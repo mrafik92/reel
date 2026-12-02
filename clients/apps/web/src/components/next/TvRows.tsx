@@ -65,17 +65,20 @@ function viewport(): { w: number; h: number } {
 }
 
 export interface TvRowsProps {
+  /** The page's stops. Later pages of a feed append rows; stops already shown never change. */
   stops: FeedStop[];
   metrics?: TvRowMetrics;
+  /** Called when focus gets within two stops of the last one, to load the next page of rows. */
+  onNearEnd?: () => void;
 }
 
 export function TvRows(props: TvRowsProps): JSX.Element {
   const m = props.metrics ?? TV_METRICS;
-  const stops = props.stops;
-  const kinds: StopKind[] = stops.map((s) => s.kind);
+  const stops = () => props.stops;
+  const kinds = createMemo<StopKind[]>(() => stops().map((s) => s.kind), [], { equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]) });
   const navigate = useNavigate();
 
-  const [f, setF] = createSignal(clampIndex(memory.stop, stops.length));
+  const [f, setF] = createSignal(clampIndex(memory.stop, stops().length));
   const [inside, setInside] = createSignal(false);
   const [view, setView] = createSignal(viewport());
 
@@ -90,7 +93,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   };
 
   const focusedRow = (): FeedRow | null => {
-    const s = stops[f()];
+    const s = stops()[f()];
     return s && s.kind === "row" ? s.row : null;
   };
   const current = createMemo<Slot | null>(() => {
@@ -128,7 +131,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   onCleanup(() => restTimer && clearTimeout(restTimer));
 
   const mounted = createMemo(() => {
-    const [lo, hi] = stopWindow(kinds, f(), m, view().h, inside());
+    const [lo, hi] = stopWindow(kinds(), f(), m, view().h, inside());
     return range(lo, hi + 1);
   }, [], { equals: sameList });
 
@@ -173,7 +176,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
     keyDown();
     if (!limiter(Date.now(), e.repeat)) return;
     if (dir === "up" || dir === "down") {
-      const n = step(f(), dir === "up" ? -1 : 1, stops.length);
+      const n = step(f(), dir === "up" ? -1 : 1, stops().length);
       if (n != null) snapTo(n);
       // Up from the first stop: the top bar, on the current page's tab (else wherever the shared
       // navigation goes up to).
@@ -194,7 +197,11 @@ export function TvRows(props: TvRowsProps): JSX.Element {
     moved();
   };
 
-  createEffect(() => glide(page, translate(0, pageY(kinds, f(), m)), SNAP_MS));
+  createEffect(() => glide(page, translate(0, pageY(kinds(), f(), m)), SNAP_MS));
+  // The next page of rows loads while the viewer is still two rows away from the end.
+  createEffect(() => {
+    if (props.onNearEnd && f() >= stops().length - 3) props.onNearEnd();
+  });
 
   onMount(() => {
     const onResize = () => setView(viewport());
@@ -245,7 +252,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
       <div class="tvhome__page" ref={page}>
         <For each={mounted()}>
           {(s) => {
-            const stop = stops[s]!;
+            const stop = stops()[s]!;
             return stop.kind === "row" ? (
               <TvRow row={stop.row} s={s} f={f} inside={inside} index={indexSignal(stop.row)[0]} kinds={kinds} m={m} viewW={() => view().w} />
             ) : null;
@@ -284,7 +291,7 @@ interface TvRowProps {
   f: Accessor<number>;
   inside: Accessor<boolean>;
   index: Accessor<number>;
-  kinds: StopKind[];
+  kinds: Accessor<StopKind[]>;
   m: TvRowMetrics;
   viewW: Accessor<number>;
 }
@@ -300,7 +307,7 @@ function TvRow(p: TvRowProps): JSX.Element {
     return range(lo, hi);
   }, [], { equals: sameList });
 
-  createEffect(() => glide(section, translate(0, stopLocalY(p.kinds, p.s, p.f(), p.m, p.inside())), SNAP_MS));
+  createEffect(() => glide(section, translate(0, stopLocalY(p.kinds(), p.s, p.f(), p.m, p.inside())), SNAP_MS));
   createEffect(() => glide(track, translate(trackX(p.index(), p.m), 0), STEP_MS));
   onCleanup(() => {
     forgetGlide(section);
