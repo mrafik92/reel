@@ -2,6 +2,7 @@
 
 pub mod config;
 pub mod db;
+pub mod episode_title;
 pub mod error;
 pub mod events;
 pub mod fsperm;

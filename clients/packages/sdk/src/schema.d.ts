@@ -2612,7 +2612,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A VOD series with seasons and episodes (loaded from the provider on first view). */
+        /**
+         * A VOD series with seasons and episodes (loaded from the provider on first view). Episodes
+         *     of a series matched to TMDB carry TMDB's name, description, length and still (#444).
+         */
         get: operations["vod_series_detail"];
         put?: never;
         post?: never;
@@ -8659,7 +8662,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description poster | backdrop | profile | logo (PNG, transparency kept) */
+                /** @description poster | backdrop | profile | still | logo (PNG, transparency kept) */
                 kind: string;
             };
             cookie?: never;

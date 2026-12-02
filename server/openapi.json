@@ -3813,7 +3813,7 @@
           {
             "name": "kind",
             "in": "path",
-            "description": "poster | backdrop | profile | logo (PNG, transparency kept)",
+            "description": "poster | backdrop | profile | still | logo (PNG, transparency kept)",
             "required": true,
             "schema": {
               "type": "string"
@@ -8330,7 +8330,7 @@
     },
     "/api/v1/vod/series/{id}": {
       "get": {
-        "summary": "A VOD series with seasons and episodes (loaded from the provider on first view).",
+        "summary": "A VOD series with seasons and episodes (loaded from the provider on first view). Episodes\nof a series matched to TMDB carry TMDB's name, description, length and still (#444).",
         "operationId": "vod_series_detail",
         "parameters": [
           {

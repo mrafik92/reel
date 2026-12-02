@@ -1,4 +1,5 @@
-//! Metadata: TMDB client, matching, enrichment (TMDB + `.nfo`/local art), image cache, trailers, title artwork.
+//! Metadata: TMDB client, matching, enrichment (TMDB + `.nfo`/local art), image cache, trailers, title artwork,
+//! TMDB episode details for IPTV series.
 
 pub mod artwork;
 pub mod enricher;
@@ -7,6 +8,7 @@ pub mod images;
 pub mod matcher;
 pub mod nfo;
 pub mod tmdb;
+pub mod tmdb_episodes;
 pub mod trailers;
 pub mod vod_match;
 
