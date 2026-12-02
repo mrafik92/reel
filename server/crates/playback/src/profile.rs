@@ -132,30 +132,21 @@ fn strs(v: &[&str]) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
 
-/// Chromecast default media receiver: MP4 / HLS fMP4 with H.264 or HEVC, AAC/AC3/EAC3, WebVTT
-/// subtitles. Modelled as MSE-like (one audio track per stream, subtitles as separate VTT tracks).
+/// Chromecast default media receiver with the H.264 and AAC formats shared by older
+/// Chromecast models and Google TV. The sender does not know the receiver's codec support.
 pub fn chromecast() -> DeviceProfile {
     DeviceProfile {
         name: "chromecast".into(),
         player: PlayerKind::Mse,
         containers: strs(&["mp4"]),
-        video: vec![
-            v("h264", "high", 42, 8, &[]),
-            v("hevc", "main 10", 153, 10, &[Hdr::Hdr10, Hdr::Hlg, Hdr::Dv]),
-        ],
-        audio: vec![
-            a("aac", 6),
-            a("ac3", 6),
-            a("eac3", 6),
-            a("mp3", 2),
-            a("opus", 2),
-        ],
+        video: vec![v("h264", "high", 42, 8, &[])],
+        audio: vec![a("aac", 6)],
         subtitles: SubtitleSupport {
             text: strs(&["vtt"]),
             image: vec![],
         },
-        max_width: 3840,
-        max_height: 2160,
+        max_width: 1920,
+        max_height: 1080,
         max_bitrate_kbps: None,
     }
 }

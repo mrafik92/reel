@@ -93,6 +93,41 @@ fn mkv_h264_aac_on_chrome_remuxes() {
 }
 
 #[test]
+fn chromecast_transcodes_dolby_to_aac_surround_and_keeps_compatible_video() {
+    for codec in ["ac3", "eac3"] {
+        let mut c = mkv_h264_aac("chromecast");
+        c.streams[1] = aud(1, codec, 6, true);
+        let d = run(&c);
+        assert_eq!(d.mode, PlaybackMode::AudioTranscode);
+        assert_eq!(d.video, VideoAction::Copy);
+        assert!(matches!(
+            d.audio,
+            AudioAction::Encode { ref codec, channels: 6, .. } if codec == "aac"
+        ));
+    }
+}
+
+#[test]
+fn chromecast_bounds_video_to_sdr_h264_1080p() {
+    let mut hevc = vid("hevc", 3840, 2160);
+    hevc.hdr = Hdr::Hdr10;
+    hevc.bit_depth = Some(10);
+    for video in [hevc, vid("h264", 3840, 2160), vid("hevc", 1920, 1080)] {
+        let tonemap = video.hdr != Hdr::None;
+        let mut c = mkv_h264_aac("chromecast");
+        c.streams[0] = video;
+        let d = run(&c);
+        assert_eq!(d.mode, PlaybackMode::Transcode);
+        assert!(matches!(
+            d.video,
+            VideoAction::Encode { ref codec, width: 1920, height: 1080, tonemap: actual, .. }
+                if codec == "h264" && actual == tonemap
+        ));
+        assert_eq!(d.audio, AudioAction::Copy);
+    }
+}
+
+#[test]
 fn mp4_h264_aac_on_chrome_direct() {
     let c = case(
         "/m/a.mp4",

@@ -857,11 +857,12 @@ impl SessionManager {
                 Some(k) => Some(k),
                 None => {
                     let k =
-                        plan::fast_keyframes(path, self.cfg.keyframe_fast_timeout, duration).await;
+                        plan::fast_key_index(path, self.cfg.keyframe_fast_timeout, duration).await;
                     if let Some(k) = &k {
-                        plan::store_keyframes(dd, fid, path, k).await;
+                        // with its byte offsets: the original's bitrate profile (#380)
+                        plan::store_key_index(dd, fid, path, k).await;
                     }
-                    k
+                    k.map(|k| k.times)
                 }
             };
             match kfs {

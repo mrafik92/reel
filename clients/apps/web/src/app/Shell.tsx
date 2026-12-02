@@ -1,7 +1,7 @@
-import { For, Match, Show, Switch, createEffect, createSignal, onCleanup, onMount, type JSX, type ParentProps } from "solid-js";
-import { useLocation, useNavigate } from "@solidjs/router";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX, type ParentProps } from "solid-js";
+import { useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
 import { Icon, Sheet, focusElement, initTvNavigation, isFileOrigin, onBack, type IconName, type SheetOption } from "@reel/ui";
-import { MOCK, TV, href } from "../lib/mode";
+import { HASH_ROUTING, MOCK, TV, href } from "../lib/mode";
 import { afterLogin, authStatus, bootError, bootstrap, currentUser, finishedSigningIn, isAdmin, isSigningIn, logout, onAuthChange } from "../lib/auth";
 import { safeNext } from "../pages/Auth";
 import { connectEvents, disconnectEvents, downloadQueue, downloads, queueSummary } from "../lib/downloads";
@@ -14,6 +14,8 @@ import { api, invalidate } from "../api";
 import { hadNetworkFailure, onConnectionRestored } from "../api/http";
 import { onResume } from "../lib/connection";
 import { ErrorState } from "../components/States";
+import { TitlePop } from "../components/TitlePop";
+import { PHONE_QUERY, POP_DEPTH, parseTitleParam, popDecision, popOf, titleParam, titlePath } from "../lib/titlePop";
 import "../styles/browse.css";
 
 interface NavItem {
@@ -48,6 +50,23 @@ const LOGOUT = "logout";
 
 /** Routes reachable without a session. */
 const PUBLIC = /^\/(login|setup|invite\/|connect)/;
+
+/** Phones keep the title page; TV never counts as a phone, whatever its width. */
+function isPhone(): boolean {
+  return !TV && typeof window.matchMedia === "function" && window.matchMedia(PHONE_QUERY).matches;
+}
+
+/** Another dialog in front (the random picker, a sheet): its links keep opening the title page. */
+function modalOpen(): boolean {
+  const traps = document.querySelectorAll("[data-nav-trap]");
+  const top = traps.length ? traps[traps.length - 1]! : null;
+  return !!top && !top.hasAttribute("data-title-pop");
+}
+
+/** The address the browser shows now, as a router path. */
+function browserPath(): string {
+  return HASH_ROUTING ? window.location.hash.slice(1) : window.location.pathname + window.location.search + window.location.hash;
+}
 
 /** The pages in NAV and the top bar's tabs, except Live TV, which keeps its own Back. */
 function isTopLevel(path: string): boolean {
@@ -109,6 +128,35 @@ export function Shell(props: ParentProps): JSX.Element {
       offAuth();
       disconnectEvents();
     });
+  });
+
+  // Title details open over browse pages (#173, A118): an in-app navigation from one to a title route
+  // becomes the same page with `?title=`, so the router keeps the page mounted and the pop-over is drawn
+  // over it. Callers keep linking to the title routes. Back/Forward (the address already changed) and
+  // phones keep the page change.
+  useBeforeLeave((e) => {
+    if (typeof e.to !== "string" || e.defaultPrevented || e.to === browserPath()) return;
+    const st = (window.history.state ?? {}) as Record<string, unknown>;
+    const d = popDecision(e.to, e.from, {
+      fromDepth: Number(st[POP_DEPTH]) || 0,
+      replace: !!e.options?.replace,
+      phone: isPhone(),
+      modal: modalOpen(),
+    });
+    if (!d) return;
+    e.preventDefault();
+    const state = { ...((e.options?.state as Record<string, unknown> | undefined) ?? {}), [POP_DEPTH]: d.depth };
+    navigate(d.url, { replace: !!e.options?.replace, scroll: false, state });
+  });
+  // The open title, by its `?title=` value. A phone opening such an address gets the title page.
+  const popKey = createMemo(() => {
+    const ref = popOf(loc);
+    return ref ? titleParam(ref) : null;
+  });
+  createEffect(() => {
+    const k = popKey();
+    const ref = k ? parseTitleParam(k) : null;
+    if (ref && isPhone()) navigate(titlePath(ref), { replace: true });
   });
 
   // Auth guard: send anonymous visitors to setup/login, signed-in ones away from them.
@@ -323,6 +371,10 @@ export function Shell(props: ParentProps): JSX.Element {
               {(_n: number) => <>{props.children}</>}
             </Show>
           </main>
+          {/* A title over the page (#173). Keyed: another title is another pop-over. */}
+          <Show when={!isPhone() && popKey()} keyed>
+            {(k) => <TitlePop title={parseTitleParam(k)!} />}
+          </Show>
         </Match>
       </Switch>
       <Toaster />

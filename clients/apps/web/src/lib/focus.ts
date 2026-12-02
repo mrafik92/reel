@@ -40,7 +40,10 @@ export function usePageFocus(ready: () => boolean, container?: () => HTMLElement
 
   onMount(() => {
     const onFocus = (e: FocusEvent) => {
-      const holder = (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-fid]");
+      const t = e.target as HTMLElement | null;
+      // A title pop-over over this page (#173) isn't the page: keep the card that opened it.
+      if (t?.closest?.("[data-title-pop]")) return;
+      const holder = t?.closest?.<HTMLElement>("[data-fid]");
       fid = holder?.getAttribute("data-fid") ?? undefined;
     };
     const onScroll = () => {
@@ -70,6 +73,9 @@ export function usePageFocus(ready: () => boolean, container?: () => HTMLElement
         done = true;
         const s = saved.get(key);
         window.scrollTo(0, s ? s.y : 0);
+        // Back to a page with a title open over it: the pop-over has focus, and gives it back to
+        // the card when it closes.
+        if (document.querySelector("[data-title-pop]")) return;
         if (s?.fid && focusById(s.fid)) {
           // Focusing brings the card into view in its row. On TV it also re-anchors the page; with
           // touch or a mouse the page goes back to exactly where it was.

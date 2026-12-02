@@ -540,6 +540,9 @@ impl Room {
             let m = self.member(by).ok_or(RoomError::NotMember)?;
             (m.id.clone(), m.name.clone())
         };
+        if matches!(cmd, Command::Seek { pos } | Command::Skip { pos, .. } if !pos.is_finite()) {
+            return Err(RoomError::BadPosition);
+        }
         let mut change = self.tick(now_ms);
         let kind = match cmd {
             Command::Play => match self.phase {
@@ -571,11 +574,11 @@ impl Room {
                 }
             },
             Command::Seek { pos } => {
-                self.seek_to(clean_pos(pos).ok_or(RoomError::BadPosition)?, now_ms);
+                self.seek_to(pos.max(0.0), now_ms);
                 ActivityKind::Seek
             }
             Command::Skip { pos, kind } => {
-                self.seek_to(clean_pos(pos).ok_or(RoomError::BadPosition)?, now_ms);
+                self.seek_to(pos.max(0.0), now_ms);
                 match kind {
                     SkipKind::Intro => ActivityKind::SkipIntro,
                     SkipKind::Credits => ActivityKind::SkipCredits,
@@ -633,9 +636,14 @@ impl Room {
         now_ms: i64,
     ) -> Result<Change, RoomError> {
         let pos = clean_pos(pos).ok_or(RoomError::BadPosition)?;
+        let member = self
+            .members
+            .iter()
+            .position(|m| m.id == id)
+            .ok_or(RoomError::NotMember)?;
         let mut change = self.tick(now_ms);
         let room_pos = self.position_s;
-        let m = self.member_mut(id).ok_or(RoomError::NotMember)?;
+        let m = &mut self.members[member];
         let before = (m.buffering, m.ready);
         m.pos = pos;
         m.pos_at_ms = now_ms;
@@ -732,10 +740,6 @@ impl Room {
 
     fn member(&self, id: &str) -> Option<&Member> {
         self.members.iter().find(|m| m.id == id)
-    }
-
-    fn member_mut(&mut self, id: &str) -> Option<&mut Member> {
-        self.members.iter_mut().find(|m| m.id == id)
     }
 
     fn bump(&mut self) {
@@ -1010,6 +1014,25 @@ mod tests {
         // negative seeks clamp to the start
         r.command("a", Command::Seek { pos: -5.0 }, T0).unwrap();
         assert_eq!(r.target(T0), 0.0);
+    }
+
+    #[test]
+    fn rejected_messages_do_not_advance_the_room_timers() {
+        let mut r = two();
+        r.command("a", Command::Play, T0).unwrap();
+        r.status("b", 0.0, true, false, T0).unwrap();
+        let rev = r.rev();
+        let after_threshold = T0 + BUFFERING_THRESHOLD_MS;
+        assert_eq!(
+            r.command("a", Command::Seek { pos: f64::NAN }, after_threshold),
+            Err(RoomError::BadPosition)
+        );
+        assert_eq!(
+            r.status("stranger", 0.0, false, true, after_threshold),
+            Err(RoomError::NotMember)
+        );
+        assert_eq!(r.rev(), rev);
+        assert!(r.tick(after_threshold).state);
     }
 
     #[test]

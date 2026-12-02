@@ -1,9 +1,8 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show, type JSX } from "solid-js";
-import { useLocation, useNavigate, useParams } from "@solidjs/router";
+import { useLocation, useNavigate } from "@solidjs/router";
 import { Icon, Img, Row, formatRuntime } from "@reel/ui";
 import { vod, type VodEpisode, type VodId, type VodSeason, type VodSeries as Series } from "../api/vod";
-import { usePageFocus } from "../lib/focus";
-import { itemHref } from "../lib/links";
+import { itemHref, toPath } from "../lib/links";
 import { ErrorState } from "../components/States";
 import { RatingsStrip, ReviewsSection, useReviews } from "../components/Reviews";
 import { vodRatings } from "../lib/vodRatings";
@@ -12,25 +11,27 @@ import { vodHref, vodPlayHref } from "../components/vod/links";
 import { VersionPicker } from "../components/vod/Versions";
 import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail";
 import { TrailerModal } from "../components/Trailer";
-import { SeasonPicker, TitleSheet } from "../components/TitleSheet";
+import { SeasonPicker, TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
 
 /** An IPTV series: hero, season tabs, and the episode list with progress. */
 export default function VodSeries(): JSX.Element {
-  const params = useParams<{ id: string }>();
-  const [s, { refetch }] = createResource(() => params.id, (id) => vod.series(id));
+  const id = useTitleId();
+  const [s, { refetch }] = createResource(id, (x) => vod.series(x));
   const navigate = useNavigate();
   const location = useLocation<{ version?: boolean }>();
   // Each version of a show has its own seasons, so a version is a page (#137). Opening the show
-  // from a card goes to the version this user last played; a version picked by hand stays.
-  const openVersion = (id: VodId) => navigate(vodHref({ kind: "series", id }), { replace: true, state: { version: true } });
+  // from a card goes to the version this user last played; a version picked by hand stays. In the
+  // pop-over (#173) the shell turns this into the pop-over's own address, keeping the state.
+  const openVersion = (v: VodId) =>
+    navigate(toPath(vodHref({ kind: "series", id: v })), { replace: true, scroll: false, state: { ...location.state, version: true } });
   createEffect(() => {
     const x = s();
     const pref = x?.preferred_version_id;
     if (x && pref != null && String(pref) !== String(x.id) && !location.state?.version) openVersion(pref);
   });
   let el!: HTMLDivElement;
-  usePageFocus(() => !!s() || !!s.error, () => el);
+  useTitleFocus(() => !!s() || !!s.error, () => el);
 
   return (
     <div class="page detail vdetail" ref={el}>
