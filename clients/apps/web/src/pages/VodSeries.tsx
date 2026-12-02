@@ -13,6 +13,7 @@ import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail"
 import { TrailerModal } from "../components/Trailer";
 import { SeasonPicker, TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
+import { LibraryRequestButton, SeasonChips, useLibraryRequest } from "../components/AddToLibrary";
 
 /** An IPTV series: hero, season tabs, and the episode list with progress. */
 export default function VodSeries(): JSX.Element {
@@ -68,6 +69,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
   const local = () => s().library_item_id ?? null;
   const reviews = useReviews(() => (s().tmdb_id ? { media: "tv", tmdbId: s().tmdb_id! } : undefined));
   const [trailer, setTrailer] = createSignal(false);
+  const lib = useLibraryRequest(() => ({ media: "tv", tmdbId: s().tmdb_id, title: s().title, year: s().year, libraryItemId: local() }));
   const nEpisodes = () => seasons().reduce((a, x) => a + x.episodes.length, 0);
   const code = (sn: number, en: number) => `S${sn} E${en}`;
   const started = () => seasons().some((x) => x.episodes.some((e) => e.played || live(e)));
@@ -97,6 +99,10 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
             )}
           </Show>
           <MyListButton item={{ type: "series", vod_id: s().id }} />
+          {/* Add to library (#420). A series already there opens it with the first button. */}
+          <Show when={!local()}>
+            <LibraryRequestButton r={lib} />
+          </Show>
           <VersionPicker versions={s().versions} selected={s().id} preferred={s().preferred_version_id} onSelect={(id) => String(id) !== String(s().id) && props.onVersion(id)} />
           <Show when={s().trailer_youtube_id}>
             <button type="button" class="btn" onClick={() => setTrailer(true)}>
@@ -104,6 +110,10 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
             </button>
           </Show>
         </div>
+        {/* Which seasons Add asks for, as in Discover's sheet: all of them unless some are unticked. */}
+        <Show when={!local() && lib.state().kind === "add" && lib.pick.seasons().length}>
+          <SeasonChips pick={lib.pick} class="vseasons" />
+        </Show>
     </>
   );
 

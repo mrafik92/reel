@@ -328,6 +328,11 @@ function build(): VodDb {
     ["FR - Lighthouse Keepers (2017)", { language: "French" }, () => addSeries(1, { title: keepers.title, tmdb_id: keepers.tmdb_id, year: keepers.year, rating: keepers.rating, tmdb_rating: keepers.tmdb_rating, poster_url: keepers.poster_url })],
   ]);
 
+  // #420: IPTV copies of titles with a request in mock Discover (Add to library's states): a film
+  // whose search failed and a series being downloaded. Added last, like the versions above.
+  addMovie(17, { title: "Granite", tmdb_id: 700021, year: 2011, rating: 6.9, tmdb_rating: 7.4, poster_url: posterArt("Granite", hash("Granite") % 100000), added_at: NOW_S - 3600 * 5 });
+  addSeries(15, { title: "Static Bloom", tmdb_id: 800001, year: 2023, rating: 7.2, tmdb_rating: 7.9, poster_url: posterArt("Static Bloom", hash("Static Bloom") % 100000) });
+
   const movieById = new Map(movies.map((m) => [String(m.id), m]));
   const seriesById = new Map(series.map((s) => [String(s.id), s]));
   const episodeById = new Map<string, { series: VodSeries; season: VodSeason; ep: VodEpisode }>();
