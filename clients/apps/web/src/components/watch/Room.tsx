@@ -1,6 +1,7 @@
 import "../../styles/watch.css";
 import { createEffect, createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
+import { createStore, reconcile } from "solid-js/store";
 import {
   Icon, SheetClose, focusElement, focusFirst, formatClock, keepFocusOnOverlayMove, onBack, overlayMount,
   type Member, type RoomSnapshot,
@@ -85,6 +86,51 @@ export function WaitSwitch(props: { checked: boolean; disabled?: boolean; hint: 
 }
 
 /** Who to invite: everyone who can open the title, online first (D6). */
+/** How often an open invite list asks again who is online (#419). */
+export const INVITABLE_REFRESH_MS = 15_000;
+
+/**
+ * Who can be invited to `fileId`, like a resource (`people()`, `.loading`, `.error`), refreshed every
+ * 15 s while the list is on screen (#419): someone who opens Reel after the sheet opened shows as
+ * online without closing it. The first load's order is kept and rows keep their identity, so a
+ * refresh never moves the remote's focus or a finger's target; newcomers go at the end.
+ */
+export function createInvitable(fileId: () => number | undefined) {
+  const [res] = createResource(fileId, (f) => api.watchInvitable(f));
+  const [list, setList] = createStore<InvitablePerson[]>([]);
+  const [loaded, setLoaded] = createSignal(false);
+  createEffect(() => {
+    const r = res();
+    if (!r) return;
+    setList(reconcile(r, { key: "user_id" }));
+    setLoaded(true);
+  });
+  const refresh = async () => {
+    const f = fileId();
+    if (f == null || !loaded() || (typeof document !== "undefined" && document.hidden)) return;
+    try {
+      const fresh = await api.watchInvitable(f);
+      if (f !== fileId()) return;
+      const byId = new Map(fresh.map((p) => [p.user_id, p]));
+      const kept = list.filter((p) => byId.has(p.user_id)).map((p) => byId.get(p.user_id)!);
+      const added = fresh.filter((p) => !list.some((c) => c.user_id === p.user_id));
+      setList(reconcile([...kept, ...added], { key: "user_id" }));
+    } catch {
+      /* offline for a moment: keep what we have */
+    }
+  };
+  const timer = setInterval(() => void refresh(), INVITABLE_REFRESH_MS);
+  onCleanup(() => clearInterval(timer));
+  return Object.assign(() => (loaded() ? (list as InvitablePerson[]) : undefined), {
+    get loading() {
+      return res.loading && !loaded();
+    },
+    get error(): unknown {
+      return res.error;
+    },
+  });
+}
+
 export function InvitePicker(props: {
   people: InvitablePerson[] | undefined;
   loading: boolean;
@@ -133,7 +179,7 @@ export function InvitePicker(props: {
 
 /** "Invite someone" from inside a room: pick, send, back to the members. */
 function InviteMore(props: { room: ActiveRoom; fileId: number; inRoom: number[]; onDone: () => void }): JSX.Element {
-  const [people] = createResource(() => props.fileId, (f) => api.watchInvitable(f));
+  const people = createInvitable(() => props.fileId);
   const [picked, setPicked] = createSignal<number[]>([]);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
