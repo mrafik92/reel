@@ -507,6 +507,34 @@ async fn artwork_backdrop(st: &AppState, kind: &str, card: &VodCard) -> ApiResul
     )
 }
 
+/// Width of a title page's backdrop in the API. The web app asks for the step that fits the title
+/// card as it is drawn (`lib/artWidth.ts`), so this is only the default.
+const DETAIL_BACKDROP_W: u32 = 780;
+
+/// A title page's backdrop (#429): the same choice as the feed's ([`crate::feed::pick_backdrop`]),
+/// so the page shows the picture the title had on Home. The library copy's image first (when the
+/// title is also in a library this user sees), then TMDB's, then the provider's.
+async fn title_backdrop(
+    st: &AppState,
+    sg: &reel_auth::UrlSigner,
+    card: &VodCard,
+    tmdb: &[Option<&str>],
+    provider: Option<(TitleKind, i64)>,
+) -> ApiResult<Option<String>> {
+    let library = match card.library_item_id {
+        Some(item) => {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT id FROM media_items WHERE id = ? AND backdrop IS NOT NULL",
+            )
+            .bind(item)
+            .fetch_optional(&st.db)
+            .await?
+        }
+        None => None,
+    };
+    Ok(crate::feed::pick_backdrop(library, tmdb, provider).map(|b| b.url(sg, DETAIL_BACKDROP_W)))
+}
+
 /// Link cards to the same title in the user's local library (by TMDB id).
 async fn attach_library(st: &AppState, u: &AuthUser, cards: &mut [VodCard]) -> ApiResult<()> {
     if cards.iter().all(|c| c.tmdb_id.is_none()) {
@@ -943,9 +971,7 @@ pub async fn vod_movie(
     .await?;
     let sg = st.signer(&u);
     let mut overview: Option<String> = row.get("overview");
-    let mut backdrop = row
-        .get::<Option<String>, _>("backdrop")
-        .map(|_| vod_image(&sg, "movie_backdrop", id));
+    let provider_backdrop = row.get::<Option<String>, _>("backdrop").is_some();
     let mut runtime: Option<i64> = row.get("runtime_s");
     let mut cast: Vec<CastMember> = cast_names(row.get("cast_json"))
         .into_iter()
@@ -957,6 +983,7 @@ pub async fn vod_movie(
         })
         .collect();
     let tmdb = detail_metadata(&st, "movie", &mut card).await?;
+    let mut tmdb_backdrop = None;
     if let Some(tmdb) = tmdb {
         if !tmdb.cast.is_empty() {
             cast = tmdb_cast(&sg, &tmdb);
@@ -964,11 +991,18 @@ pub async fn vod_movie(
         overview = overview
             .filter(|text| !text.trim().is_empty())
             .or(tmdb.overview);
-        backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &tmdb.backdrop, 780));
+        tmdb_backdrop = tmdb.backdrop;
         runtime = runtime.or(tmdb.runtime_s);
     }
     let art_backdrop = artwork_backdrop(&st, "movie", &card).await?;
-    backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &art_backdrop, 780));
+    let backdrop = title_backdrop(
+        &st,
+        &sg,
+        &card,
+        &[tmdb_backdrop.as_deref(), art_backdrop.as_deref()],
+        provider_backdrop.then_some((TitleKind::Movie, id)),
+    )
+    .await?;
     let (versions, preferred_version_id) = versions(&st, u.id(), "movie", id).await?;
     Ok(Json(VodMovieDetail {
         card,
@@ -1008,9 +1042,7 @@ pub async fn vod_series_detail(
         .await?;
     let sg = st.signer(&u);
     let mut overview: Option<String> = row.get("overview");
-    let mut backdrop = row
-        .get::<Option<String>, _>("backdrop")
-        .map(|_| vod_image(&sg, "series_backdrop", id));
+    let provider_backdrop = row.get::<Option<String>, _>("backdrop").is_some();
     let mut cast: Vec<CastMember> = cast_names(row.get("cast_json"))
         .into_iter()
         .map(|name| CastMember {
@@ -1021,6 +1053,7 @@ pub async fn vod_series_detail(
         })
         .collect();
     let tmdb = detail_metadata(&st, "series", &mut card).await?;
+    let mut tmdb_backdrop = None;
     if let Some(tmdb) = tmdb {
         if !tmdb.cast.is_empty() {
             cast = tmdb_cast(&sg, &tmdb);
@@ -1028,10 +1061,17 @@ pub async fn vod_series_detail(
         overview = overview
             .filter(|text| !text.trim().is_empty())
             .or(tmdb.overview);
-        backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &tmdb.backdrop, 780));
+        tmdb_backdrop = tmdb.backdrop;
     }
     let art_backdrop = artwork_backdrop(&st, "series", &card).await?;
-    backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &art_backdrop, 780));
+    let backdrop = title_backdrop(
+        &st,
+        &sg,
+        &card,
+        &[tmdb_backdrop.as_deref(), art_backdrop.as_deref()],
+        provider_backdrop.then_some((TitleKind::Series, id)),
+    )
+    .await?;
     let seasons_meta: Vec<(i64, i64, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT rowid, season_no, name, poster FROM vod_seasons WHERE series_pk = ?",
     )
