@@ -330,7 +330,7 @@ asks *End for everyone?* on the first press. Empty: "No rooms open" with how to 
 10 s while the page is visible. On TV every button is an arrow-key stop, focus moves to the next room when one
 goes, and Back leaves the page; on a phone the buttons go under the text. `/watch/K7Q-4MD` still joins by code.
 
-**As built on TV (#389, ARCHITECTURE A128).** *Join with code* is in the account menu on every form factor; on TV
+**As built on TV (#389, ARCHITECTURE A128).** *Join with code* is in the account menu on every form factor, and on a phone also in the bottom bar's More sheet (#432: the phone has the account menu only on Home); on TV
 the code is typed on a key grid of the code alphabet. The start sheet's code button shows the code instead of
 copying a link. The legend's ● Room sits in the player's top bar next to the pill, as in the mockup.
 
