@@ -107,6 +107,7 @@ impl RequestsService {
                 notifier,
                 cfg: opts.tracker,
                 downloads: Default::default(),
+                create_lock: Default::default(),
             }),
         }
     }
@@ -239,7 +240,11 @@ impl RequestsService {
             }
         }
 
-        // Already available / already requested?
+        // Title and poster from TMDB first: the lock below shouldn't wait on the network.
+        let (title, poster) = self.tmdb_title(media_type, tmdb_id).await;
+        // Already available / already requested? Checked and inserted under one lock, so a
+        // second request for the same title made at the same time sees the first (#420).
+        let creating = s.create_lock.lock().await;
         if media_type == MediaType::Movie && s.library_has(media_type, tmdb_id).await? {
             return Err(Error::Conflict("already available in the library".into()));
         }
@@ -289,7 +294,6 @@ impl RequestsService {
             }
         }
 
-        let (title, poster) = self.tmdb_title(media_type, tmdb_id).await;
         let seasons_json = seasons
             .as_ref()
             .map(|v| serde_json::to_string(v).unwrap_or_default());
@@ -309,6 +313,7 @@ impl RequestsService {
         .bind(poster)
         .fetch_one(&s.pool)
         .await?;
+        drop(creating);
         let req = s.get_request(id).await?;
         s.publish(Progress::basic(&req, RequestState::Requested), true);
         s.notify(NotifyKind::Requested, &req, None);

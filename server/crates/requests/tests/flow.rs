@@ -355,3 +355,28 @@ async fn webhook_transitions_and_paths() {
         ]
     );
 }
+
+/// Two presses of Add at once (two devices, a double tap on a TV remote) file one request (#420).
+#[tokio::test]
+async fn simultaneous_requests_for_one_title_file_it_once() {
+    let pool = pool().await;
+    let (svc, _rx) = service(&pool, None, fast_cfg());
+    let (a, b, c) = tokio::join!(
+        svc.create_request(2, MediaType::Movie, 603, None),
+        svc.create_request(2, MediaType::Movie, 603, None),
+        svc.create_request(2, MediaType::Movie, 603, None),
+    );
+    let results = [a, b, c];
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    assert!(
+        results
+            .iter()
+            .filter_map(|r| r.as_ref().err())
+            .all(|e| matches!(e, Error::Conflict(_)))
+    );
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM requests WHERE tmdb_id = 603")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+}
