@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CODE_ALPHABET, CODE_DELETE, activityText, avatarColor, cleanTypedCode, codeKeyRows, endedText, formatRoomCode, joinErrorText, memberName, nameKey,
   normalizeRoomCode, orderMembers, presence, roomLink, toastWorthy, waitingTitle,
+  isTooManyRooms, roomPeopleText, roomRelationText, roomStateText, roomsSummaryText,
 } from "../src/lib/watchText";
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -91,5 +92,44 @@ describe("presence and messages", () => {
     expect(joinErrorText(403, false)).toContain("removed");
     expect(joinErrorText(404, true)).toContain("code");
     expect(joinErrorText(404, false)).toContain("expired");
+  });
+});
+
+describe("the Rooms page (#417)", () => {
+  const host = {
+    relation: "host" as const, state: "playing" as const, position_s: 1734, code: "K7Q4MD", host_name: "ana",
+    members: [{ user_id: 2, name: "Lina", online: true }, { user_id: 1, name: "ana", online: false }], empty_since_ms: null,
+  };
+  test("whose room, with the code only for people let in", () => {
+    expect(roomRelationText(host)).toBe("You host · K7Q-4MD");
+    expect(roomRelationText({ ...host, relation: "member", host_name: "Sam", code: "P3W9TX" })).toBe("Sam's room · P3W-9TX");
+    expect(roomRelationText({ ...host, relation: "invited", host_name: "Omar", code: null })).toBe("Omar invited you");
+  });
+  test("state: playing, paused, waiting, and empty with who it waits for", () => {
+    const now = 10_000_000;
+    expect(roomStateText(host, now, clock)).toBe("Playing · 28:54");
+    expect(roomStateText({ ...host, state: "paused" }, now, clock)).toBe("Paused at 28:54");
+    expect(roomStateText({ ...host, state: "waiting" }, now, clock)).toBe("Waiting for someone · 28:54");
+    const empty = { ...host, empty_since_ms: now - 3 * 60_000 - 5_000, members: [{ user_id: 3, name: "Sam", online: false }] };
+    expect(roomStateText(empty, now, clock)).toBe("Empty for 3 min · waiting for Sam to come back");
+    expect(roomStateText({ ...empty, members: [{ user_id: 1, name: "ana", online: false }] }, now, clock, 1)).toBe(
+      "Empty for 3 min · waiting for you to come back",
+    );
+    expect(roomStateText({ ...empty, empty_since_ms: now - 10_000, members: [] }, now, clock)).toBe("Empty for under a minute");
+  });
+  test("people: you as You, dropped-off people marked away", () => {
+    expect(roomPeopleText(host, 1)).toBe("Lina, You (away)");
+    expect(roomPeopleText({ ...host, members: [] })).toBe("Nobody yet");
+  });
+  test("My Reel's line counts rooms and invitations", () => {
+    expect(roomsSummaryText([])).toBe("");
+    expect(roomsSummaryText([{ relation: "host" }, { relation: "member" }, { relation: "invited" }])).toBe("2 rooms · 1 invitation");
+    expect(roomsSummaryText([{ relation: "invited" }, { relation: "invited" }])).toBe("2 invitations");
+    expect(roomsSummaryText([{ relation: "host" }])).toBe("1 room");
+  });
+  test("the host's limit is told apart from the other 429s", () => {
+    expect(isTooManyRooms(429, "You're already hosting 2 watch-together rooms with people in them. Leave or end one of them on the Rooms page (My Reel, then Watch together), then start this one.")).toBe(true);
+    expect(isTooManyRooms(429, "too many watch-together rooms on this server; try again later")).toBe(false);
+    expect(isTooManyRooms(404, "Rooms page")).toBe(false);
   });
 });

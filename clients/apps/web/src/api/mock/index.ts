@@ -286,6 +286,11 @@ export function createMockApi(): MockApi {
       return film ? { fileId: film.summary.id * 10 + 1, itemId: film.summary.id, title: film.summary.title } : undefined;
     },
     titleOf: (itemId) => db.byId.get(itemId)?.summary.title ?? "Untitled",
+    films: () =>
+      libFilms
+        .filter((r) => r.summary.kind === "movie")
+        .slice(1, 4)
+        .map((r) => ({ fileId: r.summary.id * 10 + 1, itemId: r.summary.id, title: r.summary.title })),
     emit: (e) => handlers.forEach((h) => h(e)),
   });
   const api: MockApi = {
