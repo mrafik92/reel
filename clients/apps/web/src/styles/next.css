@@ -689,13 +689,19 @@ html[data-input="key"] .bbbtn:focus {
   font-size: 2.4rem;
 }
 
-/* Phones (#359 designs these properly): a tall card, the text centred, the buttons across it. */
+/* Phones (#359, design doc §6): a tall card; the logo art, the metadata line and up to two chips centred
+   at the bottom, then Play and My List across its width. No More info (a tap on the art opens the title)
+   and no dots (a sideways swipe changes the title). */
 @media (max-width: 760px) {
   html:not(.tv) .nexthome__rows > .bb {
     height: 118vw;
-    max-height: none;
-    margin: 0 var(--gutter) 1.2rem;
+    max-height: 75vh;
+    margin: 0 var(--gutter) 1.1rem;
+    margin-right: calc(var(--gutter) + env(safe-area-inset-right));
     border-radius: 0.9rem;
+    /* The page still scrolls under a vertical drag; sideways drags are the billboard's. */
+    touch-action: pan-y;
+    cursor: pointer;
   }
   html:not(.tv) .nexthome__rows > .bb .bb__clip {
     border-radius: 0.9rem;
@@ -711,36 +717,167 @@ html[data-input="key"] .bbbtn:focus {
     text-align: center;
   }
   html:not(.tv) .nexthome__rows > .bb .bb__mark {
-    height: 4.2rem;
-    margin: 0 10% 0.7rem;
+    height: 4.6rem;
+    margin: 0 8% 0.7rem;
   }
   html:not(.tv) .nexthome__rows > .bb .bb__mark-logo {
     left: 50%;
     transform: translateX(-50%);
   }
   html:not(.tv) .nexthome__rows > .bb .bb__mark-name {
-    font-size: 1.8rem;
+    font-size: 1.9rem;
   }
   html:not(.tv) .nexthome__rows > .bb .fmeta {
     justify-content: center;
-    font-size: 0.78rem;
+    font-size: 0.8rem;
   }
   html:not(.tv) .nexthome__rows > .bb .bb__chips {
-    display: none;
-  }
-  html:not(.tv) .nexthome__rows > .bb .bbbtn {
-    flex: 1;
+    position: static;
     justify-content: center;
+    margin-top: 0.7rem;
   }
-  html:not(.tv) .nexthome__rows > .bb .bbbtn--info {
+  html:not(.tv) .nexthome__rows > .bb .bbchip {
+    height: 1.85rem;
+    margin: 0 0.25rem;
+    padding: 0 0.6rem 0 0.35rem;
+    background: rgba(var(--ink-rgb), 0.14);
+    font-size: 0.76rem;
+  }
+  html:not(.tv) .nexthome__rows > .bb .bb__actions {
+    margin-top: 0.85rem;
+  }
+  /* Two equal buttons, each at least 44 px tall. */
+  html:not(.tv) .nexthome__rows > .bb .bbbtn {
+    -webkit-box-flex: 1;
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    height: 2.95rem;
+    margin-right: 0.6rem;
+    padding: 0 0.8rem;
+    font-size: 1rem;
+  }
+  html:not(.tv) .nexthome__rows > .bb .bbbtn--info,
+  html:not(.tv) .nexthome__rows > .bb .bbbtn small,
+  html:not(.tv) .nexthome__rows > .bb .bb__dots {
     display: none;
   }
   html:not(.tv) .nexthome__rows > .bb .bbbtn--list {
-    flex: 0 0 2.6rem;
+    width: auto;
     margin-right: 0;
+    border-radius: 0.45rem;
+    background: rgba(109, 109, 109, 0.7);
+    box-shadow: none;
   }
-  html:not(.tv) .nexthome__rows > .bb .bbbtn small {
+  html:not(.tv) .nexthome__rows > .bb .bbbtn--list .icon {
+    margin-right: 0.5rem;
+  }
+  html[data-input="key"]:not(.tv) .nexthome__rows > .bb .bbbtn--list:focus {
+    box-shadow: 0 0 0 0.14rem var(--bg), 0 0 0 0.3rem var(--focus);
+  }
+
+  /* The top: the logo left, search and the profile right, clear of the notch either side. */
+  html:not(.tv) .nexthome .home__phonebar {
+    /* Its height is the bar's own; the inset comes on top (border-box). */
+    height: calc(3.5rem + env(safe-area-inset-top));
+    padding-right: calc(var(--gutter) - 0.6rem);
+    padding-right: calc(var(--gutter) - 0.6rem + env(safe-area-inset-right));
+  }
+  html:not(.tv) .phonetools {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+  }
+  /* Both 44 px targets; the icons line up with the gutter, not the hit areas. */
+  html:not(.tv) .phonetools__btn,
+  html:not(.tv) .phonetools .topbar__account {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.95rem;
+    height: 2.95rem;
+    margin: 0;
+    padding: 0;
+    border-radius: 50%;
+    color: var(--ink);
+    font-size: 1.4rem;
+  }
+  html:not(.tv) .phonetools .topbar__avatar {
+    width: 1.75rem;
+    height: 1.75rem;
+    font-size: 0.85rem;
+  }
+  html:not(.tv) .phonetools .topbar__caret {
     display: none;
+  }
+  html[data-input="key"]:not(.tv) .phonetools__btn:focus,
+  html[data-input="key"]:not(.tv) .phonetools .topbar__account:focus {
+    outline: none;
+    box-shadow: inset 0 0 0 0.14rem var(--ink);
+  }
+
+  /* Rows: portrait posters, three and a bit across at any phone width. */
+  html:not(.tv) .row--feed {
+    --poster-w: calc((100vw - var(--gutter)) / 3.15 - var(--card-gap));
+  }
+  html:not(.tv) .row--feed .row__title {
+    font-size: 1.15rem;
+  }
+  /* "Explore all": a 44 px tall target without moving the row. */
+  html:not(.tv) .row--feed .row__action {
+    margin-top: -0.8rem;
+    margin-bottom: -0.8rem;
+    padding-top: 1.05rem;
+    padding-bottom: 1.05rem;
+  }
+}
+
+/* A phone on its side (or a short narrow window): the card fits between the bars and the text keeps
+   a readable width instead of stretching across. */
+@media (max-width: 760px) and (orientation: landscape) {
+  /* Between the phone bar (3.8rem) and the bottom bar (4.4rem), so Play shows without scrolling. */
+  html:not(.tv) .nexthome__rows > .bb {
+    height: calc(100vh - 8.6rem);
+    height: calc(100vh - 8.6rem - env(safe-area-inset-bottom));
+    min-height: 14rem;
+    max-height: none;
+  }
+  /* The text sits higher up a short card: a deeper scrim keeps it readable. */
+  html:not(.tv) .nexthome__rows > .bb .bb__scrim {
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.9) 0, rgba(0, 0, 0, 0.6) 45%, rgba(0, 0, 0, 0) 85%);
+  }
+  html:not(.tv) .nexthome__rows > .bb .bb__body {
+    left: 0;
+    right: 0;
+    width: 24rem;
+    margin: 0 auto;
+  }
+  html:not(.tv) .nexthome__rows > .bb .bb__mark {
+    height: 3.4rem;
+    margin-bottom: 0.5rem;
+  }
+  html:not(.tv) .nexthome__rows > .bb .bb__mark-name {
+    font-size: 1.6rem;
+  }
+  html:not(.tv) .row--feed {
+    --poster-w: 7rem;
+  }
+}
+
+/* A larger phone on its side is wider than 760 px, so it gets the desktop layout under the top bar.
+   The card is short there: the chips go to the top-left corner, clear of the buttons. */
+@media (min-width: 761px) and (max-height: 500px) {
+  html:not(.tv) .nexthome__rows > .bb .bb__chips {
+    top: 1.2rem;
+    left: 2.2rem;
+    right: auto;
+    bottom: auto;
+  }
+  html:not(.tv) .nexthome__rows > .bb .bbchip {
+    margin: 0 0.6rem 0 0;
+  }
+  html:not(.tv) .nexthome__rows > .bb .bb__mark {
+    height: 4rem;
   }
 }
 
@@ -908,11 +1045,18 @@ html[data-input="key"] .ftiles .ftile:focus {
     display: flex;
     align-items: center;
     height: 3.4rem;
+    height: calc(3.4rem + env(safe-area-inset-top));
     padding: 0 var(--gutter);
     padding-top: env(safe-area-inset-top);
   }
   html:not(.tv) .nextcat .nexthome__rows {
     padding-top: 0.4rem;
+  }
+  /* A 44 px target; the arrow stays on the gutter. */
+  html:not(.tv) .cathead__back {
+    width: 2.95rem;
+    height: 2.95rem;
+    margin: 0 0.15rem 0 -0.85rem;
   }
 }
 .cathead__back {

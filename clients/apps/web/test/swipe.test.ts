@@ -119,3 +119,22 @@ describe("createSwipe", () => {
     expect(s.end([pt(100, 420)], 0, 650)).toBe(-1);
   });
 });
+
+describe("the x axis (the billboard, #359)", () => {
+  const x = { min: SWIPE_MIN, ratio: SWIPE_RATIO, maxMs: SWIPE_MAX_MS, slop: SWIPE_SLOP, axis: "x" as const };
+
+  test("swipe left is next, right is previous", () => {
+    expect(classifySwipe(-120, 0, 200, x)).toBe(1);
+    expect(classifySwipe(120, 0, 200, x)).toBe(-1);
+  });
+
+  test("vertical travel is ignored however long", () => {
+    expect(classifySwipe(10, -300, 200, x)).toBe(0);
+    expect(classifySwipe(-50, -50 * SWIPE_RATIO - 1, 200, x)).toBe(0);
+  });
+
+  test("the default axis is still vertical", () => {
+    expect(classifySwipe(-120, 0, 200)).toBe(0);
+    expect(classifySwipe(0, -120, 200)).toBe(1);
+  });
+});
