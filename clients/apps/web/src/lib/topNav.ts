@@ -22,12 +22,13 @@ export const TABS: readonly NavTab[] = [
   { id: "movies", path: "/movies", label: "Movies", match: under("/movies") },
   { id: "live", path: "/live", label: "Live TV", match: under("/live") },
   { id: "discover", path: "/discover", label: "Discover", match: under("/discover") },
-  // Requests and Downloads left the bar for My Reel (#358); their pages count as being inside it.
+  // Requests and Downloads left the bar for My Reel (#358); their pages count as being inside it, and
+  // so does the Rooms page (`/watch`, #417; not a room link `/watch/:code`).
   {
     id: "my",
     path: MY_REEL_PATH,
     label: "My Reel",
-    match: (p) => under(MY_REEL_PATH)(p) || under("/requests")(p) || under("/downloads")(p),
+    match: (p) => under(MY_REEL_PATH)(p) || under("/requests")(p) || under("/downloads")(p) || p === "/watch",
   },
 ];
 

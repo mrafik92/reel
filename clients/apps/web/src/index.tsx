@@ -25,6 +25,7 @@ const Category = lazy(() => import("./pages/Category"));
 const TypeTab = lazy(() => import("./pages/NextHome").then((m) => ({ default: m.TypeTab })));
 const Player = lazy(() => import("./pages/Player"));
 const WatchJoin = lazy(() => import("./pages/WatchJoin"));
+const WatchRooms = lazy(() => import("./pages/WatchRooms"));
 const Search = lazy(() => import("./pages/Search"));
 const Discover = lazy(() => import("./pages/Discover"));
 const Requests = lazy(() => import("./pages/Requests"));
@@ -70,6 +71,8 @@ function Routes() {
       <Route path="/shows/category/:slug" component={NEXT ? () => <Category type="show" /> : NotFound} />
       <Route path="/item/:id" component={Item} />
       <Route path="/play/:id" component={Player} />
+      {/* #417: the Rooms page has no code; a room link always has one, so the two never meet */}
+      <Route path="/watch" component={WatchRooms} />
       <Route path="/watch/:code" component={WatchJoin} />
       <Route path="/search" component={Search} />
       <Route path="/discover" component={Discover} />

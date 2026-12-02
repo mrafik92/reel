@@ -680,7 +680,7 @@ async fn room_limits_and_rate_limits() {
         v["error"]
             .as_str()
             .unwrap_or_default()
-            .contains("Leave one of them"),
+            .contains("Rooms page"),
         "{v}"
     );
     let id = room["room"]["id"].as_str().unwrap();
@@ -1017,6 +1017,117 @@ async fn invites_reach_only_the_invited_user() {
     assert_eq!((s, v["invited"].clone()), (StatusCode::OK, json!([1])));
     let inv = wait_for(&mut ev_admin, "type", "watch_invite").await;
     assert_eq!(inv["from"], "bob");
+}
+
+#[tokio::test]
+async fn the_rooms_list_shows_only_your_rooms_and_the_host_ends_one() {
+    let e = env().await;
+    let (bob, bob_id) = user(&e, "bob", vec![1, 2]).await;
+    let (carol, carol_id) = user(&e, "carol", vec![1]).await;
+    let (dave, _) = user(&e, "dave", vec![1]).await;
+    // the admin's room: the admin connected, bob joined by code (player still opening), carol invited
+    let a = create(&e, &e.admin, json!({ "file_id": 1, "invite": [carol_id] })).await;
+    let a_id = a["room"]["id"].as_str().unwrap().to_string();
+    let a_code = a["room"]["code"].as_str().unwrap().to_string();
+    let mut host = connect(&e, &a_id, a["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
+    msg(&mut host, "hello").await;
+    let (s, _) = join_code(&e, &bob, &a_code).await;
+    assert_eq!(s, StatusCode::OK);
+    // bob's own room on an episode
+    let b = create(&e, &bob, json!({ "file_id": 2 })).await;
+    let b_id = b["room"]["id"].as_str().unwrap().to_string();
+
+    let list = |t: String| {
+        let e = &e;
+        async move {
+            let (s, v) = api(e, &t, "GET", "/watch/rooms", None).await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+            v.as_array().unwrap().clone()
+        }
+    };
+    let mine = list(e.admin.clone()).await;
+    assert_eq!(mine.len(), 1);
+    let r = &mine[0];
+    assert_eq!(r["relation"], "host");
+    assert_eq!(r["code"], a_code.as_str());
+    assert_eq!(r["title"], "The Matrix");
+    assert_eq!(r["host_name"], "admin");
+    assert_eq!(r["state"], "paused");
+    assert!(r["empty_since_ms"].is_null());
+    // the admin is in it; bob is on the way (not connected yet)
+    assert_eq!(
+        r["members"],
+        json!([
+            {"user_id": 1, "name": "admin", "online": true},
+            {"user_id": bob_id, "name": "bob", "online": false}
+        ])
+    );
+    // bob: his room first, then the one he joined
+    let bobs = list(bob.clone()).await;
+    let rel: Vec<(&str, &str)> = bobs
+        .iter()
+        .map(|r| (r["id"].as_str().unwrap(), r["relation"].as_str().unwrap()))
+        .collect();
+    assert_eq!(rel, [(b_id.as_str(), "host"), (a_id.as_str(), "member")]);
+    assert_eq!(bobs[0]["title"], "Dark · S1:E1 · Secrets");
+    assert!(bobs[0]["empty_since_ms"].is_i64());
+    // carol: an invitation, without the code
+    let cs = list(carol.clone()).await;
+    assert_eq!(cs.len(), 1);
+    assert_eq!(cs[0]["relation"], "invited");
+    assert!(cs[0]["code"].is_null());
+    assert!(cs[0]["invite_expires_at_ms"].is_i64());
+    // dave has no relation to any room: nothing
+    assert!(list(dave.clone()).await.is_empty());
+    // carol loses the film: the invitation disappears from her list
+    sqlx::query("DELETE FROM library_access WHERE user_id = ?")
+        .bind(carol_id)
+        .execute(&e.db)
+        .await
+        .unwrap();
+    assert!(list(carol.clone()).await.is_empty());
+
+    // only the host ends a room; members hear `ended{closed}`
+    let (s, _) = api(&e, &bob, "DELETE", &format!("/watch/rooms/{a_id}"), None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = api(&e, &dave, "DELETE", &format!("/watch/rooms/{a_id}"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "DELETE",
+        &format!("/watch/rooms/{a_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(ended(&mut host).await, "closed");
+    assert!(list(e.admin.clone()).await.is_empty());
+    let rel: Vec<String> = list(bob.clone())
+        .await
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(rel, std::slice::from_ref(&b_id));
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "DELETE",
+        &format!("/watch/rooms/{a_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let why: Vec<String> = sqlx::query_scalar(
+        "SELECT json_extract(detail, '$.why') FROM audit_log WHERE action = 'watch_room_end' AND target = ?",
+    )
+    .bind(&a_id)
+    .fetch_all(&e.db)
+    .await
+    .unwrap();
+    assert_eq!(why, ["ended_by_host"]);
 }
 
 /// The names in `GET /watch/invitable?file_id=` as `token` sees it.
