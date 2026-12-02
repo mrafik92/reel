@@ -340,6 +340,53 @@ async fn library_and_iptv_titles_show_once() {
     assert!(home["continue_watching"].is_array() && home["rows"].is_array());
 }
 
+/// #416: an IPTV title shows TMDB's backdrop when one is known; the provider's picture only when
+/// it is the only one. Library images stay first.
+#[tokio::test]
+async fn backdrops_prefer_tmdb_over_the_provider() {
+    let e = env(None).await;
+    sqlx::raw_sql(
+        "INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, year, tmdb_id, genres,
+            poster, backdrop, added_at) VALUES
+            (70, 1, 700, 'Heat', 'heat', 1995, 949, 'Crime', 'http://i/h', 'http://i/hb', unixepoch() - 1),
+            (71, 1, 701, 'Ronin', 'ronin', 1998, 8195, 'Crime', 'http://i/r', 'http://i/rb', unixepoch() - 2),
+            (72, 1, 702, 'Thief', 'thief', 1981, NULL, 'Crime', 'http://i/t', 'http://i/tb', unixepoch() - 3);
+         UPDATE vod_movies SET backdrop = 'http://i/mb' WHERE id = 10;
+         INSERT INTO vod_tmdb_ratings (kind, tmdb_id, score, details_json, fetched_at) VALUES
+            ('movie', 949, 7.9, '{\"backdrop\": \"/heat-details.jpg\"}', unixepoch());
+         INSERT INTO title_artwork (kind, tmdb_id, backdrop_path, fetched_at) VALUES
+            ('movie', 949, '/heat-art.jpg', unixepoch()),
+            ('movie', 8195, '/ronin-art.jpg', unixepoch()),
+            ('movie', 603, '/matrix-art.jpg', unixepoch());",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    // (the billboard's copy of a title comes first, at its own width, so widths aren't checked here)
+    let pages = all_pages(&e.admin, "type=all").await;
+    let art = |title: &str| {
+        find(&pages, title).unwrap_or_else(|| panic!("{title} listed"))["backdrop_url"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let heat = art("Heat");
+    assert!(
+        heat.contains("/images/tmdb/backdrop?path=%2Fheat-details.jpg&w="),
+        "{heat}"
+    );
+    let ronin = art("Ronin");
+    assert!(
+        ronin.contains("/images/tmdb/backdrop?path=%2Fronin-art.jpg&w="),
+        "{ronin}"
+    );
+    let thief = art("Thief");
+    assert!(thief.contains("/vod/images/movie_backdrop/72"), "{thief}");
+    // in the library and on IPTV: the library's image
+    let matrix = art("The Matrix");
+    assert!(matrix.contains("/api/v1/images/backdrop/1?w="), "{matrix}");
+}
+
 #[tokio::test]
 async fn rows_and_paging() {
     let e = env(None).await;
@@ -380,7 +427,7 @@ async fn rows_and_paging() {
     assert!(!billboard.is_empty() && billboard.len() <= 5);
     for t in billboard {
         assert!(
-            t["backdrop_url"].as_str().unwrap().contains("w=1280"),
+            t["backdrop_url"].as_str().unwrap().contains("w=1920"),
             "{t}"
         );
         assert_ne!(t["title"], "The Matrix", "started titles aren't featured");
