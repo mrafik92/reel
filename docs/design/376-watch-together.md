@@ -1,9 +1,10 @@
 # Design: Watch together (#376)
 
-> **Status (2026-12-02).** Draft with mockups, revised after the owner's first review (no chat, D2). Nothing is
-> built. Sub-issues are filed once the mockups are approved (§10).
+> **Status (2026-12-02).** The owner reviewed the mockups twice (no chat, D2; casting in, D8) and on
+> 2026-12-02 asked for the feature to be developed next. Nothing is built yet. The sub-issues are filed (§10).
+> When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's still open.
 
-Epic #376.
+Epic #376 · sub-issues #384–#391.
 
 ## 1. Goals
 
@@ -285,18 +286,19 @@ later optimisation, not version 1.
 
 ## 10. Plan
 
-Sub-issues, filed after the mockups are approved:
+| Wave | Ticket | Slice |
+|---|---|---|
+| 1 | #384 | Room state machine in `reel_playback::room`, with tests |
+| 1 | #385 | `PlayerAdapter.setRate?` in the hls.js, webOS and Tizen adapters |
+| 2 | #386 | API: REST, room socket, invite event, limits, audit, OpenAPI and SDK |
+| 2 | #387 | `RoomSync` client controller, with a mock room for mock mode |
+| 3 | #388 | Web UI: start sheet, room pill and Room panel, toasts, waiting card, phone layout |
+| 3 | #389 | TV UI: invite card, Join with code, Room panel on Blue |
+| 4 | #390 | Casting in a room (§5.2), after casting itself works again (#153) |
+| 5 | #391 | Real-setup check (LG TV + laptop over Tailscale + phone + one cast), docs to 🧪 → ✅ |
 
-| Wave | Slice |
-|---|---|
-| 1 | Room state machine in `reel_playback::room`, with tests |
-| 1 | `PlayerAdapter.setRate?` in the hls.js, webOS and Tizen adapters |
-| 2 | API: REST, room socket, invite event, limits, audit, OpenAPI and SDK |
-| 2 | `RoomSync` client controller |
-| 3 | Web UI: start sheet, room pill and Room panel, toasts, waiting card, phone layout |
-| 3 | TV UI: invite card, Join with code, Room panel on Blue |
-| 4 | Casting in a room (§5.2), after casting itself works again (#153) |
-| 5 | Real-setup check (LG TV + laptop over Tailscale + phone + one cast), docs to 🧪 → ✅ |
+The server tickets (#384, then #386) and the client core (#385, then #387) run side by side: the socket
+protocol in §4.3 is the contract between them. The UI tickets start when both are on `main`.
 
 ## 11. Open questions
 
