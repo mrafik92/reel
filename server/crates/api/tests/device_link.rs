@@ -157,6 +157,7 @@ async fn the_approvers_account_gets_its_own_revocable_session_once() {
             role: Role::User,
             limits: Default::default(),
             library_ids: vec![],
+            all_libraries: false,
         })
         .await
         .unwrap();

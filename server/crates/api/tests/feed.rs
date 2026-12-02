@@ -199,6 +199,7 @@ async fn user(e: &Env, name: &str, libraries: Vec<i64>, vod: bool) -> Router {
             role: Role::User,
             limits: Limits::default(),
             library_ids: libraries,
+            all_libraries: false,
         })
         .await
         .unwrap();
