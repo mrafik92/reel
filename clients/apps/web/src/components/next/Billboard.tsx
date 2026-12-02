@@ -13,6 +13,7 @@ import {
   swipedFeatured,
   type BillboardAction,
 } from "../../lib/billboard";
+import { billboardArtWidth } from "../../lib/artWidth";
 import { toPath } from "../../lib/links";
 import { createSwipe } from "../../lib/swipe";
 import { isPhoneWidth } from "../../lib/viewport";
@@ -20,8 +21,6 @@ import { myList } from "../../api/mylist";
 import { toggleMyList } from "../../lib/mylist";
 import { loadInto, MetaLine, TitleMark } from "./FocusCard";
 
-/** Billboard backdrop width (design doc §8 budget). */
-const ART_W = 1280;
 /** Logo art width (design doc §8 budget). */
 const LOGO_W = 500;
 
@@ -160,6 +159,20 @@ export function Billboard(props: BillboardProps): JSX.Element {
     onCleanup(() => clearTimeout(timer));
   });
 
+  // Backdrop width (#416, design doc §8): the step that covers the card in device pixels. On TV it comes
+  // from the layout, once; desktop and phones measure the card when a picture loads (every 10 s at most).
+  let card: HTMLDivElement | undefined;
+  const tvArtW = props.tv ? billboardArtWidth({ tv: true, viewportW: window.innerWidth, dpr: window.devicePixelRatio }) : 0;
+  const artW = () =>
+    tvArtW ||
+    billboardArtWidth({
+      tv: false,
+      boxW: card ? card.clientWidth : 0,
+      boxH: card ? card.clientHeight : 0,
+      viewportW: window.innerWidth,
+      dpr: window.devicePixelRatio,
+    });
+
   // Two backdrops cross-fade: the next one loads and decodes behind the shown one, then they swap.
   let arts: HTMLImageElement[] = [];
   let logo!: HTMLImageElement;
@@ -173,7 +186,7 @@ export function Billboard(props: BillboardProps): JSX.Element {
     loadInto(logo, mediaUrl(t.logo_url, LOGO_W), () => setLogoFor(t.key));
     if (untrack(artFor) === t.key) return;
     const back = 1 - untrack(front);
-    loadInto(arts[back], mediaUrl(t.backdrop_url, ART_W), () => {
+    loadInto(arts[back], mediaUrl(t.backdrop_url, artW()), () => {
       setFront(back);
       setArtFor(t.key);
     });
@@ -198,6 +211,7 @@ export function Billboard(props: BillboardProps): JSX.Element {
 
   return (
     <div
+      ref={card}
       class="bb"
       classList={{ "bb--tv": props.tv, "is-focus": focused() }}
       onMouseEnter={() => setHover(Date.now() - touchedAt > 1000)}

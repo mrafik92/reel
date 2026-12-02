@@ -1200,11 +1200,42 @@ fn short_overview(s: &str) -> String {
     )
 }
 
+/// Width of the billboard's backdrop in the feed: the step for a 1920×1080 TV, whose card is about
+/// 1780 px wide (#416). The web client picks its own step from the card's drawn width.
+const BILLBOARD_W: u32 = 1920;
+/// Width of every other backdrop in the feed (the TV focus card, 32 rem = 768 px).
+const CARD_BACKDROP_W: u32 = 780;
+
 /// Which backdrop a title has, so the billboard can ask for a wider one.
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Backdrop {
     Library(i64),
     Vod(TitleKind, i64),
     Tmdb(String),
+}
+
+/// The best backdrop known for a title (#416): the library copy's image, then TMDB's (the IPTV
+/// copy's TMDB details, then `title_artwork`), and the provider's picture only when nothing else is
+/// known. TMDB backdrops come in any width from the image cache; the provider's are often small
+/// and are served as they are.
+fn pick_backdrop(
+    kind: TitleKind,
+    lib: Option<(i64, &CopyRow)>,
+    vod: Option<(i64, &CopyRow)>,
+    art_backdrop: Option<&str>,
+) -> Option<Backdrop> {
+    if let Some((id, _)) = lib.filter(|(_, c)| c.backdrop) {
+        return Some(Backdrop::Library(id));
+    }
+    let tmdb = vod
+        .and_then(|(_, c)| c.tmdb_backdrop.as_deref())
+        .or(art_backdrop)
+        .filter(|p| !p.trim().is_empty());
+    if let Some(p) = tmdb {
+        return Some(Backdrop::Tmdb(p.to_string()));
+    }
+    vod.filter(|(_, c)| c.backdrop)
+        .map(|(id, _)| Backdrop::Vod(kind, id))
 }
 
 impl Backdrop {
@@ -1339,14 +1370,12 @@ async fn hydrate(st: &AppState, u: &AuthUser, plan: &Plan, want: &[u32]) -> ApiR
             }
             _ => None,
         };
-        let backdrop = match (item.zip(lc), vod_id.zip(vc)) {
-            (Some((id, c)), _) if c.backdrop => Some(Backdrop::Library(id)),
-            (_, Some((id, c))) if c.backdrop => Some(Backdrop::Vod(t.kind, id)),
-            (_, Some((_, c))) if c.tmdb_backdrop.is_some() => {
-                c.tmdb_backdrop.clone().map(Backdrop::Tmdb)
-            }
-            _ => art.backdrop_path.clone().map(Backdrop::Tmdb),
-        };
+        let backdrop = pick_backdrop(
+            t.kind,
+            item.zip(lc),
+            vod_id.zip(vc),
+            art.backdrop_path.as_deref(),
+        );
         let overview = lc
             .and_then(|c| c.overview.as_deref())
             .or_else(|| vc.and_then(|c| c.overview.as_deref()))
@@ -1406,7 +1435,7 @@ async fn hydrate(st: &AppState, u: &AuthUser, plan: &Plan, want: &[u32]) -> ApiR
             overview,
             tagline,
             poster_url,
-            backdrop_url: backdrop.as_ref().map(|b| b.url(&sg, 780)),
+            backdrop_url: backdrop.as_ref().map(|b| b.url(&sg, CARD_BACKDROP_W)),
             logo_url,
             progress,
             remaining_s,
@@ -1468,7 +1497,7 @@ async fn page(st: &AppState, u: &AuthUser, plan: &Plan, offset: usize) -> ApiRes
             .filter_map(|i| titles.get(i))
             .map(|(t, b)| {
                 let mut t = t.clone();
-                t.backdrop_url = b.as_ref().map(|b| b.url(&sg, 1280));
+                t.backdrop_url = b.as_ref().map(|b| b.url(&sg, BILLBOARD_W));
                 t
             })
             .collect()
@@ -1536,6 +1565,70 @@ mod tests {
         assert!(s.ends_with("word…"), "{s}");
         let one = "x".repeat(400);
         assert_eq!(short_overview(&one).chars().count(), OVERVIEW_CHARS);
+    }
+
+    fn copy(backdrop: bool, tmdb: Option<&str>) -> CopyRow {
+        CopyRow {
+            backdrop,
+            tmdb_backdrop: tmdb.map(str::to_string),
+            ..CopyRow::default()
+        }
+    }
+
+    #[test]
+    fn backdrop_prefers_library_then_tmdb_then_the_provider() {
+        let m = TitleKind::Movie;
+        let tmdb = |p: &str| Some(Backdrop::Tmdb(p.into()));
+        let (lib, lib_bare) = (copy(true, None), copy(false, None));
+        let (vod_all, vod_tmdb, vod_own, vod_bare) = (
+            copy(true, Some("/vt.jpg")),
+            copy(false, Some("/vt.jpg")),
+            copy(true, None),
+            copy(false, None),
+        );
+        // a library copy's own image wins over everything
+        assert_eq!(
+            pick_backdrop(m, Some((1, &lib)), Some((10, &vod_all)), Some("/a.jpg")),
+            Some(Backdrop::Library(1))
+        );
+        // IPTV with a provider picture and TMDB's: TMDB's (details first, then title_artwork)
+        assert_eq!(
+            pick_backdrop(m, None, Some((10, &vod_all)), Some("/a.jpg")),
+            tmdb("/vt.jpg")
+        );
+        assert_eq!(
+            pick_backdrop(m, None, Some((10, &vod_own)), Some("/a.jpg")),
+            tmdb("/a.jpg")
+        );
+        assert_eq!(
+            pick_backdrop(m, None, Some((10, &vod_tmdb)), None),
+            tmdb("/vt.jpg")
+        );
+        // a library copy without an image, also on IPTV: TMDB's before the provider's
+        assert_eq!(
+            pick_backdrop(
+                m,
+                Some((1, &lib_bare)),
+                Some((10, &vod_own)),
+                Some("/a.jpg")
+            ),
+            tmdb("/a.jpg")
+        );
+        assert_eq!(
+            pick_backdrop(m, Some((1, &lib_bare)), None, Some("/a.jpg")),
+            tmdb("/a.jpg")
+        );
+        // the provider's picture only when TMDB knows none
+        assert_eq!(
+            pick_backdrop(TitleKind::Series, None, Some((20, &vod_own)), None),
+            Some(Backdrop::Vod(TitleKind::Series, 20))
+        );
+        assert_eq!(
+            pick_backdrop(m, Some((1, &lib_bare)), Some((10, &vod_own)), Some("  ")),
+            Some(Backdrop::Vod(m, 10))
+        );
+        assert_eq!(pick_backdrop(m, None, Some((10, &vod_bare)), None), None);
+        assert_eq!(pick_backdrop(m, Some((1, &lib_bare)), None, None), None);
     }
 
     #[test]
