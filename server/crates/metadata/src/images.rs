@@ -21,8 +21,9 @@ use crate::{
 };
 
 pub const DEFAULT_IMAGE_BASE: &str = "https://image.tmdb.org/t/p/original";
-/// Allowed output widths. Anything above the largest means "original".
-pub const WIDTHS: &[u32] = &[92, 185, 342, 500, 780, 1280];
+/// Allowed output widths. Anything above the largest means "original". 1920 is the Home
+/// billboard on a 1920×1080 TV (#416): about 1780 px drawn, so 1280 was stretched.
+pub const WIDTHS: &[u32] = &[92, 185, 342, 500, 780, 1280, 1920];
 const JPEG_QUALITY: u8 = 85;
 /// Largest TMDB original we download (the biggest real one is ~4 MB).
 pub const MAX_REMOTE_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
@@ -440,7 +441,9 @@ mod tests {
         assert_eq!(clamp_width(0), None);
         assert_eq!(clamp_width(100), Some(185));
         assert_eq!(clamp_width(342), Some(342));
-        assert_eq!(clamp_width(1281), None);
+        assert_eq!(clamp_width(1281), Some(1920));
+        assert_eq!(clamp_width(1920), Some(1920));
+        assert_eq!(clamp_width(1921), None);
     }
 
     #[tokio::test]
@@ -620,6 +623,29 @@ mod tests {
         let orig = dir.path().join("images").join("orig").join("poster");
         let left = std::fs::read_dir(&orig).map(|d| d.count()).unwrap_or(0);
         assert_eq!(left, 0, "nothing written for refused downloads");
+    }
+
+    #[tokio::test]
+    async fn billboard_width_is_resized_not_the_original() {
+        // #416: a TMDB backdrop wider than 1920 comes back at 1920, not as the original
+        let s = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/wide.jpg"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg_bytes(2400, 1350)))
+            .expect(1)
+            .mount(&s)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let c = ImageCache::with_base_url(dir.path(), s.uri());
+        let out = c.get(ImageKind::Backdrop, "/wide.jpg", 1776).await.unwrap();
+        assert!(out.to_string_lossy().contains("w1920"), "{out:?}");
+        let img = image::open(&out).unwrap();
+        assert_eq!((img.width(), img.height()), (1920, 1080));
+        // the resized copy lives in the cache directory, under the same disk budget
+        let orig = std::fs::metadata(dir.path().join("images/orig/backdrop/wide.jpg")).unwrap();
+        let resized = std::fs::metadata(&out).unwrap();
+        let stats = c.budget().enforce().await;
+        assert_eq!((stats.files, stats.bytes), (2, orig.len() + resized.len()));
     }
 
     #[tokio::test]
