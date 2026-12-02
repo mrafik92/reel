@@ -96,7 +96,9 @@ export async function decide(
   const body: DecideRequest = {
     ...(o.forCast ? { preset: o.forCast } : decideProfile({ noDirectPlay: o.noDirectPlay, h264Only: o.h264Only })),
     item_id: o.itemId ?? null,
-    device_id: deviceId(),
+    // The server replaces same-device sessions on decide. Safari initially hands its receiver
+    // the browser session's URL, so keep that session during the library AirPlay handover.
+    device_id: o.forCast === "airplay" ? `${deviceId()}:airplay` : deviceId(),
     audio_index: o.audio ?? null,
     subtitle_index: o.subtitle ?? null,
     start_s: o.start && o.start > 0 ? o.start : null,
