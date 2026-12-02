@@ -387,6 +387,48 @@ async fn backdrops_prefer_tmdb_over_the_provider() {
     assert!(matrix.contains("/api/v1/images/backdrop/1?w="), "{matrix}");
 }
 
+/// #429: a title whose only backdrop is in `title_artwork` can be featured on the billboard, with
+/// that backdrop; without one it can't.
+#[tokio::test]
+async fn billboard_features_titles_with_only_an_artwork_backdrop() {
+    let e = env(None).await;
+    sqlx::raw_sql(
+        "INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, year, tmdb_id, genres,
+            poster, added_at) VALUES
+            (70, 1, 700, 'Heat', 'heat', 1995, 949, 'Crime', 'http://i/h', unixepoch() - 1);
+         INSERT INTO title_artwork (kind, tmdb_id, backdrop_path, fetched_at) VALUES
+            ('movie', 949, '/heat-art.jpg', unixepoch()),
+            ('movie', 501, '/drama0-art.jpg', unixepoch()),
+            ('movie', 502, '', unixepoch());",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    let (s, first) = get(&e.admin, "/api/v1/home/feed").await;
+    assert_eq!(s, 200, "{first}");
+    let billboard = first["billboard"].as_array().unwrap();
+    let names: Vec<&str> = billboard
+        .iter()
+        .map(|t| t["title"].as_str().unwrap())
+        .collect();
+    // the pool is small here, so every candidate is featured
+    for (title, path) in [("Heat", "heat-art"), ("Drama 0", "drama0-art")] {
+        let t = billboard
+            .iter()
+            .find(|t| t["title"] == title)
+            .unwrap_or_else(|| panic!("{title} featured: {names:?}"));
+        let url = t["backdrop_url"].as_str().unwrap();
+        assert!(
+            url.contains(&format!("/images/tmdb/backdrop?path=%2F{path}.jpg&w=1920")),
+            "{url}"
+        );
+    }
+    // a blank artwork path is no backdrop, and titles without one aren't featured
+    for title in ["Drama 1", "Drama 2", "Amélie"] {
+        assert!(!names.contains(&title), "{title} featured: {names:?}");
+    }
+}
+
 #[tokio::test]
 async fn rows_and_paging() {
     let e = env(None).await;
