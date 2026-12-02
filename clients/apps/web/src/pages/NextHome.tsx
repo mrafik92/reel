@@ -9,13 +9,14 @@ import { ErrorState, FirstRun, SkeletonRow } from "../components/States";
 import { ScrollRows } from "../components/next/ScrollRows";
 import { TvRows } from "../components/next/TvRows";
 import { Billboard, createBillboard } from "../components/next/Billboard";
+import { ScrollTiles } from "../components/next/Tiles";
 import "../styles/next.css";
 
 /**
  * The streaming-style Home of epic #349, behind the `next` flag (`lib/mode.ts`), fed by `GET /home/feed`
  * (#175). On TV every row takes the screen (`TvRows`); desktop and phones scroll (`ScrollRows`). Rows
- * after the first page load as the viewer moves down. Above the rows: the billboard (#171); the
- * category tiles (#356) come next.
+ * after the first page load as the viewer moves down. Above the rows: the billboard (#171) and the
+ * category tiles (#356).
  */
 export default function NextHome(): JSX.Element {
   return <StreamHome type="all" />;
@@ -55,7 +56,7 @@ export function StreamHome(props: { type: FeedType }): JSX.Element {
 function Feed(props: { feed: HomeFeed; type: FeedType }): JSX.Element {
   const pager = homeFeedPager(props.feed, props.type);
   const more = () => (pager.hasMore() ? pager.more : undefined);
-  const stops = createMemo(() => homeStops({ ...props.feed, rows: pager.rows() }, { billboard: true }));
+  const stops = createMemo(() => homeStops({ ...props.feed, rows: pager.rows() }, { billboard: true, tiles: true }));
   const navigate = useNavigate();
   return (
     <Show when={pager.rows().length || props.feed.billboard.length} fallback={<FirstRun />}>
@@ -65,6 +66,9 @@ function Feed(props: { feed: HomeFeed; type: FeedType }): JSX.Element {
           <div class="nexthome__rows">
             <Show when={props.feed.billboard.length}>
               <Billboard state={createBillboard(props.feed.billboard, (to) => navigate(to))} tv={false} />
+            </Show>
+            <Show when={props.feed.tiles.length}>
+              <ScrollTiles tiles={props.feed.tiles} />
             </Show>
             <ScrollRows rows={pager.rows()} onNearEnd={more()} />
           </div>

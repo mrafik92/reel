@@ -16,9 +16,11 @@ import { toPath } from "../../lib/links";
 import { isMyListKey, toggleMyList } from "../../lib/mylist";
 import { useColorKeys } from "../../lib/colorKeys";
 import { stepAction } from "../../lib/billboard";
+import { categoryHref } from "../../lib/feedWire";
 import { PosterArt, PosterMarks, ProgressEdge, SeeAllArt } from "./parts";
 import { FocusCard, FocusDetail } from "./FocusCard";
 import { Billboard, createBillboard } from "./Billboard";
+import { TvTiles } from "./Tiles";
 
 /**
  * The TV row engine (#354, design doc §4): every row takes the screen. A page is a list of stops; Up /
@@ -31,8 +33,21 @@ import { Billboard, createBillboard } from "./Billboard";
  * the top bar's current tab (`data-nav-top`).
  */
 
-/** Where the viewer was, per app load: Back to Home lands on the same row and title. */
-const memory = { stop: 0, rows: new Map<string, number>() };
+/** Where the viewer was on one page, per app load: Back to it lands on the same stop, tile and title. */
+interface Memory {
+  stop: number;
+  tile: number;
+  rows: Map<string, number>;
+}
+const memories = new Map<string, Memory>();
+function memoryOf(key: string): Memory {
+  let m = memories.get(key);
+  if (!m) {
+    m = { stop: 0, tile: 0, rows: new Map() };
+    memories.set(key, m);
+  }
+  return m;
+}
 
 /** What a row's slots hold: its titles, then "See all" when it has a destination. */
 type Slot = { kind: "title"; title: FeedTitle } | { kind: "see_all"; href: string; row: FeedRow };
@@ -72,6 +87,13 @@ export interface TvRowsProps {
   metrics?: TvRowMetrics;
   /** Called when focus gets within two stops of the last one, to load the next page of rows. */
   onNearEnd?: () => void;
+  /** Which page's position to remember (default `home`). */
+  memoryKey?: string;
+  /**
+   * Back from a lower stop jumps to the first one (Home). `false`: Back always does what it does
+   * elsewhere (a category page returns to Home).
+   */
+  backToTop?: boolean;
 }
 
 export function TvRows(props: TvRowsProps): JSX.Element {
@@ -80,6 +102,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   const kinds = createMemo<StopKind[]>(() => stops().map((s) => s.kind), [], { equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]) });
   const navigate = useNavigate();
 
+  const memory = memoryOf(props.memoryKey ?? "home");
   const [f, setF] = createSignal(clampIndex(memory.stop, stops().length));
   const stopKind = (): StopKind | undefined => kinds()[f()];
 
@@ -88,6 +111,12 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   const bbStop = stops().find((s) => s.kind === "billboard");
   const bb = bbStop && bbStop.kind === "billboard" ? createBillboard(bbStop.items, (to) => navigate(to)) : null;
   const onBillboard = () => !!bb && stopKind() === "billboard";
+
+  // The category tiles (#356): Left / Right slide the row under the first slot, OK opens the category.
+  const tilesStop = stops().find((s) => s.kind === "tiles");
+  const tiles = tilesStop && tilesStop.kind === "tiles" ? tilesStop.tiles : [];
+  const [tile, setTile] = createSignal(clampIndex(memory.tile, tiles.length));
+  const onTiles = () => tiles.length > 0 && stopKind() === "tiles";
   const [inside, setInside] = createSignal(false);
   const [view, setView] = createSignal(viewport());
 
@@ -214,6 +243,14 @@ export function TvRows(props: TvRowsProps): JSX.Element {
       bb!.setAction(stepAction(bb!.action(), dir === "left" ? -1 : 1, bb!.actions().length));
       return;
     }
+    if (onTiles()) {
+      const n = step(tile(), dir === "left" ? -1 : 1, tiles.length);
+      if (n == null) return;
+      setTile(n);
+      memory.tile = n;
+      moved();
+      return;
+    }
     const row = focusedRow();
     if (!row) return;
     const [idx, setIdx] = indexSignal(row);
@@ -235,7 +272,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
     window.addEventListener("resize", onResize);
     // Back from a row: the top of the page. At the top: whatever Back does there today.
     const offBack = onBack(() => {
-      if (!inside() || f() === 0) return false;
+      if (props.backToTop === false || !inside() || f() === 0) return false;
       snapTo(0);
       return true;
     });
@@ -260,6 +297,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   });
 
   const label = () => {
+    if (onTiles()) return `${tiles[tile()]?.label ?? ""}, category`;
     if (onBillboard()) {
       const t = bb!.current();
       const a = bb!.actions()[bb!.action()];
@@ -296,6 +334,12 @@ export function TvRows(props: TvRowsProps): JSX.Element {
                   <Billboard state={bb} tv focused={() => inside() && onBillboard()} visible={() => stopKind() === "billboard"} />
                 </TvPlaced>
               );
+            if (stop.kind === "tiles")
+              return (
+                <TvPlaced class="tvstop tvstop--tiles" s={s} f={f} inside={inside} kinds={kinds} m={m}>
+                  <TvTiles tiles={stop.tiles} index={tile} focused={() => inside() && onTiles()} />
+                </TvPlaced>
+              );
             return stop.kind === "row" ? (
               <TvRow row={stop.row} s={s} f={f} inside={inside} index={indexSignal(stop.row)[0]} kinds={kinds} m={m} viewW={() => view().w} />
             ) : null;
@@ -307,6 +351,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
         class="tvfocus"
         href={(() => {
           if (onBillboard()) return bb!.actions()[bb!.action()]?.href;
+          if (onTiles()) return tiles[tile()] ? categoryHref(tiles[tile()]!.slug) : undefined;
           const c = current();
           return c ? (c.kind === "title" ? c.title.href : c.href) : undefined;
         })()}

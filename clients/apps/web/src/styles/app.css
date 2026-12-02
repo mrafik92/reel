@@ -364,6 +364,30 @@ html[data-input="pointer"] .topbar__tab[aria-current] .topbar__ring-track {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.topbar__back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  margin: 0 0.4rem 0 -0.6rem;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .topbar__back:hover {
+    background: var(--fill-row);
+  }
+}
+html[data-input="key"] .topbar__back:focus {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 .topbar__title::before {
   content: "";
   flex: none;

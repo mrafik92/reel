@@ -320,11 +320,16 @@ function genresBySize(st: MockState, type: FeedType): string[] {
   return Array.from(count.entries()).filter(([, n]) => n >= MIN_TILE).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([g]) => g);
 }
 
-/** Titles matching `pred`, rated first, posters before none, presented for this user. */
+/**
+ * Titles matching `pred`, presented for this user: rated first and watched last, as on the server. The
+ * sample library's hand-made titles (logo art, real taglines) lead, so mock pages look like the mockups
+ * rather than a wall of generated IPTV titles.
+ */
 function rankedIn(st: MockState, type: FeedType, pred: (t: MockTitle) => boolean): MockTitle[] {
+  const score = (t: MockTitle) => (t.rating ?? 5) + (t.source !== "iptv" ? 2 : 0) + (t.logo_url ? 1 : 0) - (t.watched ? 20 : 0);
   return st.cat.titles
     .filter((t) => ofType(type)(t) && pred(t))
-    .sort((a, b) => (b.rating ?? 5) - (b.watched ? 20 : 0) - ((a.rating ?? 5) - (a.watched ? 20 : 0)) || a.title.localeCompare(b.title))
+    .sort((a, b) => score(b) - score(a) || a.title.localeCompare(b.title))
     .map((t) => present(st, t));
 }
 
