@@ -1258,6 +1258,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/home/feed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Home feed: billboard, category tiles and rows of library and IPTV titles together.
+         * @description The first page carries the billboard, the tiles and four rows; pass `next` as `cursor` for
+         *     the following rows. Cached per user for 60 s; progress and My List changes show at once.
+         */
+        get: operations["home_feed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/images/tmdb/{kind}": {
         parameters: {
             query?: never;
@@ -2797,6 +2818,8 @@ export interface components {
         };
         /** @enum {string} */
         Availability: "available" | "partially" | "requested" | "none";
+        /** @enum {string} */
+        BadgeKind: "rank" | "new" | "because" | "top_rated" | "rating" | "new_episodes";
         /** @description A TV / speaker that can be cast to. */
         CastDeviceDto: {
             /** @description Absolute icon URL on the device. */
@@ -3379,6 +3402,141 @@ export interface components {
         };
         ErrorBody: {
             error: string;
+        };
+        Feed: {
+            /** @description Up to five featured titles (first page only). */
+            billboard: components["schemas"]["FeedTitle"][];
+            /** @description Pass as `cursor` for the next rows; absent on the last page. */
+            next?: string | null;
+            /** @description Four rows per page. */
+            rows: components["schemas"]["FeedRow"][];
+            /** @description Category tiles (first page only). */
+            tiles: components["schemas"]["FeedTile"][];
+        };
+        FeedBadge: {
+            kind: components["schemas"]["BadgeKind"];
+            label: string;
+        };
+        /** @enum {string} */
+        FeedKind: "movie" | "show";
+        /** @description What Play starts. Library: the movie or episode item (`/play/{id}`). IPTV: `/vod/play/{vod_kind}/{id}`. */
+        FeedPlay: {
+            /** Format: int64 */
+            episode_no?: number | null;
+            /**
+             * Format: int64
+             * @description Library item id, or IPTV movie / episode id.
+             */
+            id: number;
+            /**
+             * Format: double
+             * @description Resume position in seconds, when there is one.
+             */
+            position_s?: number | null;
+            /** Format: int64 */
+            season_no?: number | null;
+            /**
+             * Format: int64
+             * @description IPTV episode: its series (`vod_series.id`), for the player's way back.
+             */
+            series_id?: number | null;
+            source: components["schemas"]["PlaySource"];
+            vod_kind?: null | components["schemas"]["VodPlayKind"];
+        };
+        FeedRow: {
+            /** @description Stable within a feed: `continue`, `my-list`, `because-<key>`, `new`, `genre-<slug>`. */
+            id: string;
+            /** @description At most 20. */
+            items: components["schemas"]["FeedTitle"][];
+            kind: components["schemas"]["FeedRowKind"];
+            see_all?: null | components["schemas"]["FeedSeeAll"];
+            title: string;
+        };
+        /** @enum {string} */
+        FeedRowKind: "continue_watching" | "my_list" | "because" | "top10" | "new" | "genre";
+        /** @description Where a row's "See all" card leads. */
+        FeedSeeAll: {
+            slug: string;
+            /** @enum {string} */
+            to: "category";
+        } | {
+            /** @enum {string} */
+            to: "my_list";
+        };
+        /**
+         * @description Where a title can be played from, for this user.
+         * @enum {string}
+         */
+        FeedSource: "library" | "iptv" | "both";
+        /** @description A category tile (#351): the client owns the lettering CSS for each `style`. */
+        FeedTile: {
+            label: string;
+            slug: string;
+            /** @description `wide`, `cond`, `ext`, `stack`, `script`, `two`, `italic`, `serif` or `mono`. */
+            style: string;
+        };
+        /**
+         * @description Everything a card, the focus card and the billboard show for one title: focusing a card needs
+         *     no other request.
+         */
+        FeedTitle: {
+            alt_play?: null | components["schemas"]["FeedPlay"];
+            backdrop_url?: string | null;
+            /** @description At most three, most important first (#352). */
+            badges: components["schemas"]["FeedBadge"][];
+            content_rating?: string | null;
+            /** @description Up to two. */
+            genres: string[];
+            in_list: boolean;
+            /**
+             * Format: int64
+             * @description The library movie / show (title page `/item/{item_id}`).
+             */
+            item_id?: number | null;
+            /** @description Stable per title: `movie:tmdb:603`, else `movie:item:12` / `show:vod:55`. */
+            key: string;
+            kind: components["schemas"]["FeedKind"];
+            /** @description Transparent title art (#350). */
+            logo_url?: string | null;
+            /** @description Up to 240 characters. */
+            overview?: string | null;
+            play?: null | components["schemas"]["FeedPlay"];
+            poster_url?: string | null;
+            /**
+             * Format: double
+             * @description 0..1, while in progress.
+             */
+            progress?: number | null;
+            /**
+             * Format: double
+             * @description 0–10.
+             */
+            rating?: number | null;
+            /**
+             * Format: int64
+             * @description Seconds left of what Play resumes.
+             */
+            remaining_s?: number | null;
+            /**
+             * Format: int64
+             * @description Movies.
+             */
+            runtime_s?: number | null;
+            /**
+             * Format: int64
+             * @description Shows.
+             */
+            seasons?: number | null;
+            source: components["schemas"]["FeedSource"];
+            tagline?: string | null;
+            title: string;
+            /**
+             * Format: int64
+             * @description The IPTV movie / series (title page `/vod/{movie|series}/{vod_id}`).
+             */
+            vod_id?: number | null;
+            /** Format: int64 */
+            year?: number | null;
         };
         FixMatch: {
             /**
@@ -4051,6 +4209,8 @@ export interface components {
             /** Format: int64 */
             tmdb_id: number;
         };
+        /** @enum {string} */
+        PlaySource: "library" | "iptv";
         PlaybackDecision: {
             audio: components["schemas"]["AudioAction"];
             /** Format: int64 */
@@ -4907,6 +5067,8 @@ export interface components {
             items: components["schemas"]["VodCard"][];
             next_cursor?: string | null;
         };
+        /** @enum {string} */
+        VodPlayKind: "movie" | "episode";
         VodPlayRequest: {
             /** Format: int64 */
             audio_index?: number | null;
@@ -7801,6 +7963,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Home"];
+                };
+            };
+        };
+    };
+    home_feed: {
+        parameters: {
+            query?: {
+                /** @description `all` (default), `movie` or `show`. */
+                type?: string | null;
+                /** @description `next` of the previous page. */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Feed"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
