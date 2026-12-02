@@ -801,6 +801,34 @@ impl AuthService {
         .await?)
     }
 
+    /// May `user` open titles in `library_id`? The one library rule (A134): admins and accounts
+    /// with all libraries see every library, everyone else the libraries granted in
+    /// `library_access`. `require_library` and the watch-together invite list (#419) both ask
+    /// this, so the two can't drift apart.
+    pub async fn sees_library(&self, user: &User, library_id: i64) -> AuthResult<bool> {
+        if user.sees_all_libraries() {
+            return Ok(true);
+        }
+        let ok: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM library_access WHERE user_id = ? AND library_id = ?")
+                .bind(user.id)
+                .bind(library_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(ok.is_some())
+    }
+
+    /// Enabled accounts that can open titles in `library_id` ([`Self::sees_library`]), by id.
+    pub async fn users_seeing_library(&self, library_id: i64) -> AuthResult<Vec<User>> {
+        let mut out = Vec::new();
+        for u in self.list_users().await? {
+            if !u.disabled && self.sees_library(&u, library_id).await? {
+                out.push(u);
+            }
+        }
+        Ok(out)
+    }
+
     /// Libraries visible to `user`: `None` = all (admins and accounts with all libraries).
     pub async fn visible_libraries(&self, user: &User) -> AuthResult<Option<Vec<i64>>> {
         if user.sees_all_libraries() {

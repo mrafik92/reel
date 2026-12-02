@@ -8,7 +8,7 @@ import { prepareRoom, startRoom } from "../../lib/watch";
 import { formatRoomCode } from "../../lib/watchText";
 import { resumePosition } from "../../lib/episodeSegments";
 import { playHref, toPath } from "../../lib/links";
-import { InvitePicker, WaitSwitch, copyRoomLink } from "./Room";
+import { InvitePicker, WaitSwitch, copyRoomLink, createInvitable } from "./Room";
 
 /**
  * Start a room (#388, design doc §5.3): who to invite (everyone who can open the title, online
@@ -31,7 +31,7 @@ export function WatchStartSheet(props: {
   const navigate = useNavigate();
   const [item] = createResource(() => props.itemId, (id) => api.item(id));
   const file = () => item()?.files[0];
-  const [people] = createResource(() => file()?.id, (f) => api.watchInvitable(f));
+  const people = createInvitable(() => file()?.id);
   const [picked, setPicked] = createSignal<number[]>([]);
   const [wait, setWait] = createSignal(true);
   const [code, setCode] = createSignal<string>();
