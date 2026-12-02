@@ -1,0 +1,225 @@
+import { createEffect, createSignal, For, onCleanup, Show, untrack, type Accessor, type JSX } from "solid-js";
+import { useNavigate } from "@solidjs/router";
+import { Icon, mediaUrl } from "@reel/ui";
+import { myListRefOf, type FeedBadge, type FeedTitle } from "../../lib/feed";
+import { billboardActions, billboardChips, MAX_BILLBOARD, nextFeatured, ROTATE_MS, type BillboardAction } from "../../lib/billboard";
+import { toPath } from "../../lib/links";
+import { myList } from "../../api/mylist";
+import { toggleMyList } from "../../lib/mylist";
+import { loadInto, MetaLine, TitleMark } from "./FocusCard";
+
+/** Billboard backdrop width (design doc §8 budget). */
+const ART_W = 1280;
+/** Logo art width (design doc §8 budget). */
+const LOGO_W = 500;
+
+/**
+ * What the billboard shows and does, shared by the component and, on TV, the row engine, which owns
+ * the keys: the featured title, the selected button, and My List state.
+ */
+export interface BillboardState {
+  items: FeedTitle[];
+  index: Accessor<number>;
+  setIndex(i: number): void;
+  current: Accessor<FeedTitle | null>;
+  /** TV: the selected button (Left / Right). */
+  action: Accessor<number>;
+  setAction(i: number): void;
+  actions: Accessor<BillboardAction[]>;
+  inList(t: FeedTitle): boolean;
+  /** Press a button: navigate, or toggle My List. */
+  run(id: BillboardAction["id"]): void;
+}
+
+export function createBillboard(all: FeedTitle[], navigate: (to: string) => void): BillboardState {
+  const items = all.slice(0, MAX_BILLBOARD);
+  const [index, setIndex] = createSignal(0);
+  const [action, setAction] = createSignal(0);
+  // My List state after a toggle here (the feed's `in_list` until then).
+  const [listed, setListed] = createSignal<Record<string, boolean>>({});
+  const current = () => items[index()] ?? null;
+  const inList = (t: FeedTitle) => listed()[t.key] ?? !!t.in_list;
+  return {
+    items,
+    index,
+    setIndex,
+    current,
+    action,
+    setAction,
+    actions: () => {
+      const t = current();
+      return t ? billboardActions(t) : [];
+    },
+    inList,
+    run(id) {
+      const t = current();
+      if (!t) return;
+      if (id === "list") {
+        const ref = myListRefOf(t);
+        if (!ref) return;
+        void toggleMyList(ref, t.title).then(() =>
+          myList.status(ref).then((r) => setListed({ ...listed(), [t.key]: r.in_list }), () => undefined),
+        );
+        return;
+      }
+      const a = billboardActions(t).find((x) => x.id === id);
+      if (a?.href) navigate(toPath(a.href));
+    },
+  };
+}
+
+/** The glyph in front of a chip's label. */
+function ChipGlyph(props: { badge: FeedBadge }): JSX.Element {
+  switch (props.badge.kind) {
+    case "rank":
+      return <span class="bbchip__g bbchip__g--rank" aria-hidden="true">10</span>;
+    case "new":
+    case "new_episodes":
+      return <span class="bbchip__g bbchip__g--new" aria-hidden="true"><Icon name="plus" /></span>;
+    case "because":
+      return <span class="bbchip__g bbchip__g--match" aria-hidden="true" />;
+    default:
+      return <Icon name="star" filled class="bbchip__star" />;
+  }
+}
+
+export interface BillboardProps {
+  state: BillboardState;
+  /** TV: the buttons show only while focused, and they aren't focusable (the row engine owns the keys). */
+  tv: boolean;
+  /** TV: key focus is on the billboard. */
+  focused?: Accessor<boolean>;
+  /** On screen. Rotation and art loading wait while it isn't. */
+  visible?: Accessor<boolean>;
+}
+
+/**
+ * The Home billboard (#171, design doc §3.2): a rounded card with the featured title's backdrop, its
+ * logo art (the title in text when there is none), one metadata line, up to three badge chips and pager
+ * dots. It advances every 10 s while it isn't focused or hovered. Desktop shows Play / More info / My
+ * List always; on TV they appear when the billboard has focus.
+ */
+export function Billboard(props: BillboardProps): JSX.Element {
+  const st = props.state;
+  const focused = () => !!props.focused?.();
+  const visible = () => (props.visible ? props.visible() : true);
+  const [hover, setHover] = createSignal(false);
+  const [within, setWithin] = createSignal(false);
+
+  // Rotation: one timer, re-armed by every change of title, and none while held still.
+  createEffect(() => {
+    const i = st.index();
+    if (st.items.length < 2 || !visible() || focused() || hover() || within()) return;
+    const timer = setTimeout(() => st.setIndex(nextFeatured(i, st.items.length)), ROTATE_MS);
+    onCleanup(() => clearTimeout(timer));
+  });
+
+  // Two backdrops cross-fade: the next one loads and decodes behind the shown one, then they swap.
+  let arts: HTMLImageElement[] = [];
+  let logo!: HTMLImageElement;
+  const [front, setFront] = createSignal(0);
+  const [artFor, setArtFor] = createSignal<string | null>(null);
+  const [logoFor, setLogoFor] = createSignal<string | null>(null);
+  createEffect(() => {
+    const t = st.current();
+    if (!t || !visible()) return;
+    setLogoFor(null);
+    loadInto(logo, mediaUrl(t.logo_url, LOGO_W), () => setLogoFor(t.key));
+    if (untrack(artFor) === t.key) return;
+    const back = 1 - untrack(front);
+    loadInto(arts[back], mediaUrl(t.backdrop_url, ART_W), () => {
+      setFront(back);
+      setArtFor(t.key);
+    });
+  });
+
+  const navigate = useNavigate();
+  const onAction = (e: MouseEvent, a: BillboardAction) => {
+    if (a.id !== "list" && a.href) {
+      e.preventDefault();
+      navigate(toPath(a.href));
+      return;
+    }
+    e.preventDefault();
+    st.run(a.id);
+  };
+
+  return (
+    <div
+      class="bb"
+      classList={{ "bb--tv": props.tv, "is-focus": focused() }}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onFocusIn={() => setWithin(true)}
+      onFocusOut={() => setWithin(false)}
+      role="group"
+      aria-roledescription="featured"
+      aria-label={st.current()?.title ?? "Featured"}
+    >
+      <div class="bb__clip">
+        <img ref={(el) => (arts[0] = el)} class="bb__art" classList={{ "is-on": !!artFor() && front() === 0 }} alt="" decoding="async" />
+        <img ref={(el) => (arts[1] = el)} class="bb__art" classList={{ "is-on": !!artFor() && front() === 1 }} alt="" decoding="async" />
+        <span class="bb__scrim" aria-hidden="true" />
+      </div>
+      <Show when={st.current()}>
+        {(t) => (
+          <>
+            <div class="bb__body">
+              <TitleMark title={t()} logoShown={logoFor() === t().key} logo={(el) => (logo = el)} class="bb__mark" />
+              <MetaLine title={t()} class="bb__meta" />
+              <div class="bb__actions" classList={{ "is-shown": !props.tv || focused() }}>
+                <For each={st.actions()}>
+                  {(a, i) => {
+                    const sel = () => props.tv && focused() && st.action() === i();
+                    return a.id === "list" ? (
+                      <button
+                        type="button"
+                        class="bbbtn bbbtn--list"
+                        classList={{ "is-sel": sel() }}
+                        tabindex={props.tv ? -1 : undefined}
+                        onClick={(e) => onAction(e, a)}
+                        aria-label={st.inList(t()) ? "Remove from My List" : "Add to My List"}
+                        aria-pressed={st.inList(t())}
+                      >
+                        <Icon name={st.inList(t()) ? "check" : "plus"} />
+                      </button>
+                    ) : (
+                      <a
+                        href={a.href}
+                        class={`bbbtn bbbtn--${a.id}`}
+                        classList={{ "is-sel": sel() }}
+                        tabindex={props.tv ? -1 : undefined}
+                        onClick={(e) => onAction(e, a)}
+                      >
+                        <Icon name={a.id === "play" ? "play" : "info"} filled={a.id === "play"} />
+                        <span>{a.label}</span>
+                        <Show when={a.sub}>
+                          <small>{a.sub}</small>
+                        </Show>
+                      </a>
+                    );
+                  }}
+                </For>
+              </div>
+            </div>
+            <div class="bb__chips">
+              <For each={billboardChips(t())}>
+                {(b) => (
+                  <span class="bbchip">
+                    <ChipGlyph badge={b} />
+                    <span>{b.label}</span>
+                  </span>
+                )}
+              </For>
+            </div>
+          </>
+        )}
+      </Show>
+      <Show when={st.items.length > 1}>
+        <span class="bb__dots" aria-hidden="true">
+          <For each={st.items}>{(_, i) => <i classList={{ on: i() === st.index() }} />}</For>
+        </span>
+      </Show>
+    </div>
+  );
+}
