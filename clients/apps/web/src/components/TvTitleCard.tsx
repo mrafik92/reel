@@ -2,12 +2,13 @@ import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { useNavigate } from "@solidjs/router";
 import { Backdrop } from "@reel/ui";
 import { AMBIENT_W, useAmbientArt } from "../lib/ambient";
+import { coverArtWidth } from "../lib/artWidth";
 import { outsideClick } from "../lib/outsideClick";
 import { useTitlePop } from "../lib/titlePop";
 import { createStepLimiter } from "../lib/rowGeometry";
 import { STEP_MS, forgetGlide, glide } from "../lib/glide";
 import {
-  TITLE_CARD, episodeListHeight, episodeTop, leftRows, leftStep, listWindow, revealOffset, titleCardArtWidth, titleSize,
+  TITLE_CARD, episodeListHeight, episodeTop, leftRows, leftStep, listWindow, revealOffset, titleSize,
   translatePx, type Direction, type Span,
 } from "../lib/titleCard";
 import { CastTile } from "./Cast";
@@ -133,7 +134,14 @@ export function TvTitleCard(props: TvTitleCardProps): JSX.Element {
   };
   const outside = outsideClick(close);
   const m = TITLE_CARD;
-  const [artW, setArtW] = createSignal(titleCardArtWidth(window.innerWidth, window.devicePixelRatio));
+  // The picture's width (#429, A140): the image step that covers its box as drawn, in device pixels,
+  // read once when the card opens (and on a resize); no source until then, so one request at the
+  // right width. About 700 px at 1920×1080, so the 780 px step.
+  const [artW, setArtW] = createSignal(0);
+  const measureArt = () => {
+    const art = left.querySelector<HTMLElement>(".tcard__art");
+    setArtW(coverArtWidth({ boxW: art ? art.clientWidth : 0, boxH: art ? art.clientHeight : 0, viewportW: window.innerWidth, dpr: window.devicePixelRatio }));
+  };
 
   let left!: HTMLDivElement;
   let right!: HTMLDivElement;
@@ -371,12 +379,13 @@ export function TvTitleCard(props: TvTitleCardProps): JSX.Element {
   };
 
   onMount(() => {
+    measureArt();
     glide(content, translatePx(0, 0), 0);
     const mo = typeof MutationObserver === "function" ? new MutationObserver(onMutate) : null;
     mo?.observe(content, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "aria-expanded", "hidden"] });
     const onResize = () => {
       dirty();
-      setArtW(titleCardArtWidth(window.innerWidth, window.devicePixelRatio));
+      measureArt();
       const a = document.activeElement as HTMLElement | null;
       if (a && content.contains(a)) place(a, 0);
     };
@@ -427,7 +436,7 @@ export function TvTitleCard(props: TvTitleCardProps): JSX.Element {
         }}
       >
         <div class="tcard__left" ref={left} data-nav-capture="up down left right" data-tc-col="left">
-          <Backdrop src={props.backdrop} width={artW()} class="tcard__art" />
+          <Backdrop src={artW() ? props.backdrop : null} width={artW()} class="tcard__art" />
           <div class="tcard__info">
             <div class="tcard__eyebrow">{props.eyebrow}</div>
             <h1 class={`tcard__title tcard__title--${titleSize(props.title)}`} dir="auto">{props.title}</h1>
@@ -554,6 +563,34 @@ export function TcEpisodes(props: { count: number; initial: number; label: strin
           </div>
         )}
       </For>
+    </div>
+  );
+}
+
+/** The card's shape while the title loads, so TV never shows the desktop sheet first. */
+export function TvTitleSkeleton(): JSX.Element {
+  const pop = useTitlePop();
+  const m = TITLE_CARD;
+  return (
+    <div class="tcard-layer" classList={{ "tcard-layer--page": !pop }} aria-busy="true" aria-label="Loading">
+      <div class="tcard" style={{ "--tc-w": `${m.cardW}rem`, "--tc-h": `${m.cardH}rem`, "--tc-left": `${m.leftW}rem`, "--tc-pad-x": `${m.padX}rem` }}>
+        <div class="tcard__left">
+          <div class="tcard__art" />
+          <div class="tcard__info">
+            <span class="skel skel--text" style={{ width: "8rem" }} />
+            <span class="skel skel--title" />
+            <span class="skel skel--text" style={{ width: "60%" }} />
+            <span class="skel skel--text" style={{ width: "100%", height: "2.9rem" }} />
+          </div>
+        </div>
+        <div class="tcard__right">
+          <div class="tcard__content">
+            <span class="skel skel--text" style={{ width: "90%" }} />
+            <span class="skel skel--text" style={{ width: "80%" }} />
+            <span class="skel skel--text" style={{ width: "70%" }} />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

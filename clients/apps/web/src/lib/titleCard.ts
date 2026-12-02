@@ -8,9 +8,8 @@
  * with a 700 px left column. `TvTitleCard` sets them on the card as CSS variables, so CSS and this
  * file never disagree. Positions inside the right column depend on text (an overview, a review), so
  * the card measures them once per layout (after a change, not on every key press) and asks
- * `revealOffset` where the column goes.
+ * `revealOffset` where the column goes. The picture's width comes from `coverArtWidth` (`lib/artWidth.ts`).
  */
-import { IMAGE_WIDTHS, TV_VIEW_REM, imageStep } from "./artWidth";
 
 export interface TitleCardMetrics {
   /** The card. */
@@ -155,15 +154,6 @@ export function episodeListHeight(count: number, m: TitleCardMetrics = TITLE_CAR
 export function titleSize(title: string): "l" | "m" | "s" {
   const n = title.trim().length;
   return n <= 20 ? "l" : n <= 36 ? "m" : "s";
-}
-
-/**
- * The width to ask for the card's picture: the left column at the screen's width, in device pixels,
- * rounded up to a step of the image cache (`lib/artWidth.ts`). 780 px on a 1920×1080 TV.
- */
-export function titleCardArtWidth(viewportW: number, dpr: number | undefined, m: TitleCardMetrics = TITLE_CARD): number {
-  const ratio = dpr && dpr > 0 && isFinite(dpr) ? dpr : 1;
-  return imageStep(m.leftW * (viewportW / TV_VIEW_REM) * ratio, IMAGE_WIDTHS);
 }
 
 /** `translate3d` in px, rounded so equal positions compare equal as strings (`lib/glide.ts`). */

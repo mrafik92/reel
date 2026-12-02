@@ -29,7 +29,7 @@ import { EpisodeList } from "../components/EpisodeList";
 import { TrailerModal } from "../components/Trailer";
 import { ReportProblem, ReportsNote } from "../components/ReportProblem";
 import { WatchStartSheet } from "../components/watch/WatchStartSheet";
-import { TcCast, TcSeasons, TcSection, TcText, TvTitleCard } from "../components/TvTitleCard";
+import { TcCast, TcSeasons, TcSection, TcText, TvTitleCard, TvTitleSkeleton } from "../components/TvTitleCard";
 
 type Picker = "audio" | "sub" | "version" | "cast" | null;
 /** Sheet value for "Automatic" (use my playback settings). */
@@ -611,6 +611,7 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
 }
 
 function DetailSkeleton(): JSX.Element {
+  if (TV) return <TvTitleSkeleton />;
   return (
     <TitleSheet head={
       <div aria-busy="true" aria-label="Loading">
