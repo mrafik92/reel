@@ -278,7 +278,7 @@ function Card(props: { target: PreviewTarget; leaving: boolean }): JSX.Element {
               aria-pressed={played()}
               onClick={() => void toggle()}
             >
-              <Icon name={played() ? "eyeoff" : "check"} />
+              <Icon name={played() ? "eyeoff" : "eye"} />
             </button>
             <a class="iconbtn iconbtn--ring preview__more" href={infoLink()} tabindex="-1" title="More info" aria-label="More info">
               <Icon name="down" />
