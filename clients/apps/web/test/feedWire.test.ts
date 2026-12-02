@@ -217,6 +217,43 @@ describe("mock mode serves the server's shape", () => {
     expect((await api.categories("movie")).map((t) => t.slug)).toContain("quick-watch");
   }, 15_000);
 
+  test("a source keeps one source's titles and plays its copy (#434)", async () => {
+    const pagesOf = async (type: "movie" | "show", source: "library" | "iptv") => {
+      const out = [];
+      let cursor: string | null | undefined;
+      do {
+        const page = await api.home(type, cursor, source);
+        out.push(...page.billboard, ...page.rows.flatMap((r) => r.items));
+        cursor = page.next;
+      } while (cursor);
+      return out;
+    };
+    for (const type of ["movie", "show"] as const) {
+      const lib = await pagesOf(type, "library");
+      expect(lib.length).toBeGreaterThan(0);
+      expect(lib.every((t) => t.source === "library" && t.vod_id == null && !t.alt_play && (!t.play || t.play.source === "library"))).toBe(true);
+      const iptv = await pagesOf(type, "iptv");
+      expect(iptv.length).toBeGreaterThan(0);
+      expect(iptv.every((t) => t.source === "iptv" && t.item_id == null && !t.alt_play && (!t.play || t.play.source === "iptv"))).toBe(true);
+      // A title in both is under both.
+      const all = await pagesOf(type, "all" as never);
+      const both = all.find((t) => t.source === "both");
+      if (both) {
+        expect(lib.some((t) => t.key === both.key)).toBe(true);
+        expect(iptv.some((t) => t.key === both.key)).toBe(true);
+      }
+    }
+    // Tiles and category pages follow; a category with nothing from the source is an empty page.
+    const tiles = await api.categories("movie", "iptv");
+    const page = await api.categoryRows(tiles[0]!.slug, "movie", null, "iptv");
+    expect(page.rows.flatMap((r) => r.items).every((t) => t.source === "iptv")).toBe(true);
+    const libTiles = (await api.categories("movie", "library")).map((t) => t.slug);
+    const onlyIptv = tiles.map((t) => t.slug).find((s) => libTiles.indexOf(s) < 0);
+    expect(onlyIptv).toBeDefined();
+    expect((await api.categoryRows(onlyIptv!, "movie", null, "library")).rows).toEqual([]);
+    await expect(api.categoryRows("no-such-genre", "movie", null, "iptv")).rejects.toMatchObject({ status: 404 });
+  }, 20_000);
+
   test("categories and their pages; an unknown slug is a 404", async () => {
     const tiles = await api.categories("all");
     expect(tiles.slice(3, 6).map((t) => t.slug)).toEqual(["quick-watch", "top-rated", "new"]);

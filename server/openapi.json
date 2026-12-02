@@ -3157,6 +3157,18 @@
             }
           },
           {
+            "name": "source",
+            "in": "query",
+            "description": "`all` (default), `library` or `iptv` (#434): only titles with a copy from that source.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "description": "`next` of the previous page (rows only).",
@@ -3214,6 +3226,18 @@
             "name": "type",
             "in": "query",
             "description": "`all` (default), `movie` or `show`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "`all` (default), `library` or `iptv` (#434): only titles with a copy from that source.",
             "required": false,
             "schema": {
               "type": [
@@ -3724,6 +3748,18 @@
             "name": "type",
             "in": "query",
             "description": "`all` (default), `movie` or `show`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "`all` (default), `library` or `iptv` (#434): only titles with a copy from that source, which\nis the copy they play and show.",
             "required": false,
             "schema": {
               "type": [

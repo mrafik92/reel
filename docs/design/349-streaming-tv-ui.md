@@ -63,6 +63,8 @@ mockup disagree, the mockup wins.
 - **Keys.** Left / Right move along profile, search and tabs. OK opens the focused tab; moving focus alone
   doesn't navigate, because a page load per passed tab is too slow on a TV. Down returns to the page.
 - On a category page the tabs give way to the category name (§3.6).
+- On Shows and Movies (and their category pages and browsers) the **source switch** sits between My Reel and
+  the logo (§3.7, #434). Right from My Reel enters it; each segment is a stop.
 - Height `--topbar-h` (4.25 rem), side gutter `--gutter` (3 rem), pill height 2.3 rem.
 
 ### 3.2 Home billboard (#171)
@@ -160,6 +162,27 @@ As built (A131): the tabs are `/shows` and `/movies`; a tile opens the category 
 tile (one press Down from the billboard on TV) and by New on Reel's "See all" (sorted by date added). Genre
 rows' "See all" opens the category page of the type, because merged genre names don't match the browsers'
 genre filters.
+
+![Source switch in the top bar](349-streaming-tv-ui/tv-source-switch.jpg)
+
+**Source switch (#434, A143).** A three-segment pill, **All · My library · IPTV**, in the top bar between My
+Reel and the logo, for people with both a library and IPTV titles of the tab's kind. It filters the whole
+page (`source=library|iptv` on the feed and categories): billboard, tiles, rows, Top 10 and Continue watching,
+and a title in both plays the chosen copy. One choice per tab, stored with the browsers' own (`/shows/all`),
+which show it too; All there means the browser's default and All picked there returns to the tab.
+
+- **Keys.** Up from the page reaches the current tab; Right past My Reel onto the switch; Left / Right move
+  between segments and Left from All returns to My Reel. OK selects; moving across loads nothing. Down
+  returns to the page, to the first stop when the source changed.
+- **Look.** Segments 2 rem high in a dark pill with a thin border; the chosen one is white with dark text;
+  key focus adds the white ring of the tabs. As built the pill is a little smaller than drawn so it fits a
+  1920 bar beside My Reel's count.
+- **Fit.** The pill's width is measured against the room between the tabs and the logo (on load, resize and
+  when a category's name replaces the tabs). Where it doesn't fit it becomes one "All ▾" button with a
+  menu, so the bar never wraps and the tabs stay centred.
+- **Phone.** Full-width segments above the billboard (and above a category page's rows).
+- **Empty.** A source with nothing of the kind, or a category with nothing from it, says so and offers
+  "Show all".
 
 ### 3.8 My Reel (#358)
 
@@ -442,6 +465,7 @@ cd ../docs/design/349-streaming-tv-ui/mockup && bun build.ts   # writes ./out/*.
 | `tv-home-row-focus.jpg` | 1920×1080 | Home, a row takes the screen, landscape focus card |
 | `tv-category.jpg`, `tv-category-show.jpg` | 1920×1080 | Category pages |
 | `tv-nav-states.jpg` | 1920×1080 | Every navigation state |
+| `tv-source-switch.jpg` | 1920×1080 | The source switch in the top bar of Shows (§3.7, #434), the mockup the owner picked. Drawn for #434, not by `build.ts` |
 | `tv-title-film.jpg`, `tv-title-series.jpg` | 1920×1080 | Title card on TV (§3.9, #424): a film as it opens, a series in its episode list. Drawn for #424, not by `build.ts` |
 | `desktop-home.jpg`, `desktop-category.jpg` | 1440 wide | Desktop, with the hover card |
 | `phone-home.jpg`, `phone-category.jpg` | 390 wide | Phone |
