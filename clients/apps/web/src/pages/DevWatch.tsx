@@ -28,11 +28,11 @@ export default function DevWatch() {
   const [target, setTarget] = createSignal(0);
 
   onMount(() => {
-    mock = new MockRoom({ fileId: "mock-file-1", itemId: "mock-item-1", durationS: 90, startS: 3, next: { fileId: "mock-file-2", itemId: "mock-item-2" } });
+    mock = new MockRoom({ fileId: 1, itemId: 1, durationS: 90, startS: 3, next: { fileId: 2, itemId: 2 } });
     adapter = createPlayerAdapter(video);
     video.muted = true; // autoplay without a tap
     void adapter.load(SAMPLE_VIDEO, { startPositionSec: 3 });
-    sync = new RoomSync({ connect: mock.connect, adapter, fileId: "mock-file-1", position: () => video.currentTime });
+    sync = new RoomSync({ connect: mock.connect, adapter, fileId: 1, position: () => video.currentTime });
     sync.on("change", setSnap);
     // The mock's "next" only swaps ids: keep the same sample, at the room's position.
     sync.on("title", (r) => {

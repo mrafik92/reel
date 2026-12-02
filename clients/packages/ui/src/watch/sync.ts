@@ -92,7 +92,7 @@ export interface RoomSyncOptions {
   connect: RoomConnect;
   /** The player and the file it plays; or `attach` them later. */
   adapter?: PlayerAdapter;
-  fileId?: string;
+  fileId?: number;
   /**
    * The player's position right now, if the page can read it cheaply (`video.currentTime`).
    * Without it the position is extrapolated from the adapter's `timeupdate` events.
@@ -156,11 +156,11 @@ export class RoomSync {
   private members: Member[] = [];
   private activity: Activity[] = [];
   private ended?: EndReason;
-  private notifiedFile?: string;
+  private notifiedFile?: number;
 
   // ---- player ----
   private adapter?: PlayerAdapter;
-  private fileId?: string;
+  private fileId?: number;
   private unsubscribe: (() => void)[] = [];
   private canRate = false;
   private rate = 1;
@@ -232,7 +232,7 @@ export class RoomSync {
    * Follow the room with this player, which plays `fileId` (the room's file if omitted). Replaces
    * any previous adapter (after `next`, the page opens the new title and attaches its player).
    */
-  attach(adapter: PlayerAdapter, fileId?: string): void {
+  attach(adapter: PlayerAdapter, fileId?: number): void {
     this.detach();
     this.adapter = adapter;
     this.fileId = fileId ?? this.room?.file_id ?? this.fileId;
@@ -300,6 +300,13 @@ export class RoomSync {
 
   /** The viewer pressed pause. */
   pause(): void {
+    if (this.room?.state === "paused") {
+      // Already paused for the room: only this player (it was playing on by itself).
+      this.stopTick();
+      this.resetRate();
+      if (this.localPlaying) this.selfPause();
+      return;
+    }
     const pos = this.localPos() ?? this.targetPosition() ?? 0;
     this.optimistic({ state: "paused", position_s: pos, at_server_ms: this.serverNow() });
     this.stopTick();
@@ -546,6 +553,8 @@ export class RoomSync {
         const tgt = roomTarget(room, this.serverNow());
         if (pos !== undefined && Math.abs(pos - tgt) > this.pausedThreshold()) this.selfSeek(tgt + this.seekLeadS, true);
         this.selfPlay();
+      } else {
+        this.tick(); // a remote seek: act now, not at the next check
       }
       this.startTick();
       return;
@@ -606,8 +615,10 @@ export class RoomSync {
           this.seekLeadS = this.seekLeadS * 0.5 + lead * 0.5;
         }
         this.seekInFlight = undefined;
+        this.statusChanged();
       } else if (!this.localPlaying && Math.abs(positionSec - s.to) < 0.5) {
         this.seekInFlight = undefined;
+        this.statusChanged();
       }
     }
     if (first) this.follow();
@@ -724,6 +735,7 @@ export class RoomSync {
     this.lastPos = to;
     this.lastAt = this.t.now();
     a.seek(to);
+    this.statusChanged();
   }
 
   private applyRate(r: number): void {
@@ -810,8 +822,15 @@ export class RoomSync {
   // Status (§3.4)
   // =============================================================================================
 
+  /**
+   * Can play from where it is: loaded, not stalled, and not in the middle of a seek. A paused
+   * `<video>` that seeks raises no `waiting`, so the seek itself counts, or a member would report
+   * ready before its data is there and end the room's wait after a seek too early.
+   */
   private ready(): boolean {
-    return !!this.adapter && !this.titlePending && this.loaded && !this.bufferingRaw;
+    const s = this.seekInFlight;
+    const seeking = !!s && this.t.now() - s.at < SEEK_GIVE_UP_MS;
+    return !!this.adapter && !this.titlePending && this.loaded && !this.bufferingRaw && !seeking;
   }
 
   private startStatus(): void {

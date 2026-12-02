@@ -14,12 +14,12 @@ import type { RoomConnect, RoomConnection, RoomConnectionHandlers } from "./sock
  */
 
 export interface MockRoomOptions {
-  fileId: string;
-  itemId: string;
+  fileId: number;
+  itemId: number;
   /** Title length (s): the script keeps its seeks inside it. */
   durationS: number;
   /** What `next` moves to. Without it `next` does nothing. */
-  next?: { fileId: string; itemId: string };
+  next?: { fileId: number; itemId: number };
   /** Start position (s) and whether the room starts playing. */
   startS?: number;
   playing?: boolean;
@@ -351,14 +351,14 @@ export class MockRoom {
   private members(): Member[] {
     const tgt = this.target();
     const out: Member[] = [{
-      id: OTHER_ID, user_id: "u-other", name: this.o.otherName, device: this.o.otherDevice,
+      id: OTHER_ID, user_id: 2, name: this.o.otherName, device: this.o.otherDevice,
       host: this.room.host === OTHER_ID, status: this.otherStatus, pos: Math.round(tgt * 10) / 10,
     }];
     this.peers.forEach((p) => {
       const s = p.status;
       const status: Member["status"] = s.buffering ? "buffering" : this.room.state !== "playing" ? "paused"
         : Math.abs(s.pos - tgt) > 1 ? "catching_up" : "in_sync";
-      out.push({ id: p.id, user_id: "u-you", name: this.nameOf(p.id), device: this.o.youDevice, host: this.room.host === p.id, status, pos: s.pos });
+      out.push({ id: p.id, user_id: 1, name: this.nameOf(p.id), device: this.o.youDevice, host: this.room.host === p.id, status, pos: s.pos });
     });
     return out;
   }

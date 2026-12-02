@@ -15,8 +15,9 @@ export interface Room {
   id: string;
   code: string;
   host: MemberId;
-  file_id: string;
-  item_id: string;
+  /** Library file and item ids (integers, as everywhere in the API). */
+  file_id: number;
+  item_id: number;
   state: RoomPlayState;
   /** Members the room is waiting for (state `waiting`). */
   waiting_for: MemberId[];
@@ -33,7 +34,7 @@ export type MemberStatus = "in_sync" | "buffering" | "paused" | "catching_up";
 /** A member is one connection: the same account on two devices is two members. */
 export interface Member {
   id: MemberId;
-  user_id: string;
+  user_id: number;
   name: string;
   device: string;
   host: boolean;

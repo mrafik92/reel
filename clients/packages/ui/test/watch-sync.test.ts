@@ -13,7 +13,7 @@ function setup(o: { canRate?: boolean; skewMs?: number; player?: boolean; opts?:
   const server = new FakeServer(t, o.skewMs ?? SKEW);
   const player = new FakePlayer(t, o.canRate ?? true);
   const sync = new RoomSync({
-    connect: server.connect, adapter: o.player === false ? undefined : player, fileId: "f1", timers: t, ...o.opts,
+    connect: server.connect, adapter: o.player === false ? undefined : player, fileId: 1, timers: t, ...o.opts,
   });
   sync.start();
   const serverNow = () => t.now() + (o.skewMs ?? SKEW);
@@ -22,8 +22,8 @@ function setup(o: { canRate?: boolean; skewMs?: number; player?: boolean; opts?:
     server.push({
       t: "hello", you: "m2", room: room({ at_server_ms: serverNow(), ...over }),
       members: [
-        { id: "m1", user_id: "u1", name: "Lina", device: "TV", host: true, status: "in_sync", pos: 0 },
-        { id: "m2", user_id: "u2", name: "Sam", device: "Laptop", host: false, status: "in_sync", pos: 0 },
+        { id: "m1", user_id: 1, name: "Lina", device: "TV", host: true, status: "in_sync", pos: 0 },
+        { id: "m2", user_id: 2, name: "Sam", device: "Laptop", host: false, status: "in_sync", pos: 0 },
       ],
       activity: [],
     });
@@ -252,6 +252,16 @@ describe("commands and self-event suppression", () => {
     expect(server.commands()).toEqual(["pause"]); // its own pause event wasn't sent again
   });
 
+  test("pause in a paused room and play in a playing one send nothing", async () => {
+    const { t, server, sync, state, player } = await joinedPlaying();
+    sync.play();
+    state({ state: "paused", position_s: player.pos, rev: 2 });
+    await t.advance(10);
+    sync.pause();
+    await t.advance(10);
+    expect(server.commands()).toEqual([]);
+  });
+
   test("an unanswered local change lapses back to the server's state", async () => {
     const { t, player, sync } = await joinedPlaying();
     sync.pause();
@@ -338,17 +348,17 @@ describe("room state", () => {
 
   test("next episode: the owner is told, the old player is left alone, the new one is followed", async () => {
     const { t, server, player, sync, state } = await joinedPlaying();
-    const titles: string[] = [];
+    const titles: number[] = [];
     sync.on("title", (r) => titles.push(r.file_id));
-    state({ file_id: "f2", item_id: "i2", position_s: 0, rev: 2 });
+    state({ file_id: 2, item_id: 12, position_s: 0, rev: 2 });
     await t.advance(2500);
-    expect(titles).toEqual(["f2"]);
+    expect(titles).toEqual([2]);
     expect(sync.snapshot.titlePending).toBe(true);
     expect(player.calls).toEqual([]);
     expect(server.of("status").pop()!.ready).toBe(false);
     const next = new FakePlayer(t);
     await next.load("x");
-    sync.attach(next, "f2");
+    sync.attach(next, 2);
     await t.advance(1000);
     expect(next.playing).toBe(true);
     expect(sync.snapshot.titlePending).toBe(false);
@@ -376,6 +386,20 @@ describe("status reports (design §3.4)", () => {
     player.ev.emit("buffering", false);
     await t.advance(250); // on change, at most one report per 250 ms
     expect(server.of("status").pop()).toMatchObject({ buffering: false, ready: true });
+  });
+
+  test("a seek counts as not ready until it lands, also while paused (no `waiting` then)", async () => {
+    const { t, server, player, state } = await joinedPlaying();
+    await player.load("x");
+    await t.advance(300);
+    server.sent = [];
+    // the server waits for everyone after a seek: the room is paused at the new position
+    state({ state: "waiting", waiting_for: ["m1", "m2"], position_s: 900, rev: 2 });
+    await t.advance(10);
+    expect(player.calls).toContain("seek:900.00");
+    expect(server.of("status").pop()).toMatchObject({ ready: false, pos: 900 });
+    await t.advance(300); // the player reports 900: landed
+    expect(server.of("status").pop()).toMatchObject({ ready: true, buffering: false, pos: 900 });
   });
 
   test("a short stall is never reported as buffering", async () => {
@@ -453,10 +477,10 @@ describe("connection", () => {
 describe("mock room (?mock=1)", () => {
   function mockSetup() {
     const t = new FakeTimers();
-    const mock = new MockRoom({ fileId: "f1", itemId: "i1", durationS: 600, startS: 30, timers: t, next: { fileId: "f2", itemId: "i2" } });
+    const mock = new MockRoom({ fileId: 1, itemId: 11, durationS: 600, startS: 30, timers: t, next: { fileId: 2, itemId: 12 } });
     const player = new FakePlayer(t, true, 600);
     player.pos = 30;
-    const sync = new RoomSync({ connect: mock.connect, adapter: player, fileId: "f1", timers: t });
+    const sync = new RoomSync({ connect: mock.connect, adapter: player, fileId: 1, timers: t });
     sync.start();
     return { t, mock, player, sync };
   }
@@ -492,12 +516,12 @@ describe("mock room (?mock=1)", () => {
 
   test("next, a dropped network and the end of the room", async () => {
     const { t, mock, sync } = mockSetup();
-    const titles: string[] = [];
+    const titles: number[] = [];
     sync.on("title", (r) => titles.push(r.file_id));
     await t.advance(1000);
     sync.next();
     await t.advance(200);
-    expect(titles).toEqual(["f2"]);
+    expect(titles).toEqual([2]);
     mock.drop();
     await t.advance(100);
     expect(sync.snapshot.connection).toBe("reconnecting");

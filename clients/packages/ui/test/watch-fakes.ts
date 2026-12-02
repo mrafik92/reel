@@ -191,7 +191,7 @@ export { RoomGoneError };
 
 export function room(over: Partial<Room> = {}): Room {
   return {
-    id: "r1", code: "K7Q-4MD", host: "m1", file_id: "f1", item_id: "i1", state: "playing", waiting_for: [],
+    id: "r1", code: "K7Q-4MD", host: "m1", file_id: 1, item_id: 11, state: "playing", waiting_for: [],
     position_s: 100, at_server_ms: 0, rev: 1, wait_for_buffering: true, ...over,
   };
 }
