@@ -3,7 +3,7 @@ import { uiMock } from "./uiMock";
 
 mock.module("@reel/ui", uiMock);
 
-const { categoryHref, episodeOf, fromWireFeed, fromWireRow, fromWireTitle, playTargetHref, seeAllHref, titleHref } = await import("../src/lib/feedWire");
+const { browserTile, categoryHref, episodeOf, fromWireFeed, fromWireRow, fromWireTitle, playTargetHref, seeAllHref, titleHref } = await import("../src/lib/feedWire");
 const { createFeedPager } = await import("../src/api/homeFeed");
 const { mockFeedApi } = await import("../src/api/mock/feed");
 import type { WireFeedTitle } from "../src/api/feed";
@@ -83,7 +83,29 @@ describe("rows", () => {
     });
     expect(f.rows.map((r) => r.id)).toEqual(["a"]);
     expect(f.next).toBe("4");
-    expect(f.tiles[0]).toEqual({ slug: "romance", label: "Romance", style: "wide" });
+    expect(f.tiles[0]).toEqual({ slug: "romance", label: "Romance", style: "wide", href: "/category/romance" });
+    expect(f.tiles).toHaveLength(1);
+  });
+
+  test("a tab's feed keeps its type in links and ends its tiles with the browser (#357, A131)", () => {
+    const f = fromWireFeed({
+      billboard: [base], tiles: [{ slug: "drama", label: "Drama", style: "serif" }],
+      rows: [
+        { id: "new", kind: "new", title: "New on Reel", items: [base], see_all: { to: "category", slug: "new" } },
+        { id: "genre-drama", kind: "genre", title: "Drama", items: [base], see_all: { to: "category", slug: "drama" } },
+        { id: "my-list", kind: "my_list", title: "My List", items: [base], see_all: { to: "my_list" } },
+      ],
+    }, "movie");
+    expect(f.tiles.map((t) => t.href)).toEqual(["/movies/category/drama", "/movies/all"]);
+    expect(f.tiles[1]).toEqual(browserTile("movie"));
+    expect(browserTile("show")).toEqual({ slug: "all-shows", label: "All shows", style: "two", href: "/shows/all", browser: true });
+    // New on Reel opens today's grid sorted by date added; a genre its category of this type.
+    expect(f.rows.map((r) => r.see_all)).toEqual(["/movies/all?view=all&sort=added", "/movies/category/drama", "/my/list"]);
+    expect(seeAllHref({ to: "category", slug: "new" }, "show")).toBe("/shows/all?view=all&sort=added");
+    expect(seeAllHref({ to: "category", slug: "new" })).toBe("/category/new");
+    expect(categoryHref("drama", "show")).toBe("/shows/category/drama");
+    // A later page (rows only) adds no tile.
+    expect(fromWireFeed({ billboard: [], tiles: [], rows: [], next: null }, "movie").tiles).toEqual([]);
   });
 });
 
@@ -174,9 +196,26 @@ describe("mock mode serves the server's shape", () => {
   });
 
   test("a type filters the feed (Shows and Movies tabs, #357)", async () => {
-    const shows = await api.home("show");
-    expect(shows.rows.flatMap((r) => r.items).every((t) => t.kind === "show")).toBe(true);
-  });
+    for (const type of ["show", "movie"] as const) {
+      const first = await api.home(type);
+      expect(first.billboard.length).toBeGreaterThan(0);
+      expect(first.billboard.every((t) => t.kind === type)).toBe(true);
+      expect(first.tiles.length).toBeGreaterThan(3);
+      expect(first.rows).toHaveLength(4);
+      expect(first.rows[0]!.kind).toBe("continue_watching");
+      const rest = await api.home(type, first.next);
+      expect(first.rows.concat(rest.rows).flatMap((r) => r.items).every((t) => t.kind === type)).toBe(true);
+      // Every tile opens a category page of this type.
+      const pages = await Promise.all(first.tiles.map((t) => api.categoryRows(t.slug, type)));
+      for (const page of pages) {
+        expect(page.rows.length).toBeGreaterThan(0);
+        expect(page.rows.flatMap((r) => r.items).every((x) => x.kind === type)).toBe(true);
+      }
+    }
+    // Quick watch is films only: the Shows tab has no tile for it.
+    expect((await api.categories("show")).map((t) => t.slug)).not.toContain("quick-watch");
+    expect((await api.categories("movie")).map((t) => t.slug)).toContain("quick-watch");
+  }, 15_000);
 
   test("categories and their pages; an unknown slug is a 404", async () => {
     const tiles = await api.categories("all");

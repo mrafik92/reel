@@ -1,6 +1,7 @@
 import type { Library } from "@reel/ui";
 import type { BrowseLane, LibraryFilters } from "../api";
-import { href } from "./mode";
+import { href, NEXT } from "./mode";
+import { browserPath } from "./typeTabs";
 
 /**
  * Library URL state. Filter keys are the server's wire names so a lane's
@@ -128,14 +129,13 @@ export function laneHref(lane: BrowseLane, libs: Library[]): string | undefined 
   const sa = lane.see_all;
   if (!sa) return undefined;
   const lib = libs.find((l) => l.id === sa.library_id);
-  const base = lib?.kind === "shows" ? "/shows" : "/movies";
   const q = new URLSearchParams();
   q.set("lib", String(sa.library_id));
   new URLSearchParams((sa.query || "").replace(/^\?/, "")).forEach((v, k) => q.set(k, v));
   if (!q.has("view")) q.set("view", "all");
-  return href(`${base}?${q.toString()}`);
+  return href(browserPath(lib?.kind === "shows" ? "shows" : "movies", q.toString(), NEXT));
 }
 
 export function genreHref(lib: Pick<Library, "id" | "kind">, genre: string): string {
-  return href(`/${lib.kind === "shows" ? "shows" : "movies"}?lib=${lib.id}&genre=${encodeURIComponent(genre)}`);
+  return href(browserPath(lib.kind === "shows" ? "shows" : "movies", `lib=${lib.id}&genre=${encodeURIComponent(genre)}`, NEXT));
 }

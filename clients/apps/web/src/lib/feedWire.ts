@@ -4,10 +4,11 @@
  * paths: links are built here with the app's link builders, so hash routing (packaged TV apps) and
  * path routing work the same way as everywhere else.
  */
-import type { WireFeed, WireFeedPlay, WireFeedRow, WireFeedTitle, WireRowKind, WireSeeAll } from "../api/feed";
-import type { FeedRow, FeedTitle, HomeFeed } from "./feed";
+import type { FeedType, WireFeed, WireFeedPlay, WireFeedRow, WireFeedTitle, WireRowKind, WireSeeAll } from "../api/feed";
+import type { FeedRow, FeedTile, FeedTitle, HomeFeed } from "./feed";
 import { itemHref, playHref } from "./links";
 import { href } from "./mode";
+import { browserPath, categoryPath, tabKindOf } from "./typeTabs";
 import { vodHref, vodPlayHref } from "../components/vod/links";
 
 /** View-model row kinds (`lib/feed.ts`); the server's are longer. */
@@ -21,16 +22,31 @@ const ROW_KINDS: Record<WireRowKind, string> = {
   category: "category",
 };
 
-/** The in-app page of a category (#356). */
-export function categoryHref(slug: string): string {
-  return href(`/category/${encodeURIComponent(slug)}`);
+/**
+ * The in-app page of a category (#356). From the Shows or Movies tab (#357) it keeps the tab's type:
+ * `/movies/category/{slug}` shows that category's films only.
+ */
+export function categoryHref(slug: string, type: FeedType = "all"): string {
+  return href(categoryPath(slug, type));
 }
 
-/** Where a row's "See all" card leads. */
-export function seeAllHref(s: WireSeeAll | null | undefined): string | null {
+/**
+ * Where a row's "See all" card leads. On the Shows and Movies tabs (A131) "New on Reel" opens today's
+ * browser sorted by date added (the grid, filters and sorting, library and IPTV), and a genre row its
+ * category page of that type.
+ */
+export function seeAllHref(s: WireSeeAll | null | undefined, type: FeedType = "all"): string | null {
   if (!s) return null;
   if (s.to === "my_list") return href("/my/list");
-  return s.to === "category" ? categoryHref(s.slug) : null;
+  if (s.to !== "category") return null;
+  if (type !== "all" && s.slug === "new") return href(browserPath(tabKindOf(type), "view=all&sort=added", true));
+  return categoryHref(s.slug, type);
+}
+
+/** The last tile of the Shows and Movies tabs: today's library and IPTV browser, unchanged (A131). */
+export function browserTile(type: Exclude<FeedType, "all">): FeedTile {
+  const kind = tabKindOf(type);
+  return { slug: `all-${kind}`, label: `All ${kind}`, style: "two", href: href(browserPath(kind, "", true)), browser: true };
 }
 
 /** The player link for a play target: the library player, or the IPTV one (an episode keeps its series). */
@@ -92,22 +108,28 @@ export function fromWireTitle(t: WireFeedTitle, rowKind?: WireRowKind | null): F
   };
 }
 
-export function fromWireRow(r: WireFeedRow): FeedRow {
+export function fromWireRow(r: WireFeedRow, type: FeedType = "all"): FeedRow {
   return {
     id: r.id,
     kind: ROW_KINDS[r.kind] ?? r.kind,
     title: r.title,
     items: r.items.map((t) => fromWireTitle(t, r.kind)),
-    see_all: seeAllHref(r.see_all),
+    see_all: seeAllHref(r.see_all, type),
   };
 }
 
-/** A feed page. Later pages have no billboard or tiles; their rows are appended to the first page's. */
-export function fromWireFeed(f: WireFeed): HomeFeed {
+/**
+ * A feed page. Later pages have no billboard or tiles; their rows are appended to the first page's. The
+ * first page of a tab's feed (`type` movie or show) ends its tiles with the tab's browser.
+ */
+export function fromWireFeed(f: WireFeed, type: FeedType = "all"): HomeFeed {
+  const tiles: FeedTile[] = f.tiles.map((t) => ({ slug: t.slug, label: t.label, style: t.style, href: categoryHref(t.slug, type) }));
+  const first = f.billboard.length > 0 || f.tiles.length > 0 || f.rows.length > 0;
+  if (type !== "all" && first) tiles.push(browserTile(type));
   return {
     billboard: f.billboard.map((t) => fromWireTitle(t)),
-    tiles: f.tiles.map((t) => ({ slug: t.slug, label: t.label, style: t.style })),
-    rows: f.rows.map(fromWireRow).filter((r) => r.items.length > 0),
+    tiles,
+    rows: f.rows.map((r) => fromWireRow(r, type)).filter((r) => r.items.length > 0),
     next: f.next ?? null,
   };
 }

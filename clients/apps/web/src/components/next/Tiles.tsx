@@ -32,7 +32,7 @@ export function ScrollTiles(props: { tiles: FeedTile[] }): JSX.Element {
       <div class="ftiles__track">
         <For each={props.tiles}>
           {(t) => (
-            <a class={`ftile ftile--${lettering(t).style}`} href={categoryHref(t.slug)} data-fid={`tile:${t.slug}`} aria-label={t.label}>
+            <a class={`ftile ftile--${lettering(t).style}`} href={t.href ?? categoryHref(t.slug)} data-fid={`tile:${t.slug}`} aria-label={t.label}>
               <TileFace tile={t} />
             </a>
           )}

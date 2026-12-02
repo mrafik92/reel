@@ -1,5 +1,6 @@
 import type { ItemSummary, Library } from "@reel/ui";
-import { href } from "./mode";
+import { href, NEXT } from "./mode";
+import { browserPath } from "./typeTabs";
 
 export function itemHref(it: Pick<ItemSummary, "id" | "kind" | "parent_id">): string {
   return href(`/item/${it.id}`);
@@ -22,7 +23,7 @@ export function playHref(
 }
 
 export function libraryHref(lib: Pick<Library, "id" | "kind">): string {
-  return href(`/${lib.kind === "shows" ? "shows" : "movies"}?lib=${lib.id}`);
+  return href(browserPath(lib.kind === "shows" ? "shows" : "movies", `lib=${lib.id}`, NEXT));
 }
 
 /** Turn an href from these helpers into a router path (strips the hash-routing "#"). */

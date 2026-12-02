@@ -16,6 +16,11 @@ test("each page belongs to at most one tab", () => {
   expect(currentTab("/")?.id).toBe("home");
   expect(currentTab("/shows")?.id).toBe("shows");
   expect(currentTab("/movies")?.id).toBe("movies");
+  // The tabs' browsers and category pages (#357) belong to their tab.
+  expect(currentTab("/movies/all")?.id).toBe("movies");
+  expect(currentTab("/shows/all")?.id).toBe("shows");
+  expect(currentTab("/movies/category/drama")?.id).toBe("movies");
+  expect(currentTab("/shows/category/drama")?.id).toBe("shows");
   expect(currentTab("/live/guide")?.id).toBe("live");
   expect(currentTab("/discover")?.id).toBe("discover");
   expect(currentTab("/my")?.id).toBe("my");

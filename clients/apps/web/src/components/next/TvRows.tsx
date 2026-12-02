@@ -297,7 +297,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   });
 
   const label = () => {
-    if (onTiles()) return `${tiles[tile()]?.label ?? ""}, category`;
+    if (onTiles()) return tiles[tile()]?.browser ? tiles[tile()]!.label : `${tiles[tile()]?.label ?? ""}, category`;
     if (onBillboard()) {
       const t = bb!.current();
       const a = bb!.actions()[bb!.action()];
@@ -351,7 +351,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
         class="tvfocus"
         href={(() => {
           if (onBillboard()) return bb!.actions()[bb!.action()]?.href;
-          if (onTiles()) return tiles[tile()] ? categoryHref(tiles[tile()]!.slug) : undefined;
+          if (onTiles()) return tiles[tile()] ? tiles[tile()]!.href ?? categoryHref(tiles[tile()]!.slug) : undefined;
           const c = current();
           return c ? (c.kind === "title" ? c.title.href : c.href) : undefined;
         })()}

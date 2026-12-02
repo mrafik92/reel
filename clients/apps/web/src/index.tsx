@@ -20,6 +20,9 @@ import { Connect, Invite, Login, Setup } from "./pages/Auth";
 // Epic #349's Home, behind `?next=1` until it replaces Home.
 const NextHome = lazy(() => import("./pages/NextHome"));
 const Category = lazy(() => import("./pages/Category"));
+// The Shows and Movies tabs (#357): Home's structure per type with the flag; today's browsers move to
+// `/movies/all` and `/shows/all` (they answer there without the flag too).
+const TypeTab = lazy(() => import("./pages/NextHome").then((m) => ({ default: m.TypeTab })));
 const Player = lazy(() => import("./pages/Player"));
 const Search = lazy(() => import("./pages/Search"));
 const Discover = lazy(() => import("./pages/Discover"));
@@ -57,8 +60,12 @@ function Routes() {
       <Route path="/invite/:code" component={Invite} />
       <Route path="/" component={NEXT ? NextHome : Home} />
       <Route path="/category/:slug" component={NEXT ? Category : NotFound} />
-      <Route path="/movies" component={() => <Library kind="movies" />} />
-      <Route path="/shows" component={() => <Library kind="shows" />} />
+      <Route path="/movies" component={NEXT ? () => <TypeTab type="movie" /> : () => <Library kind="movies" />} />
+      <Route path="/shows" component={NEXT ? () => <TypeTab type="show" /> : () => <Library kind="shows" />} />
+      <Route path="/movies/all" component={() => <Library kind="movies" />} />
+      <Route path="/shows/all" component={() => <Library kind="shows" />} />
+      <Route path="/movies/category/:slug" component={NEXT ? () => <Category type="movie" /> : NotFound} />
+      <Route path="/shows/category/:slug" component={NEXT ? () => <Category type="show" /> : NotFound} />
       <Route path="/item/:id" component={Item} />
       <Route path="/play/:id" component={Player} />
       <Route path="/search" component={Search} />

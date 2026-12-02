@@ -3,7 +3,8 @@ import { useSearchParams } from "@solidjs/router";
 import { Icon, Img, PosterCard, Row, episodeCode, focusElement, focusFirst, isTvMode, type ItemSummary } from "@reel/ui";
 import { api, ApiError, type DiscoverCard, type PersonHit, type SearchAll } from "../api";
 import { itemHref } from "../lib/links";
-import { href, MOCK } from "../lib/mode";
+import { href, MOCK, NEXT } from "../lib/mode";
+import { browserPath } from "../lib/typeTabs";
 import { usePageFocus } from "../lib/focus";
 import { itemActivity, primeFromCards } from "../lib/downloads";
 import { EmptyState, ErrorState } from "../components/States";
@@ -264,7 +265,7 @@ export default function Search(): JSX.Element {
               <div class="chips">
                 <For each={(genres() ?? []).slice(0, 14)}>
                   {(g) => (
-                    <a class="chip chip--genre" href={href(`/movies?genre=${encodeURIComponent(g.name)}`)}>
+                    <a class="chip chip--genre" href={href(browserPath("movies", `genre=${encodeURIComponent(g.name)}`, NEXT))}>
                       {g.name} <span class="gchip__count">{g.count}</span>
                     </a>
                   )}
