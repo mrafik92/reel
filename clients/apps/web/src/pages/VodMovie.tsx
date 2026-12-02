@@ -1,8 +1,6 @@
 import { createResource, createSignal, For, Show, type JSX } from "solid-js";
-import { useParams } from "@solidjs/router";
 import { Icon, Row, formatRemaining, formatRuntime } from "@reel/ui";
 import { vod, type VodId, type VodMovie as Movie } from "../api/vod";
-import { usePageFocus } from "../lib/focus";
 import { itemHref, playHref } from "../lib/links";
 import { ErrorState } from "../components/States";
 import { RatingsStrip, ReviewsSection, useReviews } from "../components/Reviews";
@@ -13,15 +11,15 @@ import { CastTile } from "../components/Cast";
 import { vodPlayHref } from "../components/vod/links";
 import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail";
 import { TrailerModal } from "../components/Trailer";
-import { TitleSheet } from "../components/TitleSheet";
+import { TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
 
 /** An IPTV film: modeled on the library detail page, played through the provider. */
 export default function VodMovie(): JSX.Element {
-  const params = useParams<{ id: string }>();
-  const [m, { refetch }] = createResource(() => params.id, (id) => vod.movie(id));
+  const id = useTitleId();
+  const [m, { refetch }] = createResource(id, (x) => vod.movie(x));
   let el!: HTMLDivElement;
-  usePageFocus(() => !!m() || !!m.error, () => el);
+  useTitleFocus(() => !!m() || !!m.error, () => el);
 
   return (
     <div class="page detail vdetail" ref={el}>
