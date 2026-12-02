@@ -1,7 +1,10 @@
 import { createEffect, createSignal, Index, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { useLocation } from "@solidjs/router";
 import { Icon } from "@reel/ui";
-import { MOCK, TV, href } from "../lib/mode";
+import { MOCK, NEXT, TV, href } from "../lib/mode";
+import { switchTab } from "../lib/typeTabs";
 import { AccountMenu, TopMenu } from "./AccountMenu";
+import { TopSourceSwitch, useSourceAvailability } from "./SourceChoice";
 
 export interface TopBarTab {
   path: string;
@@ -47,6 +50,12 @@ export function TopBar(props: TopBarProps): JSX.Element {
   });
 
   const current = () => props.tabs.find((t) => t.current);
+
+  // The Shows and Movies tabs' source switch (#434), for people with both a library and IPTV titles.
+  const loc = useLocation();
+  const tab = () => switchTab(loc.pathname, NEXT);
+  const available = useSourceAvailability(() => tab()?.kind);
+  const sourceTab = () => (available() ? tab() : null);
 
   return (
     <header
@@ -139,8 +148,15 @@ export function TopBar(props: TopBarProps): JSX.Element {
       </Show>
 
       <div class="topbar__side topbar__side--end">
-        <Show when={MOCK}>
+        {/* The sample-data tag gives its place to the source switch, which needs it at 1920 px. */}
+        <Show when={MOCK && !sourceTab()}>
           <span class="topbar__tag" title="Showing built-in sample data (?mock=0 to turn off)">Sample data</span>
+        </Show>
+        {/* Between My Reel and the logo; Right from My Reel reaches it on TV. */}
+        {/* Not keyed: moving between the tab, its categories and its browser keeps the element, and
+            with it key focus after All is chosen on a browser page. */}
+        <Show when={sourceTab()}>
+          {(t) => <TopSourceSwitch kind={t().kind} browser={t().browser} remeasure={!!barTitle()} />}
         </Show>
         {/* Not a focus stop: Home is the first tab. */}
         <a class="topbar__brand" href={href("/")} tabindex="-1" data-nav-skip aria-label="Reel home">

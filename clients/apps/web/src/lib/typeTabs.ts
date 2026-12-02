@@ -68,3 +68,15 @@ export function browserRedirect(loc: { pathname: string; search: string }): stri
 export function isStreamTab(pathname: string, next: boolean): boolean {
   return pathname === "/" || (next && /^\/(movies|shows)\/?$/.test(pathname));
 }
+
+/**
+ * Where the top bar shows the source switch (#434): the Shows and Movies tabs, their category pages and
+ * their browsers (`/shows`, `/shows/category/{slug}`, `/shows/all`). Only with the flag: without it
+ * `/movies` is the browser, which has its own switch. Returns the tab, or `null` elsewhere.
+ */
+export function switchTab(pathname: string, next: boolean): { kind: TabKind; browser: boolean } | null {
+  if (!next) return null;
+  const m = /^\/(movies|shows)(?:\/(all|category\/[^/]+))?\/?$/.exec(pathname);
+  if (!m) return null;
+  return { kind: m[1] as TabKind, browser: m[2] === "all" };
+}

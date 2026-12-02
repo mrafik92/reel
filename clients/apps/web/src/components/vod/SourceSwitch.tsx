@@ -4,23 +4,7 @@ import { vod } from "../../api/vod";
 
 export type Source = "library" | "iptv";
 
-const KEY = (k: LibraryKind) => `reel.source.${k}`;
-
-export function storedSource(kind: LibraryKind): Source | undefined {
-  try {
-    const v = localStorage.getItem(KEY(kind));
-    return v === "iptv" || v === "library" ? v : undefined;
-  } catch {
-    return undefined;
-  }
-}
-export function rememberSource(kind: LibraryKind, s: Source): void {
-  try {
-    localStorage.setItem(KEY(kind), s);
-  } catch {
-    /* storage disabled */
-  }
-}
+// The choice itself is kept with the tabs' source switch (#434): `lib/sourceChoice.ts`.
 
 /** Does the server have an IPTV on-demand catalogue for this kind? (No provider / old server → no switch.) */
 export function useVodCount(kind: LibraryKind) {
