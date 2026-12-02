@@ -1,6 +1,7 @@
-import { createResource, createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createResource, createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { useNavigate } from "@solidjs/router";
+import { TV } from "../../lib/mode";
 import { Icon, SheetClose, episodeCode, focusElement, focusFirst, keepFocusOnOverlayMove, onBack, overlayMount } from "@reel/ui";
 import { api } from "../../api";
 import { prepareRoom, startRoom } from "../../lib/watch";
@@ -56,7 +57,8 @@ export function WatchStartSheet(props: {
         setBusy("code");
         setCode((await prepareRoom(body())).room.code);
       }
-      await copyRoomLink(code()!);
+      // A TV has no clipboard: the code on screen is what people type.
+      if (!TV) await copyRoomLink(code()!);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't make a room");
     } finally {
@@ -95,6 +97,15 @@ export function WatchStartSheet(props: {
     onCleanup(() => {
       off();
       if (returnTo && returnTo.isConnected) focusElement(returnTo, { smooth: false });
+    });
+  });
+  // TV: once the people are in, the remote starts on the first of them, not on ✕.
+  createEffect(() => {
+    if (!TV || !people()?.length) return;
+    requestAnimationFrame(() => {
+      const first = panel?.querySelector<HTMLElement>(".wt-person");
+      const a = document.activeElement;
+      if (first && (!a || a === document.body || !!a.closest(".sheet__close"))) focusElement(first, { smooth: false });
     });
   });
   const title = () => {
@@ -141,7 +152,7 @@ export function WatchStartSheet(props: {
                   <strong class="wt-codebox__code" classList={{ "is-empty": !code() }}>{code() ? formatRoomCode(code()!) : "– – –"}</strong>
                 </span>
                 <button type="button" class="btn wt-codebox__copy" disabled={!item() || busy() !== ""} onClick={() => void copy()}>
-                  <Icon name="copy" /> <span>{busy() === "code" ? "Making a room…" : "Copy link"}</span>
+                  <Icon name={TV ? "users" : "copy"} /> <span>{busy() === "code" ? "Making a room…" : TV ? (code() ? "Code ready" : "Show the code") : "Copy link"}</span>
                 </button>
               </div>
               <WaitSwitch

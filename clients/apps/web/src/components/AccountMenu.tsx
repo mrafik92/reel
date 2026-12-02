@@ -2,6 +2,7 @@ import { createEffect, createSignal, on, onCleanup, Show, type JSX } from "solid
 import { useLocation } from "@solidjs/router";
 import { focusFirst, Icon, isTvMode, onBack } from "@reel/ui";
 import { MOCK, href } from "../lib/mode";
+import { JoinCodeDialog } from "./watch/JoinCodeDialog";
 
 const HOVER_OPEN_MS = 150;
 const HOVER_CLOSE_MS = 220;
@@ -131,7 +132,10 @@ export function AccountMenu(props: {
   align?: "left" | "right";
 }): JSX.Element {
   const initial = () => (props.username ?? "?").charAt(0).toUpperCase();
+  // Watch together (#389): join a room by its code, typed with the remote.
+  const [joining, setJoining] = createSignal(false);
   return (
+    <>
     <TopMenu
       label={`Account${props.username ? `, ${props.username}` : ""}`}
       buttonClass="topbar__account"
@@ -149,6 +153,17 @@ export function AccountMenu(props: {
           <p class="topmenu__head">
             Signed in as <strong>{props.username ?? "…"}</strong>
           </p>
+          <button
+            type="button"
+            class="topmenu__item"
+            role="menuitem"
+            onClick={() => {
+              close();
+              setJoining(true);
+            }}
+          >
+            <Icon name="users" /> <span>Join with code</span>
+          </button>
           <a class="topmenu__item" role="menuitem" href={href(props.settingsPath)} onClick={close}>
             <Icon name="gear" /> <span>Settings</span>
           </a>
@@ -172,5 +187,9 @@ export function AccountMenu(props: {
         </>
       )}
     </TopMenu>
+    <Show when={joining()}>
+      <JoinCodeDialog onClose={() => setJoining(false)} />
+    </Show>
+    </>
   );
 }

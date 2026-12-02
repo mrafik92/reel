@@ -3,8 +3,8 @@
 > **Status (2026-12-02).** The owner reviewed the mockups twice (no chat, D2; casting in, D8) and on
 > 2026-12-02 asked for the feature to be developed next. The sub-issues are filed (§10). Built so far: the room
 > rules (#384), `setRate` in the player adapters (#385), the `RoomSync` controller (#387, §5.1), the rooms
-> API and room socket (#386, §4.2–§4.5) and the web client's desktop and phone screens (#388, §5.3). Still open:
-> the TV screens (#389), casting in a room (#390) and the real-setup check (#391).
+> API and room socket (#386, §4.2–§4.5) and the web client's desktop, phone and TV screens (#388, #389, §5.3). Still open:
+> casting in a room (#390) and the real-setup check (#391).
 > When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's still open.
 
 Epic #376 · sub-issues #384–#391.
@@ -309,6 +309,10 @@ Production CSS keeps to Chromium 68 (A7): no flex `gap` or `inset` as in the moc
   percentage.
 - The Room panel lists the last four actions (eight on a phone held upright), so *Leave room* stays in view.
 - Toasts are for what others did; your own actions appear in the activity list.
+
+**As built on TV (#389, ARCHITECTURE A128).** *Join with code* is in the account menu on every form factor; on TV
+the code is typed on a key grid of the code alphabet. The start sheet's code button shows the code instead of
+copying a link. The legend's ● Room sits in the player's top bar next to the pill, as in the mockup.
 
 ## 6. Access and security
 

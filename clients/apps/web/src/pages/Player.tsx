@@ -48,6 +48,8 @@ import {
 import { endedText, formatRoomCode } from "../lib/watchText";
 import { RoomBody, RoomPanel, RoomPill, RoomToastView, WaitingCard, copyRoomLink, scrubberMarks } from "../components/watch/Room";
 import { WatchStartSheet } from "../components/watch/WatchStartSheet";
+import { useColorKeys } from "../lib/colorKeys";
+import { ColorKeySlot } from "../components/ColorKeyLegend";
 
 /** How long the session Safari first gave an AirPlay TV outlives the switch to the TV's own (#381). */
 const AIRPLAY_HANDOVER_MS = 30_000;
@@ -1147,6 +1149,31 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     toast("You left the room. You keep watching on your own.");
     if (playBtn) focusElement(playBtn, { smooth: false });
   };
+  // TV (#389): Blue opens the Room panel; the legend says so while there is a room.
+  useColorKeys([{ key: "blue", label: "Room", when: () => !!room() && !cast() && !roomPanel() }], { layer: 1 });
+  /** After a room panel or card closes: back on the controls, never on nothing. */
+  const refocusControls = () =>
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (playBtn && (!a || a === document.body || !a.isConnected)) focusElement(playBtn, { smooth: false });
+    });
+  const closeRoomPanel = () => {
+    setRoomPanel(false);
+    poke();
+    refocusControls();
+  };
+  // The waiting card's Play without is the remote's next stop; when the wait ends, Play is.
+  let waitBtn: HTMLButtonElement | undefined;
+  createEffect(() => {
+    const w = waiting();
+    if (!TV) return;
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      const idle = !a || a === document.body || !a.isConnected || a === playBtn;
+      if (w && waitBtn?.isConnected && idle && !roomPanel()) focusElement(waitBtn, { smooth: false });
+      else if (!w) refocusControls();
+    });
+  });
   /** Phones held upright: the picture on top and the room under it (design doc §5.3). */
   const upright = createUprightPhone();
   const split = () => !!room() && upright();
@@ -1474,6 +1501,14 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       else if (m === "info") setInfo((v) => !v);
       return true;
     });
+    // Watch together on TV (#389): Blue opens (or closes) the Room panel.
+    const offRoomKey = onRemoteKey((e) => {
+      if (e.key !== "blue" || !room() || cast() || picker() || castSheet() || speedSheet() || qualitySheet() || startSheet()) return false;
+      if (roomPanel()) closeRoomPanel();
+      else setRoomPanel(true);
+      return true;
+    });
+    onCleanup(offRoomKey);
     const offBack = onBack(() => {
       if (picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet()) return false;
       // Back peels one layer at a time: seek preview → info → controls → leave.
@@ -1599,7 +1634,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         {(t) => <RoomToastView toast={t} />}
       </Show>
       <Show when={waiting() && rsnap()}>
-        {(sn) => <WaitingCard snap={sn()} onPlayWithout={() => room()?.sync.playWithout()} />}
+        {(sn) => <WaitingCard snap={sn()} onPlayWithout={() => room()?.sync.playWithout()} ref={(el) => (waitBtn = el)} />}
       </Show>
       <Show when={ripple()} keyed>
         {(r) => (
@@ -1710,6 +1745,9 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
             </Show>
           </div>
           <div class="pc__meta">
+            <Show when={TV && room()}>
+              <ColorKeySlot class="pc__keys" />
+            </Show>
             <Show when={rsnap()}>
               {(sn) => <RoomPill snap={sn()} onClick={() => setRoomPanel(true)} />}
             </Show>
@@ -1866,10 +1904,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
           snap={rsnap()!}
           fileId={Number(file!.id)}
           onLeave={leaveFromPanel}
-          onClose={() => {
-            setRoomPanel(false);
-            poke();
-          }}
+          onClose={closeRoomPanel}
         />
       </Show>
 

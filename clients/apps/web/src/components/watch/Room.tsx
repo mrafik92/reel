@@ -1,5 +1,5 @@
 import "../../styles/watch.css";
-import { createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { createEffect, createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import {
   Icon, SheetClose, focusElement, focusFirst, formatClock, keepFocusOnOverlayMove, onBack, overlayMount,
@@ -137,6 +137,25 @@ function InviteMore(props: { room: ActiveRoom; fileId: number; inRoom: number[];
   const [picked, setPicked] = createSignal<number[]>([]);
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
+  // The remote stays in the panel: on Back to the room at first, on the first person once loaded.
+  let root!: HTMLDivElement;
+  onMount(() => {
+    requestAnimationFrame(() => root && focusFirst(root));
+    // Back returns to the room's list, not out of the panel.
+    onCleanup(onBack(() => {
+      props.onDone();
+      return true;
+    }));
+  });
+  createEffect(() => {
+    if (!people()?.length) return;
+    requestAnimationFrame(() => {
+      const first = root?.querySelector<HTMLElement>(".wt-person");
+      if (first && (!root.contains(document.activeElement) || document.activeElement?.classList.contains("wt-more__back"))) {
+        focusElement(first, { smooth: false });
+      }
+    });
+  });
   const send = async () => {
     if (!picked().length || busy()) return;
     setBusy(true);
@@ -152,7 +171,7 @@ function InviteMore(props: { room: ActiveRoom; fileId: number; inRoom: number[];
     }
   };
   return (
-    <div class="wt-more" data-nav-group>
+    <div class="wt-more" ref={root} data-nav-group>
       <div class="wt-more__head">
         <button type="button" class="iconbtn wt-more__back" aria-label="Back to the room" onClick={props.onDone}>
           <Icon name="back" />
@@ -188,7 +207,15 @@ export function RoomBody(props: {
   bare?: boolean;
   onLeave: () => void;
 }): JSX.Element {
-  const [inviting, setInviting] = createSignal(false);
+  const [inviting, setInvitingRaw] = createSignal(false);
+  const setInviting = (v: boolean) => {
+    setInvitingRaw(v);
+    // Back from the invite list: on Invite someone again.
+    if (!v) requestAnimationFrame(() => {
+      const add = document.querySelector<HTMLElement>(".wt-panel .wt-addrow, .wt-phone .wt-addrow");
+      if (add) focusElement(add, { smooth: false });
+    });
+  };
   const me = () => props.snap.members.find((m) => m.id === props.snap.you);
   const isHost = () => !!me()?.host;
   const members = () => orderMembers(props.snap.members, props.snap.you);
@@ -246,7 +273,7 @@ export function RoomBody(props: {
           )}
         </For>
       </ul>
-      <button type="button" class="wt-addrow" onClick={() => setInviting(true)}>
+      <button type="button" class="wt-addrow" data-autofocus onClick={() => setInviting(true)}>
         <Icon name="plus" /> <span>Invite someone</span>
       </button>
       <div class="wt-sep" />

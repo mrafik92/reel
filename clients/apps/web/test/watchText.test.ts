@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  activityText, avatarColor, cleanTypedCode, endedText, formatRoomCode, joinErrorText, memberName, nameKey,
+  CODE_ALPHABET, CODE_DELETE, activityText, avatarColor, cleanTypedCode, codeKeyRows, endedText, formatRoomCode, joinErrorText, memberName, nameKey,
   normalizeRoomCode, orderMembers, presence, roomLink, toastWorthy, waitingTitle,
 } from "../src/lib/watchText";
 
@@ -17,6 +17,15 @@ describe("room codes (#388)", () => {
     expect(cleanTypedCode("k7q-4md")).toBe("K7Q4MD");
     // 0, 1, I, L and O are never in a code
     expect(cleanTypedCode("O0I1L K7Q4MDXYZ")).toBe("K7Q4MD");
+  });
+  test("the remote's key grid (#389): every code character once, delete last, four rows of eight", () => {
+    const rows = codeKeyRows(8);
+    expect(rows.length).toBe(4);
+    rows.forEach((r) => expect(r.length).toBe(8));
+    const flat = rows.flat();
+    expect(flat[flat.length - 1]).toBe(CODE_DELETE);
+    expect(flat.slice(0, -1).join("")).toBe(CODE_ALPHABET);
+    expect(codeKeyRows(31).map((r) => r.length)).toEqual([31, 1]);
   });
   test("room link, with and without hash routing", () => {
     expect(roomLink("https://reel.example/", "K7Q4MD", false)).toBe("https://reel.example/watch/K7Q-4MD");
