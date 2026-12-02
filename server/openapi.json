@@ -8439,7 +8439,7 @@
     },
     "/api/v1/watch/invitable": {
       "get": {
-        "summary": "Everyone who can open this title (D6), online people first: display name, online now, last\nseen. You must be able to open it yourself.",
+        "summary": "Everyone who can open this title (D6), online people first: display name, online now (a Reel\nsocket open), last seen. The same access rule as opening the title, so accounts with All\nlibraries are listed (#419). You must be able to open it yourself.",
         "operationId": "invitable",
         "parameters": [
           {
