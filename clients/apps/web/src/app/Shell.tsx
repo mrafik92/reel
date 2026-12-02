@@ -1,7 +1,8 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX, type ParentProps } from "solid-js";
 import { useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
 import { Icon, Sheet, focusElement, initTvNavigation, isFileOrigin, onBack, type IconName, type SheetOption } from "@reel/ui";
-import { HASH_ROUTING, MOCK, TV, href } from "../lib/mode";
+import { HASH_ROUTING, MOCK, NEXT, TV, href } from "../lib/mode";
+import { isStreamTab } from "../lib/typeTabs";
 import { afterLogin, authStatus, bootError, bootstrap, currentUser, finishedSigningIn, isAdmin, isSigningIn, logout, onAuthChange } from "../lib/auth";
 import { safeNext } from "../pages/Auth";
 import { connectEvents, disconnectEvents, downloadQueue, downloads, queueSummary } from "../lib/downloads";
@@ -305,7 +306,7 @@ export function Shell(props: ParentProps): JSX.Element {
         <Match when={authStatus() === "authed"}>
           <TopBar
             tabs={topTabs()}
-            overHero={loc.pathname === "/"}
+            overHero={isStreamTab(loc.pathname, NEXT)}
             searchCurrent={loc.pathname.indexOf("/search") === 0}
             username={currentUser()?.username}
             settingsPath={settingsPath()}

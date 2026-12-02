@@ -1,9 +1,10 @@
-import { createMemo, createResource, Match, Show, Switch, type JSX } from "solid-js";
-import { useNavigate } from "@solidjs/router";
+import { createEffect, createMemo, createResource, Match, Show, Switch, type JSX } from "solid-js";
+import { useLocation, useNavigate } from "@solidjs/router";
 import { homeFeedPager, loadHomeFeed } from "../api/homeFeed";
 import type { FeedType } from "../api/feed";
 import { homeStops, type HomeFeed } from "../lib/feed";
 import { TV } from "../lib/mode";
+import { browserRedirect } from "../lib/typeTabs";
 import { usePageFocus } from "../lib/focus";
 import { ErrorState, FirstRun, SkeletonRow } from "../components/States";
 import { ScrollRows } from "../components/next/ScrollRows";
@@ -21,6 +22,25 @@ import "../styles/next.css";
  */
 export default function NextHome(): JSX.Element {
   return <StreamHome type="all" />;
+}
+
+/**
+ * The Shows and Movies tabs with the `next` flag (#357, A131): Home's structure filtered to one type. A
+ * deep link into today's browser (`/movies?lib=2&genre=Drama`) goes on to `/movies/all` with its query.
+ */
+export function TypeTab(props: { type: "movie" | "show" }): JSX.Element {
+  const loc = useLocation();
+  const navigate = useNavigate();
+  const to = () => browserRedirect(loc);
+  createEffect(() => {
+    const t = to();
+    if (t) navigate(t, { replace: true });
+  });
+  return (
+    <Show when={!to()}>
+      <StreamHome type={props.type} />
+    </Show>
+  );
 }
 
 /** Home's structure for one feed type; the Shows and Movies tabs (#357) pass `show` / `movie`. */
@@ -76,7 +96,8 @@ function Feed(props: { feed: HomeFeed; type: FeedType }): JSX.Element {
           </div>
         }
       >
-        <TvRows stops={stops()} onNearEnd={more()} />
+        {/* Each tab remembers its own stop, tile and row positions (Back from a category lands on its tile). */}
+        <TvRows stops={stops()} onNearEnd={more()} memoryKey={props.type === "all" ? "home" : `tab:${props.type}`} />
       </Show>
     </Show>
   );

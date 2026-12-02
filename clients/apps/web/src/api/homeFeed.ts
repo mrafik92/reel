@@ -9,7 +9,7 @@ import { fromWireFeed, fromWireRow } from "../lib/feedWire";
 import { feedApi, type FeedType } from "./feed";
 
 export function loadHomeFeed(type: FeedType = "all"): Promise<HomeFeed> {
-  return feedApi.home(type).then(fromWireFeed);
+  return feedApi.home(type).then((f) => fromWireFeed(f, type));
 }
 
 export interface FeedPager {
@@ -55,5 +55,5 @@ export function createFeedPager(first: { rows: FeedRow[]; next?: string | null }
 
 /** The pager of the Home feed after its first page. */
 export function homeFeedPager(feed: HomeFeed, type: FeedType = "all"): FeedPager {
-  return createFeedPager(feed, (cursor) => feedApi.home(type, cursor).then((f) => ({ rows: f.rows.map(fromWireRow), next: f.next })));
+  return createFeedPager(feed, (cursor) => feedApi.home(type, cursor).then((f) => ({ rows: f.rows.map((r) => fromWireRow(r, type)), next: f.next })));
 }

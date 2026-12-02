@@ -34,8 +34,13 @@ describe("browse pages", () => {
       expect(isBrowsePath(p)).toBe(true);
     }
   });
+  test("the Shows and Movies tabs' browsers and category pages (#357)", () => {
+    for (const p of ["/movies/all", "/shows/all", "/movies/category/drama", "/shows/category/top-rated"]) {
+      expect(isBrowsePath(p)).toBe(true);
+    }
+  });
   test("title pages, the player, settings and the rest are not", () => {
-    for (const p of ["/item/1", "/vod/movie/1", "/play/1", "/downloads", "/requests", "/live", "/admin", "/settings/playback", "/my/other"]) {
+    for (const p of ["/item/1", "/vod/movie/1", "/play/1", "/downloads", "/requests", "/live", "/admin", "/settings/playback", "/my/other", "/movies/other", "/movies/category", "/my/category/x"]) {
       expect(isBrowsePath(p)).toBe(false);
     }
   });

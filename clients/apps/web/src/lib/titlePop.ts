@@ -28,7 +28,7 @@ export const POP_DEPTH = "titlePop";
 export const PHONE_QUERY = "(max-width: 760px)";
 
 /** Pages whose titles open as a pop-over. Everything else (player, admin, Downloads…) opens the page. */
-const BROWSE = /^\/(movies|shows|my|my\/list|search|discover|category\/[^/]+|person\/[^/]+)?\/?$/;
+const BROWSE = /^\/(movies|shows|(?:movies|shows)\/all|my|my\/list|search|discover|(?:movies\/|shows\/)?category\/[^/]+|person\/[^/]+)?\/?$/;
 
 export function isBrowsePath(pathname: string): boolean {
   return BROWSE.test(pathname);

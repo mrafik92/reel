@@ -340,9 +340,17 @@ function tiles(st: MockState, type: FeedType): WireFeedTile[] {
   const genres = lead.filter((g) => all.includes(g)).concat(all.filter((g) => !lead.includes(g)));
   const tile = (slug: string, label: string): WireFeedTile => ({ slug, label, style: styleOf(slug) });
   const out = genres.slice(0, 3).map((g) => tile(genreSlug(g), g));
-  for (const [slug, label] of COLLECTIONS) out.push(tile(slug, label));
+  // A collection needs a row's worth of titles of this type, as on the server: Shows has no Quick watch.
+  for (const [slug, label] of COLLECTIONS) if (rankedIn(st, type, collection(st, slug)).length >= MIN_ROW) out.push(tile(slug, label));
   for (const g of genres.slice(3)) out.push(tile(genreSlug(g), g === "Science Fiction" ? "Sci-Fi" : g === "Thriller" ? "Thrillers" : g));
   return out;
+}
+
+/** Which titles a computed collection (Quick watch, Top rated, New on Reel) holds. */
+function collection(st: MockState, slug: string): (t: MockTitle) => boolean {
+  if (slug === "quick-watch") return (t) => t.kind === "movie" && !!t.runtime_s && t.runtime_s <= 100 * 60;
+  if (slug === "top-rated") return (t) => (t.rating ?? 0) >= 8;
+  return (t) => st.now - t.added_at < 30 * DAY;
 }
 
 const PAIR_NAMES: Record<string, string> = {
@@ -355,11 +363,7 @@ function categoryPage(st: MockState, slug: string, type: FeedType): { label: str
   const coll = COLLECTIONS.find(([s]) => s === slug);
   if (!genre && !coll) return null;
   const label = coll ? coll[1] : genre === "Science Fiction" ? "Sci-Fi" : genre!;
-  const pred = (t: MockTitle): boolean =>
-    genre ? t.all_genres.includes(genre)
-    : slug === "quick-watch" ? t.kind === "movie" && !!t.runtime_s && t.runtime_s <= 100 * 60
-    : slug === "top-rated" ? (t.rating ?? 0) >= 8
-    : st.now - t.added_at < 30 * DAY;
+  const pred = genre ? (t: MockTitle): boolean => t.all_genres.includes(genre) : collection(st, slug);
   const ranked = rankedIn(st, type, pred);
   const used = new Map<string, number>();
   const rows: WireFeedRow[] = [];

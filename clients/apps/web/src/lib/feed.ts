@@ -72,6 +72,10 @@ export interface FeedTile {
   slug: string;
   label: string;
   style: string;
+  /** In-app href the tile opens; the category page of `slug` when absent. */
+  href?: string;
+  /** The Shows and Movies tabs' first tile: it opens today's browser, not a category (#357). */
+  browser?: boolean;
 }
 
 export interface HomeFeed {
