@@ -35,6 +35,8 @@ pub struct PlaybackPrefs {
     pub prefer_sdh: bool,
     /// Allow picking image subtitles (PGS/VobSub) that must be burned into the video.
     pub burn_in_image_subs: bool,
+    /// Don't show Watch together invites (#376); people can still join with a code.
+    pub mute_watch_invites: bool,
 }
 
 impl Default for PlaybackPrefs {
@@ -45,6 +47,7 @@ impl Default for PlaybackPrefs {
             subtitle_languages: vec!["en".into()],
             prefer_sdh: false,
             burn_in_image_subs: false,
+            mute_watch_invites: false,
         }
     }
 }
@@ -361,6 +364,7 @@ mod tests {
             subtitle_languages: subs.iter().map(|s| s.to_string()).collect(),
             prefer_sdh: false,
             burn_in_image_subs: false,
+            mute_watch_invites: false,
         }
     }
     fn sel(streams: &[StreamInfo], p: &PlaybackPrefs, orig: Option<&str>) -> Selected {
