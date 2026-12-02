@@ -2765,7 +2765,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Leave the room on every device (the player keeps playing alone). */
+        /**
+         * Leave the room on every device (the player keeps playing alone). A room everyone left ends at
+         *     once.
+         */
         delete: operations["leave_room"];
         options?: never;
         head?: never;
@@ -4840,6 +4843,9 @@ export interface components {
             ready: boolean;
             /** @enum {string} */
             t: "status";
+        } | {
+            /** @enum {string} */
+            t: "leave";
         };
         /** @description A room with its members and recent activity. */
         RoomInfo: {
@@ -11653,7 +11659,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too many rooms (2 per host, 50 per server) */
+            /** @description Too many rooms (2 with people in them per host, 50 per server) */
             429: {
                 headers: {
                     [name: string]: unknown;

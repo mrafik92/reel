@@ -342,9 +342,14 @@ export class RoomSync {
     this.send({ t: "play_without" });
   }
 
-  /** Leave: close the socket and stop following. The player keeps its state. */
+  /**
+   * Leave on purpose: say so (`leave`), close the socket and stop following. The player keeps its
+   * state. A room everyone left this way ends at once; one whose socket only dropped waits 5 minutes
+   * (#418).
+   */
   leave(): void {
     if (this.stopped) return;
+    this.send({ t: "leave" });
     this.stop();
     this.connection = "ended";
     this.changed();

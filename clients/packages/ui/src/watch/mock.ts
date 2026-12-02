@@ -248,7 +248,9 @@ export class MockRoom {
         p.status = { pos: m.pos, buffering: m.buffering, ready: m.ready };
         if (was.buffering !== m.buffering || was.ready !== m.ready) this.updateWaiting();
         return;
-      }
+      }      case "leave":
+        this.disconnect(p, false);
+        return;
     }
   }
 

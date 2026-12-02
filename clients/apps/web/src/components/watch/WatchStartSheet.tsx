@@ -13,8 +13,8 @@ import { InvitePicker, WaitSwitch, copyRoomLink, createInvitable } from "./Room"
 /**
  * Start a room (#388, design doc §5.3): who to invite (everyone who can open the title, online
  * first), the room code with Copy link, the waiting switch, and Start, which opens the player in the
- * room. The room is only made when it's needed (Copy link or Start): rooms count against the host's
- * limit of two until they close.
+ * room. The room is only made when it's needed (Copy link or Start), and Start reuses the one Copy
+ * link made, so the link already sent stays good.
  *
  * `itemId`: the film, or the episode Play would start. From the player (`onStarted`), the room starts
  * where the player is and the page stays; from a title page it starts at the resume point and the

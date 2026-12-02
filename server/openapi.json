@@ -8525,7 +8525,7 @@
             }
           },
           "429": {
-            "description": "Too many rooms (2 per host, 50 per server)",
+            "description": "Too many rooms (2 with people in them per host, 50 per server)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8820,7 +8820,7 @@
     },
     "/api/v1/watch/rooms/{id}/me": {
       "delete": {
-        "summary": "Leave the room on every device (the player keeps playing alone).",
+        "summary": "Leave the room on every device (the player keeps playing alone). A room everyone left ends at\nonce.",
         "operationId": "leave_room",
         "parameters": [
           {
@@ -15378,6 +15378,21 @@
                 "type": "string",
                 "enum": [
                   "status"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "This connection leaves on purpose (Leave room, or closing the player) before it closes the\nsocket. A socket that closes without it counts as dropped: the room waits 5 minutes for it.",
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "t": {
+                "type": "string",
+                "enum": [
+                  "leave"
                 ]
               }
             }

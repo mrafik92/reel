@@ -112,7 +112,8 @@ Members report `buffering` when their player stalls and `ready` when it can play
 - **Speed** (0.5×–2×) is per member and off in a room: the player menu hides it.
 - **Audio, subtitles and quality** stay per member.
 - **Leaving the player** leaves the room. "Leave room" in the Room panel does the same without closing the
-  player.
+  player. Both say so on the socket (`leave`, §4.3), so a room everyone left ends at once (§4.4, #418).
+  A reload or a closed tab can't be told apart in the browser, so those only drop the socket.
 
 ## 4. Server
 
@@ -159,6 +160,7 @@ socket; unknown or malformed frames are ignored):
 | `{"t":"next"}` | The room moves to the next episode (same show, next by season and episode). Ignored when there is none or the sender can't open it; members who can't open it get `ended{access}` |
 | `{"t":"play_without"}` | Ends a wait; the waited-for members catch up by themselves |
 | `{"t":"status","pos":<s>,"buffering":<bool>,"ready":<bool>}` | Every 2 s or on change. `ready`: the player can play. A member counts as ready for a wait when `ready` and not `buffering` and `pos` is within 3 s of the room's position |
+| `{"t":"leave"}` | This connection leaves on purpose (Leave room, closing the player); the server closes the socket without `ended`. Never dropped by the frame limit. A socket that closes without it counts as dropped (§4.4) (#418) |
 
 Server → client:
 
@@ -169,7 +171,7 @@ Server → client:
 | `{"t":"state","room":<Room>}` | On every change of the room; ignore one with a lower `rev` than the last applied |
 | `{"t":"members","members":[<Member>]}` | When anyone's status, position or device changes, at most once a second |
 | `{"t":"activity","entry":<Activity>}` | Each action, join, leave or removal |
-| `{"t":"ended","reason":"kicked"\|"closed"\|"access"\|"restart"}` | The room ended for this member; the socket closes after it. `closed`: nobody was in the room for 5 min; `access`: lost access to the title, account disabled or session revoked (checked every `ws_recheck_secs`); `restart`: the server is stopping |
+| `{"t":"ended","reason":"kicked"\|"closed"\|"access"\|"restart"}` | The room ended for this member; the socket closes after it. `closed`: everyone left, the people who dropped off didn't come back within 5 min, or the host started another room while this one was empty; `access`: lost access to the title, account disabled or session revoked (checked every `ws_recheck_secs`); `restart`: the server is stopping |
 
 - `Room` = `{"id","code","host":"<member_id>","file_id","item_id","state":"playing"|"paused"|"waiting","waiting_for":["<member_id>"],"position_s","at_server_ms","rev","wait_for_buffering"}`.
   Target: `position_s + (server_now − at_server_ms)/1000` while `playing`, else `position_s`. `host` is empty
@@ -207,9 +209,15 @@ per-room access check at connect time, and a room socket that dies only affects 
 
 - Rooms live in memory. A server restart ends them; the players keep playing alone and show "The room
   ended".
-- A room ends 5 min after its last member leaves. When the host leaves, the member who joined earliest
-  becomes host.
-- At most 8 members per room, 2 rooms per user (as host), 50 rooms per server.
+- **When a room ends (#418, ARCHITECTURE A136).** A room nobody is connected to ends **at once** when everyone
+  left on purpose (`leave` on the socket, or `DELETE /watch/rooms/{id}/me`). It waits **5 min** only for people
+  who may come back: a member whose socket closed without `leave` (network loss, a reload, a closed tab, the TV
+  asleep) and someone admitted who hasn't connected yet (the host of a new room, a person who just joined by
+  code or invite). Leaving on purpose takes a person off that list, even if another of their devices dropped
+  earlier. When the host leaves, the member who joined earliest becomes host.
+- At most 8 members per room, 50 rooms per server, and 2 rooms **with people in them** per host. Empty rooms
+  never count, and creating a room first ends the host's own empty rooms (audited as `watch_room_end`,
+  `why: replaced`). The 429 says what to do: leave one of those rooms first.
 - Room id: 128-bit random. Code: 6 characters from an alphabet without look-alikes (`K7Q-4MD`), valid while
   the room lives. Join attempts by code: 10 a minute per user, then 429.
 - Commands: 10 a second per member, then dropped.
@@ -303,8 +311,9 @@ Production CSS keeps to Chromium 68 (A7): no flex `gap` or `inset` as in the moc
 
 - *Watch together* on the title page is one of the round actions next to Play (the title sheet's style, A118),
   not a wide button. In the player it is an icon in the control row until a room starts, then **Room**.
-- The start sheet shows the code as `– – –` until *Copy link* makes the room (Start makes it otherwise): rooms
-  count against the host's limit of two until they close, so opening the sheet doesn't make one.
+- The start sheet shows the code as `– – –` until *Copy link* makes the room (Start makes it otherwise), so
+  opening the sheet doesn't make one. Start reuses the room *Copy link* made for the same title, so the link
+  already sent stays good.
 - The waiting card says how far behind a member is ("Buffering · 12 s behind"); the protocol has no buffering
   percentage.
 - The Room panel lists the last four actions (eight on a phone held upright), so *Leave room* stays in view.

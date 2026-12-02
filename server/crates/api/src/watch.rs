@@ -7,7 +7,7 @@
 //!
 //! Room socket (`/watch/rooms/{id}/socket?ticket=…`, JSON text frames, `t` is the type):
 //! client → server `ping{c}`, `play`, `pause`, `seek{pos}`, `skip{pos,kind}`, `next`,
-//! `play_without`, `status{pos,buffering,ready}`; server → client `hello`, `pong{c,s}`,
+//! `play_without`, `status{pos,buffering,ready}`, `leave`; server → client `hello`, `pong{c,s}`,
 //! `state{room}`, `members{members}`, `activity{entry}`, `ended{reason}`
 //! ([`RoomClientMessage`], [`RoomServerMessage`]; design doc §4.3).
 
@@ -45,7 +45,8 @@ use crate::{
 
 /// Rooms on the server at once.
 pub const MAX_ROOMS: usize = 50;
-/// Rooms one user may host at once.
+/// Rooms with people in them one user may host at once. Empty rooms don't count, and creating a
+/// room ends the host's own empty rooms (#418, A136).
 pub const MAX_ROOMS_PER_HOST: usize = 2;
 /// Join attempts by code per user per minute.
 pub const CODE_JOINS_PER_MINUTE: usize = 10;
@@ -116,7 +117,8 @@ fn normalize_code(code: &str) -> String {
 pub enum EndReason {
     /// The host removed this member.
     Kicked,
-    /// The room closed (nobody left for 5 minutes).
+    /// The room closed: everyone left, or the people who dropped off didn't come back within
+    /// 5 minutes.
     Closed,
     /// The member lost access to the title, their account was disabled or their session revoked.
     Access,
@@ -151,6 +153,9 @@ pub enum RoomClientMessage {
         buffering: bool,
         ready: bool,
     },
+    /// This connection leaves on purpose (Leave room, or closing the player) before it closes the
+    /// socket. A socket that closes without it counts as dropped: the room waits 5 minutes for it.
+    Leave,
 }
 
 /// Messages the server sends on the room socket.
@@ -339,6 +344,14 @@ impl WatchHub {
             .unwrap_or_else(|e| e.into_inner())
             .remove(id);
     }
+}
+
+/// The 429 when the host already has [`MAX_ROOMS_PER_HOST`] rooms with people in them: what to do.
+fn too_many_rooms_text() -> String {
+    format!(
+        "You're already hosting {MAX_ROOMS_PER_HOST} watch-together rooms with people in them. \
+         Leave one of them first (Room, then Leave room, in its player), then start this one."
+    )
 }
 
 fn room_err(e: RoomError) -> ApiError {
@@ -698,7 +711,7 @@ async fn invite_users(
         (status = 200, body = RoomJoined),
         (status = 400, body = ErrorBody),
         (status = 404, description = "No such file, or not visible to you", body = ErrorBody),
-        (status = 429, description = "Too many rooms (2 per host, 50 per server)", body = ErrorBody)
+        (status = 429, description = "Too many rooms (2 with people in them per host, 50 per server)", body = ErrorBody)
     )
 )]
 pub async fn create_room(
@@ -714,21 +727,33 @@ pub async fn create_room(
     let title = title_of(&st, item_id).await;
     let ticket = issue_ticket(&st, &u)?;
     let now = now_ms();
-    let cell = {
+    let mut replaced = Vec::new();
+    let made = 'made: {
         let mut rooms = st.watch.rooms.lock().unwrap_or_else(|e| e.into_inner());
-        if rooms.len() >= MAX_ROOMS {
-            return Err(ApiError::TooManyRequests(
-                "too many watch-together rooms on this server; try again later".into(),
-            ));
-        }
+        // The host's own empty rooms end first: they never block a new one (#418, A136).
+        rooms.retain(|_, c| {
+            let mut l = c.lock();
+            if l.ended || l.room.host_user() != u.id() || l.room.member_count() > 0 {
+                return true;
+            }
+            l.ended = true;
+            replaced.push((l.room.id().to_string(), c.clone()));
+            false
+        });
         let hosting = rooms
             .values()
-            .filter(|c| c.lock().room.host_user() == u.id())
+            .filter(|c| {
+                let l = c.lock();
+                l.room.host_user() == u.id() && l.room.member_count() > 0
+            })
             .count();
         if hosting >= MAX_ROOMS_PER_HOST {
-            return Err(ApiError::TooManyRequests(format!(
-                "you already host {MAX_ROOMS_PER_HOST} rooms; leave one first"
-            )));
+            break 'made Err(ApiError::TooManyRequests(too_many_rooms_text()));
+        }
+        if rooms.len() >= MAX_ROOMS {
+            break 'made Err(ApiError::TooManyRequests(
+                "too many watch-together rooms on this server; try again later".into(),
+            ));
         }
         let code = loop {
             let c = new_code();
@@ -763,8 +788,20 @@ pub async fn create_room(
             tx,
         });
         rooms.insert(id, cell.clone());
-        cell
+        Ok(cell)
     };
+    for (old, c) in replaced {
+        c.end(None, Some(EndReason::Closed));
+        audit_room(
+            &st,
+            &u.user,
+            "watch_room_end",
+            &old,
+            json!({ "host_user_id": u.id(), "why": "replaced" }),
+        )
+        .await;
+    }
+    let cell = made?;
     let id = cell.lock().room.id().to_string();
     tokio::spawn(run_room(st.clone(), cell.clone()));
     audit_room(
@@ -860,6 +897,8 @@ pub async fn join_room(
             return Err(room_err(RoomError::Full));
         }
         l.invites.remove(&u.id());
+        // their player connects next: an empty room waits for them (A136)
+        l.room.expect(u.id(), now_ms());
         (l.admitted.insert(u.id()), l.room.id().to_string())
     };
     if first {
@@ -973,7 +1012,8 @@ pub async fn patch_room(
     Ok(Json(l.room.view()))
 }
 
-/// Leave the room on every device (the player keeps playing alone).
+/// Leave the room on every device (the player keeps playing alone). A room everyone left ends at
+/// once.
 #[utoipa::path(
     delete,
     path = "/watch/rooms/{id}/me",
@@ -986,20 +1026,16 @@ pub async fn leave_room(
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
     let cell = admitted_room(&st, &id, u.id())?;
-    let mut l = cell.lock();
-    let now = now_ms();
-    let mine: Vec<MemberId> = l
-        .room
-        .member_ids()
-        .into_iter()
-        .filter(|m| l.room.member_user(m) == Some(u.id()))
-        .collect();
-    for m in &mine {
-        let change = l.room.leave(m, now);
+    {
+        let mut l = cell.lock();
+        let now = now_ms();
+        let (mine, change) = l.room.leave_user(u.id(), now);
         cell.publish(&mut l, change, now);
+        l.admitted.remove(&u.id());
+        cell.end(Some(mine), None);
     }
-    l.admitted.remove(&u.id());
-    cell.end(Some(mine), None);
+    // everyone left on purpose: the room ends now, not in 5 minutes (A136)
+    end_if_expired(&st, &cell).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1222,7 +1258,7 @@ async fn run_member(
         }
     };
     if !send_text(&mut socket, &hello).await {
-        leave(&cell, &me);
+        dropped(&cell, &me);
         return;
     }
     let mut budget = Budget(VecDeque::new());
@@ -1243,8 +1279,9 @@ async fn run_member(
             _ = alive_tick.tick() => {
                 let file_id = cell.lock().room.file_id();
                 if !still_allowed(&st, user.id, session_id, file_id).await {
-                    leave(&cell, &me);
+                    left(&cell, &me);
                     send_ended(&mut socket, Some(EndReason::Access)).await;
+                    end_if_expired(&st, &cell).await;
                     return;
                 }
             }
@@ -1282,12 +1319,19 @@ async fn run_member(
             },
             msg = socket.recv() => match msg {
                 Some(Ok(Message::Text(text))) => {
-                    if !budget.take() {
-                        continue;
-                    }
                     let Ok(msg) = serde_json::from_str::<RoomClientMessage>(text.as_str()) else {
                         continue;
                     };
+                    // leaving is never dropped by the budget
+                    if msg == RoomClientMessage::Leave {
+                        left(&cell, &me);
+                        send_ended(&mut socket, None).await;
+                        end_if_expired(&st, &cell).await;
+                        return;
+                    }
+                    if !budget.take() {
+                        continue;
+                    }
                     if let Some(reply) = handle(&st, &cell, &user, &me, msg).await
                         && !send_text(&mut socket, &reply).await
                     {
@@ -1299,16 +1343,27 @@ async fn run_member(
             },
         }
     }
-    leave(&cell, &me);
+    // closed without `leave` (a reload, a closed tab, the network, a TV asleep): the room waits
+    dropped(&cell, &me);
 }
 
-fn leave(cell: &RoomCell, me: &str) {
+/// This connection left on purpose (`leave`, lost access).
+fn left(cell: &RoomCell, me: &str) {
+    part(cell, me, Room::leave);
+}
+
+/// This connection went away without leaving: an empty room waits for it (A136).
+fn dropped(cell: &RoomCell, me: &str) {
+    part(cell, me, Room::drop_member);
+}
+
+fn part(cell: &RoomCell, me: &str, how: fn(&mut Room, &str, i64) -> Change) {
     let mut l = cell.lock();
     if !l.room.is_member(me) {
         return;
     }
     let now = now_ms();
-    let change = l.room.leave(me, now);
+    let change = how(&mut l.room, me, now);
     cell.publish(&mut l, change, now);
 }
 
@@ -1342,6 +1397,8 @@ async fn handle(
             next(st, cell, user, me).await;
             return None;
         }
+        // handled by the socket loop
+        RoomClientMessage::Leave => return None,
         RoomClientMessage::Play => Command::Play,
         RoomClientMessage::Pause => Command::Pause,
         RoomClientMessage::PlayWithout => Command::PlayWithout,
@@ -1390,17 +1447,11 @@ async fn next(st: &AppState, cell: &RoomCell, user: &User, me: &str) {
     };
     l.title = title;
     cell.publish(&mut l, change, now);
-    let gone: Vec<MemberId> = l
-        .room
-        .member_ids()
-        .into_iter()
-        .filter(|m| l.room.member_user(m).is_some_and(|u| lost.contains(&u)))
-        .collect();
-    for m in &gone {
-        let change = l.room.leave(m, now);
-        cell.publish(&mut l, change, now);
-    }
+    let mut gone: Vec<MemberId> = Vec::new();
     for u in &lost {
+        let (ids, change) = l.room.leave_user(*u, now);
+        cell.publish(&mut l, change, now);
+        gone.extend(ids);
         l.admitted.remove(u);
         l.invites.remove(u);
     }
@@ -1409,41 +1460,53 @@ async fn next(st: &AppState, cell: &RoomCell, user: &User, me: &str) {
     }
 }
 
-/// A room's timers: buffering and wait deadlines, throttled `members` messages, and the end
-/// 5 minutes after the last member left.
+/// Ends the room when nobody is in it and nobody is expected back ([`Room::expired`]): at once
+/// after everyone left on purpose, 5 minutes after the last drop otherwise (#418, A136). Every
+/// socket still open hears `ended{closed}`; audited as `watch_room_end`. `true` when it ended.
+async fn end_if_expired(st: &AppState, cell: &RoomCell) -> bool {
+    let now = now_ms();
+    let ended = {
+        let mut l = cell.lock();
+        if l.ended || !l.room.expired(now) {
+            return false;
+        }
+        l.ended = true;
+        (l.room.id().to_string(), l.room.host_user())
+    };
+    let (id, host) = ended;
+    // the registry's lock is taken after the room's is released (create locks registry → room)
+    st.watch.remove(&id);
+    cell.end(None, Some(EndReason::Closed));
+    st.auth
+        .audit(
+            None,
+            None,
+            "watch_room_end",
+            Some(&id),
+            json!({ "host_user_id": host, "why": "empty" }),
+            None,
+        )
+        .await;
+    true
+}
+
+/// A room's timers: buffering and wait deadlines, throttled `members` messages, and the end once
+/// it is empty and nobody is expected back.
 async fn run_room(st: AppState, cell: Arc<RoomCell>) {
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tick.tick().await;
         let now = now_ms();
-        let ended = {
+        {
             let mut l = cell.lock();
             if l.ended {
                 return;
             }
             let change = l.room.tick(now);
             cell.publish(&mut l, change, now);
-            if l.room.expired(now) {
-                l.ended = true;
-                Some((l.room.id().to_string(), l.room.host_user()))
-            } else {
-                None
-            }
-        };
-        if let Some((id, host)) = ended {
-            st.watch.remove(&id);
-            cell.end(None, Some(EndReason::Closed));
-            st.auth
-                .audit(
-                    None,
-                    None,
-                    "watch_room_end",
-                    Some(&id),
-                    json!({ "host_user_id": host }),
-                    None,
-                )
-                .await;
+        }
+        if end_if_expired(&st, &cell).await {
             return;
         }
     }
@@ -1489,6 +1552,8 @@ mod tests {
                 ..
             }
         ));
+        let m: RoomClientMessage = serde_json::from_str(r#"{"t":"leave"}"#).unwrap();
+        assert_eq!(m, RoomClientMessage::Leave);
         let m: RoomClientMessage = serde_json::from_str(r#"{"t":"ping","c":12345}"#).unwrap();
         assert_eq!(m, RoomClientMessage::Ping { c: 12345.0 });
         assert_eq!(

@@ -186,8 +186,11 @@ function drop(r: ActiveRoom): void {
 }
 
 /**
- * Leave the room on this device: its socket closes, which the server counts as leaving. The player
- * keeps playing alone. (`DELETE /watch/rooms/{id}/me` would leave on every device.)
+ * Leave the room on this device, on purpose: `RoomSync` sends `leave`, then closes the socket, so a
+ * room everyone left ends at once (#418). Leaving the player (Back, another page, another title)
+ * comes here. A reload or a closed tab can't be told apart in the browser, so those only drop the
+ * socket and the room waits 5 minutes for this device. The player keeps playing alone.
+ * (`DELETE /watch/rooms/{id}/me` would leave on every device.)
  */
 export function leaveRoom(): void {
   const r = room();
@@ -204,9 +207,9 @@ export function consumeAutoplay(r: ActiveRoom): boolean {
 // ---- creating from the start sheet ------------------------------------------------------------
 
 /**
- * A room made before Start (Copy link asks for a code). Rooms count against the host's limit of
- * two until they close, five minutes after they empty, so the sheet reuses this one for the same
- * title instead of making another.
+ * A room made before Start (Copy link asks for a code). Start reuses it for the same title, so the
+ * link already sent stays good; making a room for another title ends this one while it's still
+ * empty (the server ends the host's empty rooms on create, #418).
  */
 let prepared: { key: string; joined: RoomJoined; at: number } | undefined;
 const PREPARED_MS = 4 * 60_000;
