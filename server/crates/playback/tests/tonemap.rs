@@ -34,8 +34,12 @@ fn untagged_matrix_pq_source(dir: &Path) -> PathBuf {
             "-i",
             "testsrc=size=320x240:rate=25:duration=2",
         ])
-        .args(["-c:v", "libx264", "-g", "25", "-pix_fmt", "yuv420p"])
-        .args(["-color_primaries", "bt2020", "-color_trc", "smpte2084"]);
+        // tagged on the frames: newer ffmpeg ignores `-color_primaries`/`-color_trc` here
+        .args([
+            "-vf",
+            "setparams=color_primaries=bt2020:color_trc=smpte2084",
+        ])
+        .args(["-c:v", "libx264", "-g", "25", "-pix_fmt", "yuv420p"]);
     common::ffmpeg_fixture(c, &dir.join("pq-no-matrix.mkv"))
 }
 

@@ -114,7 +114,9 @@ fn baked_dv5(p: &BuildParams<'_>) -> bool {
 /// Software HDR → SDR chain. The input transfer, primaries and matrix are pinned from the probed
 /// HDR kind instead of trusting the frame tags: with an untagged matrix zscale has "no path between
 /// colorspaces" and every segment fails (#410). Every HDR kind Reel tone-maps is BT.2020
-/// non-constant luminance (Dolby Vision only as profile 8.1), except a baked profile 5.
+/// non-constant luminance (Dolby Vision only as profile 8.1), except a baked profile 5. The linear
+/// output keeps BT.2020 primaries explicitly: since ffmpeg 7.1 zscale takes unset output properties
+/// from the frame, and pinned BT.2020 → untagged has no path either.
 fn sw_tonemap(p: &BuildParams<'_>) -> String {
     let input = match p.source_hdr {
         Hdr::Hlg => "tin=arib-std-b67:pin=bt2020:min=bt2020nc",
@@ -122,7 +124,7 @@ fn sw_tonemap(p: &BuildParams<'_>) -> String {
         _ => "tin=smpte2084:pin=bt2020:min=bt2020nc",
     };
     format!(
-        "zscale={input}:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+        "zscale={input}:t=linear:npl=100:p=bt2020,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
     )
 }
 
@@ -667,7 +669,7 @@ mod tests {
         );
     }
 
-    const TONEMAP_TAIL: &str = "t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
+    const TONEMAP_TAIL: &str = "t=linear:npl=100:p=bt2020,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
 
     #[test]
     fn software_tonemap_chain() {
