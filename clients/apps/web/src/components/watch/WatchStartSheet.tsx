@@ -3,9 +3,11 @@ import { Portal } from "solid-js/web";
 import { useNavigate } from "@solidjs/router";
 import { TV } from "../../lib/mode";
 import { Icon, SheetClose, episodeCode, focusElement, focusFirst, keepFocusOnOverlayMove, onBack, overlayMount } from "@reel/ui";
-import { api } from "../../api";
+import { ApiError, api } from "../../api";
 import { prepareRoom, startRoom } from "../../lib/watch";
-import { formatRoomCode } from "../../lib/watchText";
+import { formatRoomCode, isTooManyRooms } from "../../lib/watchText";
+import { ROOMS_PATH } from "../../lib/watchRooms";
+import { href } from "../../lib/mode";
 import { resumePosition } from "../../lib/episodeSegments";
 import { playHref, toPath } from "../../lib/links";
 import { InvitePicker, WaitSwitch, copyRoomLink } from "./Room";
@@ -37,6 +39,12 @@ export function WatchStartSheet(props: {
   const [code, setCode] = createSignal<string>();
   const [busy, setBusy] = createSignal<"" | "code" | "start">("");
   const [error, setError] = createSignal("");
+  /** The host's limit of two (#417): the error links to the Rooms page. */
+  const [tooMany, setTooMany] = createSignal(false);
+  const fail = (e: unknown, fallback: string) => {
+    setError(e instanceof Error ? e.message : fallback);
+    setTooMany(e instanceof ApiError && isTooManyRooms(e.status, e.message));
+  };
 
   const body = () => {
     const it = item()!;
@@ -60,7 +68,7 @@ export function WatchStartSheet(props: {
       // A TV has no clipboard: the code on screen is what people type.
       if (!TV) await copyRoomLink(code()!);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't make a room");
+      fail(e, "Couldn't make a room");
     } finally {
       setBusy("");
     }
@@ -79,7 +87,7 @@ export function WatchStartSheet(props: {
       props.onClose();
       navigate(toPath(playHref(it, { file: Number(file()!.id) })));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't start the room");
+      fail(e, "Couldn't start the room");
       setBusy("");
     }
   };
@@ -161,6 +169,11 @@ export function WatchStartSheet(props: {
                 onChange={setWait}
               />
               <Show when={error()}><p class="wt-note wt-note--bad" role="alert">{error()}</p></Show>
+              <Show when={tooMany()}>
+                <a class="btn btn--sm wt-start__rooms" href={href(ROOMS_PATH)} onClick={() => props.onClose()}>
+                  <Icon name="users" /> <span>See your rooms</span>
+                </a>
+              </Show>
               <div class="wt-start__foot">
                 <button type="button" class="btn btn--primary btn--lg wt-start__go" disabled={!item() || busy() !== ""} onClick={() => void start()}>
                   <Icon name="play" />
