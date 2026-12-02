@@ -8437,6 +8437,549 @@
         }
       }
     },
+    "/api/v1/watch/invitable": {
+      "get": {
+        "summary": "Everyone who can open this title (D6), online people first: display name, online now, last\nseen. You must be able to open it yourself.",
+        "operationId": "invitable",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InvitablePerson"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/rooms": {
+      "post": {
+        "summary": "Start a room on a library title; the caller is host. Returns the room and a socket ticket.",
+        "operationId": "create_room",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRoom"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomJoined"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such file, or not visible to you",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many rooms (2 per host, 50 per server)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/rooms/join": {
+      "post": {
+        "summary": "Join a room by its code, or by its id from an invite (30 minutes). Checks that you can open the\ntitle. Code attempts: 10 a minute per user.",
+        "operationId": "join_room",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRoom"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomJoined"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host removed you",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room, no invite, or no access to its title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The room is full (8)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many code attempts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/rooms/{id}": {
+      "get": {
+        "summary": "A room you joined: its state, members and recent activity.",
+        "operationId": "get_room",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Switch waiting for buffering (host only).",
+        "operationId": "patch_room",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchRoom"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomView"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/rooms/{id}/invite": {
+      "post": {
+        "summary": "Invite more people (any member). Only people who can open the title are invited; each gets a\n`watch_invite` event on their own `/events` (unless they muted invites).",
+        "operationId": "invite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invited"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/rooms/{id}/kick": {
+      "post": {
+        "summary": "Remove someone from the room (host only). They can't join again unless the host invites them.",
+        "operationId": "kick",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KickBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/rooms/{id}/me": {
+      "delete": {
+        "summary": "Leave the room on every device (the player keeps playing alone).",
+        "operationId": "leave_room",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/rooms/{id}/socket": {
+      "get": {
+        "summary": "The room socket: JSON text frames, `t` is the type ([`RoomClientMessage`] in,\n[`RoomServerMessage`] out). Authenticate with `?ticket=` from `POST /watch/rooms/{id}/ticket`;\nthe session token is never accepted in the URL. Counts against the 8 sockets per user. Closed\nwith `ended{access}` when the session is revoked, the account disabled or access to the title\nlost.",
+        "operationId": "room_socket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ticket",
+            "in": "query",
+            "description": "Single-use ticket from `POST /watch/rooms/{id}/ticket` (or from create / join).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "WebSocket upgrade; frames are JSON RoomClientMessage / RoomServerMessage"
+          },
+          "401": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The host removed you",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such room, not joined, or no access to its title",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The room is full",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many open sockets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/watch/rooms/{id}/ticket": {
+      "post": {
+        "summary": "A single-use, 60-second ticket for the room socket (counts like an `/events` ticket).",
+        "operationId": "room_ticket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WsTicket"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/webhooks/arr": {
       "post": {
         "summary": "Radarr/Sonarr webhook receiver. Imported/removed files trigger a targeted library rescan.",
@@ -8792,6 +9335,53 @@
             ]
           }
         }
+      },
+      "Activity": {
+        "type": "object",
+        "description": "One line of the room's activity (\"Sam paused at 1:01:50\"). For `join`, `leave` and `kick`,\n`from` / `name` are the member who joined, left or was removed.",
+        "required": [
+          "from",
+          "name",
+          "kind",
+          "pos",
+          "at_ms"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Server milliseconds."
+          },
+          "from": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ActivityKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pos": {
+            "type": "number",
+            "format": "double",
+            "description": "Seconds into the title where it happened (the new position for a seek or skip)."
+          }
+        }
+      },
+      "ActivityKind": {
+        "type": "string",
+        "enum": [
+          "play",
+          "pause",
+          "seek",
+          "skip_intro",
+          "skip_credits",
+          "next",
+          "play_without",
+          "join",
+          "leave",
+          "kick"
+        ]
       },
       "AddDeviceRequest": {
         "type": "object",
@@ -10058,6 +10648,50 @@
           }
         }
       },
+      "CreateRoom": {
+        "type": "object",
+        "required": [
+          "file_id"
+        ],
+        "properties": {
+          "file_id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A library file (no IPTV VOD, no Live TV)."
+          },
+          "invite": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Users to invite."
+          },
+          "item_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The episode, for a multi-episode file (default: the file's own item)."
+          },
+          "position_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Where the room starts, in seconds (default 0)."
+          },
+          "wait_for_buffering": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Pause the room while a member buffers (default on)."
+          }
+        }
+      },
       "CreateUserBody": {
         "type": "object",
         "required": [
@@ -10912,6 +11546,16 @@
             "format": "int64"
           }
         }
+      },
+      "EndReason": {
+        "type": "string",
+        "description": "Why the room ended for a member.",
+        "enum": [
+          "kicked",
+          "closed",
+          "access",
+          "restart"
+        ]
       },
       "EpgChannel": {
         "type": "object",
@@ -11827,6 +12471,51 @@
           }
         }
       },
+      "InvitablePerson": {
+        "type": "object",
+        "description": "Someone who can open the title.",
+        "required": [
+          "user_id",
+          "name",
+          "online"
+        ],
+        "properties": {
+          "last_seen": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Last activity of any of their sessions (unix seconds)."
+          },
+          "name": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Has a Reel socket open now."
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "InviteBody": {
+        "type": "object",
+        "required": [
+          "user_ids"
+        ],
+        "properties": {
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
       "InviteDto": {
         "type": "object",
         "required": [
@@ -11914,6 +12603,22 @@
           },
           "valid": {
             "type": "boolean"
+          }
+        }
+      },
+      "Invited": {
+        "type": "object",
+        "required": [
+          "invited"
+        ],
+        "properties": {
+          "invited": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Users who were invited (others were skipped: unknown, no access to the title, or removed by\nthe host)."
           }
         }
       },
@@ -12275,6 +12980,37 @@
               "integer",
               "null"
             ],
+            "format": "int64"
+          }
+        }
+      },
+      "JoinRoom": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The room code (`K7Q-4MD`; case and dashes don't matter)."
+          },
+          "room_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The room id, from an invite."
+          }
+        }
+      },
+      "KickBody": {
+        "type": "object",
+        "required": [
+          "user_id"
+        ],
+        "properties": {
+          "user_id": {
+            "type": "integer",
             "format": "int64"
           }
         }
@@ -12800,6 +13536,55 @@
           "movie",
           "tv"
         ]
+      },
+      "MemberStatus": {
+        "type": "string",
+        "enum": [
+          "in_sync",
+          "buffering",
+          "paused",
+          "catching_up"
+        ]
+      },
+      "MemberView": {
+        "type": "object",
+        "description": "One member as sent to clients (`members{…}`).",
+        "required": [
+          "id",
+          "user_id",
+          "name",
+          "device",
+          "host",
+          "status",
+          "pos"
+        ],
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "The device name of the member's session."
+          },
+          "host": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pos": {
+            "type": "number",
+            "format": "double",
+            "description": "The member's position now, in seconds."
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemberStatus"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "MfaChallengeDto": {
         "type": "object",
@@ -13404,6 +14189,17 @@
           }
         }
       },
+      "PatchRoom": {
+        "type": "object",
+        "required": [
+          "wait_for_buffering"
+        ],
+        "properties": {
+          "wait_for_buffering": {
+            "type": "boolean"
+          }
+        }
+      },
       "PatchUserBody": {
         "type": "object",
         "properties": {
@@ -13663,6 +14459,14 @@
           "iptv"
         ]
       },
+      "PlayState": {
+        "type": "string",
+        "enum": [
+          "playing",
+          "paused",
+          "waiting"
+        ]
+      },
       "PlaybackDecision": {
         "type": "object",
         "required": [
@@ -13740,6 +14544,11 @@
           "burn_in_image_subs": {
             "type": "boolean",
             "description": "Allow picking image subtitles (PGS/VobSub) that must be burned into the video.",
+            "default": false
+          },
+          "mute_watch_invites": {
+            "type": "boolean",
+            "description": "Don't show Watch together invites (#376); people can still join with a code.",
             "default": false
           },
           "prefer_sdh": {
@@ -14402,6 +15211,448 @@
           "user"
         ]
       },
+      "RoomClientMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Clock offset probe; `c` is the client's clock in ms, echoed in `pong`.",
+            "required": [
+              "c",
+              "t"
+            ],
+            "properties": {
+              "c": {
+                "type": "number",
+                "format": "double"
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "ping"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "t": {
+                "type": "string",
+                "enum": [
+                  "play"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "t": {
+                "type": "string",
+                "enum": [
+                  "pause"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "pos",
+              "t"
+            ],
+            "properties": {
+              "pos": {
+                "type": "number",
+                "format": "double"
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "seek"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "pos",
+              "kind",
+              "t"
+            ],
+            "properties": {
+              "kind": {
+                "$ref": "#/components/schemas/SkipKind"
+              },
+              "pos": {
+                "type": "number",
+                "format": "double"
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "skip"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The room moves to the next episode.",
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "t": {
+                "type": "string",
+                "enum": [
+                  "next"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Ends a wait; the waited-for members catch up by themselves.",
+            "required": [
+              "t"
+            ],
+            "properties": {
+              "t": {
+                "type": "string",
+                "enum": [
+                  "play_without"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Every 2 s or on change.",
+            "required": [
+              "pos",
+              "buffering",
+              "ready",
+              "t"
+            ],
+            "properties": {
+              "buffering": {
+                "type": "boolean"
+              },
+              "pos": {
+                "type": "number",
+                "format": "double"
+              },
+              "ready": {
+                "type": "boolean"
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "status"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Messages a client sends on the room socket."
+      },
+      "RoomInfo": {
+        "type": "object",
+        "description": "A room with its members and recent activity.",
+        "required": [
+          "room",
+          "members",
+          "activity",
+          "title"
+        ],
+        "properties": {
+          "activity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Activity"
+            }
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberView"
+            }
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomView"
+          },
+          "title": {
+            "type": "string",
+            "description": "What the room plays (\"Dark · S1:E2 · Lies\")."
+          }
+        }
+      },
+      "RoomJoined": {
+        "type": "object",
+        "description": "Created or joined: the room and a ticket for its socket.",
+        "required": [
+          "room",
+          "members",
+          "activity",
+          "title",
+          "ticket",
+          "expires_in_s",
+          "invited"
+        ],
+        "properties": {
+          "activity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Activity"
+            }
+          },
+          "expires_in_s": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "invited": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Users who were invited (on create)."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberView"
+            }
+          },
+          "room": {
+            "$ref": "#/components/schemas/RoomView"
+          },
+          "ticket": {
+            "type": "string",
+            "description": "Open `/watch/rooms/{id}/socket?ticket=…` with it within `expires_in_s`; valid once."
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "RoomServerMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Once after connecting.",
+            "required": [
+              "you",
+              "room",
+              "members",
+              "activity",
+              "t"
+            ],
+            "properties": {
+              "activity": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MemberView"
+                }
+              },
+              "room": {
+                "$ref": "#/components/schemas/RoomView"
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "hello"
+                ]
+              },
+              "you": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "c",
+              "s",
+              "t"
+            ],
+            "properties": {
+              "c": {
+                "type": "number",
+                "format": "double"
+              },
+              "s": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Server clock in ms."
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "pong"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "On every change of the room (compare `rev`).",
+            "required": [
+              "room",
+              "t"
+            ],
+            "properties": {
+              "room": {
+                "$ref": "#/components/schemas/RoomView"
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "state"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Members' status, position or device changed (at most about once a second).",
+            "required": [
+              "members",
+              "t"
+            ],
+            "properties": {
+              "members": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MemberView"
+                }
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "members"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "entry",
+              "t"
+            ],
+            "properties": {
+              "entry": {
+                "$ref": "#/components/schemas/Activity"
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "activity"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The room ended for this member; the socket closes after it.",
+            "required": [
+              "reason",
+              "t"
+            ],
+            "properties": {
+              "reason": {
+                "$ref": "#/components/schemas/EndReason"
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "ended"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Messages the server sends on the room socket."
+      },
+      "RoomView": {
+        "type": "object",
+        "description": "The room as sent to clients (`state{room}`). Target position: `position_s + (server_now −\nat_server_ms) / 1000` while `playing`, else `position_s`.",
+        "required": [
+          "id",
+          "code",
+          "host",
+          "file_id",
+          "item_id",
+          "state",
+          "waiting_for",
+          "position_s",
+          "at_server_ms",
+          "rev",
+          "wait_for_buffering"
+        ],
+        "properties": {
+          "at_server_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "file_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "host": {
+            "type": "string",
+            "description": "Member id of the host (empty only while nobody is connected)."
+          },
+          "id": {
+            "type": "string"
+          },
+          "item_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "position_s": {
+            "type": "number",
+            "format": "double"
+          },
+          "rev": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/PlayState"
+          },
+          "wait_for_buffering": {
+            "type": "boolean"
+          },
+          "waiting_for": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Members the room is waiting for (empty unless `waiting`)."
+          }
+        }
+      },
       "RootFolderDto": {
         "type": "object",
         "required": [
@@ -14642,6 +15893,65 @@
           },
           {
             "type": "object",
+            "description": "Watch together (#376): `user_id` is invited to a room. Sent only to that user's sockets.\nJoin with `POST /watch/rooms/join {room_id}` before `expires_at_ms`.",
+            "required": [
+              "user_id",
+              "room_id",
+              "from",
+              "title",
+              "item_id",
+              "position_s",
+              "members",
+              "expires_at_ms",
+              "type"
+            ],
+            "properties": {
+              "expires_at_ms": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Server time in ms after which the invite no longer works."
+              },
+              "from": {
+                "type": "string",
+                "description": "Display name of who invited."
+              },
+              "item_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Display names of the people in the room."
+              },
+              "position_s": {
+                "type": "number",
+                "format": "double",
+                "description": "Where the room is now, in seconds."
+              },
+              "room_id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "watch_invite"
+                ]
+              },
+              "user_id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The invited user (the only one who receives it)."
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "Library scan progress.",
             "required": [
               "library_id",
@@ -14780,6 +16090,13 @@
             "description": "True until the first admin account has been created."
           }
         }
+      },
+      "SkipKind": {
+        "type": "string",
+        "enum": [
+          "intro",
+          "credits"
+        ]
       },
       "Source": {
         "type": "string",
@@ -16662,7 +17979,7 @@
           },
           "ticket": {
             "type": "string",
-            "description": "Pass as `/events?ticket=…` within `expires_in_s`; valid once."
+            "description": "Pass as `/events?ticket=…` (or a room socket's `?ticket=…`) within `expires_in_s`; valid\nonce."
           }
         }
       }

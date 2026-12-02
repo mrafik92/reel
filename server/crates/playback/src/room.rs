@@ -44,6 +44,8 @@ pub const READY_TOLERANCE_S: f64 = 3.0;
 
 /// A member is one connection; a user on two devices is two members. The API assigns the id.
 pub type MemberId = String;
+// The wire structs below spell member ids as `String`: utoipa would otherwise emit a `String` schema
+// for the alias.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -88,7 +90,7 @@ pub enum ActivityKind {
 /// `from` / `name` are the member who joined, left or was removed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct Activity {
-    pub from: MemberId,
+    pub from: String,
     pub name: String,
     pub kind: ActivityKind,
     /// Seconds into the title where it happened (the new position for a seek or skip).
@@ -104,12 +106,12 @@ pub struct RoomView {
     pub id: String,
     pub code: String,
     /// Member id of the host (empty only while nobody is connected).
-    pub host: MemberId,
+    pub host: String,
     pub file_id: i64,
     pub item_id: i64,
     pub state: PlayState,
     /// Members the room is waiting for (empty unless `waiting`).
-    pub waiting_for: Vec<MemberId>,
+    pub waiting_for: Vec<String>,
     pub position_s: f64,
     pub at_server_ms: i64,
     pub rev: u64,
@@ -119,7 +121,7 @@ pub struct RoomView {
 /// One member as sent to clients (`members{…}`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub struct MemberView {
-    pub id: MemberId,
+    pub id: String,
     pub user_id: i64,
     pub name: String,
     /// The device name of the member's session.

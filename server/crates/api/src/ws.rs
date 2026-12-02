@@ -19,7 +19,7 @@ use crate::{
 
 const MAX_PENDING_TICKETS: usize = 10_000;
 const MAX_PENDING_TICKETS_PER_USER: usize = 8;
-const TICKET_TTL: Duration = Duration::from_secs(60);
+pub(crate) const TICKET_TTL: Duration = Duration::from_secs(60);
 /// Sockets one user may hold open at once.
 pub const MAX_SOCKETS_PER_USER: usize = 8;
 
@@ -73,6 +73,16 @@ impl WsHub {
         (at.elapsed() < TICKET_TTL).then_some((u, s))
     }
 
+    /// Sockets `user` holds open now (`/events` and room sockets).
+    pub fn open_sockets(&self, user: i64) -> usize {
+        self.sockets
+            .lock()
+            .unwrap()
+            .get(&user)
+            .copied()
+            .unwrap_or(0)
+    }
+
     pub fn acquire(self: &Arc<Self>, user: i64) -> Option<SocketSlot> {
         let mut m = self.sockets.lock().unwrap();
         let n = m.entry(user).or_insert(0);
@@ -89,7 +99,8 @@ impl WsHub {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct WsTicket {
-    /// Pass as `/events?ticket=…` within `expires_in_s`; valid once.
+    /// Pass as `/events?ticket=…` (or a room socket's `?ticket=…`) within `expires_in_s`; valid
+    /// once.
     pub ticket: String,
     pub expires_in_s: u64,
 }

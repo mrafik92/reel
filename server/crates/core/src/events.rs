@@ -34,6 +34,23 @@ pub enum ServerEvent {
         eta_seconds: Option<u64>,
         speed_bps: Option<u64>,
     },
+    /// Watch together (#376): `user_id` is invited to a room. Sent only to that user's sockets.
+    /// Join with `POST /watch/rooms/join {room_id}` before `expires_at_ms`.
+    WatchInvite {
+        /// The invited user (the only one who receives it).
+        user_id: i64,
+        room_id: String,
+        /// Display name of who invited.
+        from: String,
+        title: String,
+        item_id: i64,
+        /// Where the room is now, in seconds.
+        position_s: f64,
+        /// Display names of the people in the room.
+        members: Vec<String>,
+        /// Server time in ms after which the invite no longer works.
+        expires_at_ms: i64,
+    },
     /// Library scan progress.
     ScanProgress {
         library_id: i64,

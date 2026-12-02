@@ -2642,6 +2642,175 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/watch/invitable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everyone who can open this title (D6), online people first: display name, online now, last
+         *     seen. You must be able to open it yourself.
+         */
+        get: operations["invitable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watch/rooms": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a room on a library title; the caller is host. Returns the room and a socket ticket. */
+        post: operations["create_room"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watch/rooms/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join a room by its code, or by its id from an invite (30 minutes). Checks that you can open the
+         *     title. Code attempts: 10 a minute per user.
+         */
+        post: operations["join_room"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watch/rooms/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A room you joined: its state, members and recent activity. */
+        get: operations["get_room"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Switch waiting for buffering (host only). */
+        patch: operations["patch_room"];
+        trace?: never;
+    };
+    "/api/v1/watch/rooms/{id}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite more people (any member). Only people who can open the title are invited; each gets a
+         *     `watch_invite` event on their own `/events` (unless they muted invites).
+         */
+        post: operations["invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watch/rooms/{id}/kick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove someone from the room (host only). They can't join again unless the host invites them. */
+        post: operations["kick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watch/rooms/{id}/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Leave the room on every device (the player keeps playing alone). */
+        delete: operations["leave_room"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watch/rooms/{id}/socket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The room socket: JSON text frames, `t` is the type ([`RoomClientMessage`] in,
+         *     [`RoomServerMessage`] out). Authenticate with `?ticket=` from `POST /watch/rooms/{id}/ticket`;
+         *     the session token is never accepted in the URL. Counts against the 8 sockets per user. Closed
+         *     with `ended{access}` when the session is revoked, the account disabled or access to the title
+         *     lost.
+         */
+        get: operations["room_socket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/watch/rooms/{id}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A single-use, 60-second ticket for the room socket (counts like an `/events` ticket). */
+        post: operations["room_ticket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/arr": {
         parameters: {
             query?: never;
@@ -2723,6 +2892,27 @@ export interface components {
             max_connections?: number | null;
             status?: string | null;
         };
+        /**
+         * @description One line of the room's activity ("Sam paused at 1:01:50"). For `join`, `leave` and `kick`,
+         *     `from` / `name` are the member who joined, left or was removed.
+         */
+        Activity: {
+            /**
+             * Format: int64
+             * @description Server milliseconds.
+             */
+            at_ms: number;
+            from: string;
+            kind: components["schemas"]["ActivityKind"];
+            name: string;
+            /**
+             * Format: double
+             * @description Seconds into the title where it happened (the new position for a seek or skip).
+             */
+            pos: number;
+        };
+        /** @enum {string} */
+        ActivityKind: "play" | "pause" | "seek" | "skip_intro" | "skip_credits" | "next" | "play_without" | "join" | "leave" | "kick";
         AddDeviceRequest: {
             /** @description TV address: `192.168.1.40`, or `192.168.1.40:9197` to probe one port only. */
             ip: string;
@@ -3103,6 +3293,27 @@ export interface components {
             /** Format: int64 */
             tmdb_id: number;
         };
+        CreateRoom: {
+            /**
+             * Format: int64
+             * @description A library file (no IPTV VOD, no Live TV).
+             */
+            file_id: number;
+            /** @description Users to invite. */
+            invite?: number[];
+            /**
+             * Format: int64
+             * @description The episode, for a multi-episode file (default: the file's own item).
+             */
+            item_id?: number | null;
+            /**
+             * Format: double
+             * @description Where the room starts, in seconds (default 0).
+             */
+            position_s?: number | null;
+            /** @description Pause the room while a member buffers (default on). */
+            wait_for_buffering?: boolean | null;
+        };
         CreateUserBody: {
             library_ids?: number[];
             limits?: null | components["schemas"]["LimitsDto"];
@@ -3386,6 +3597,11 @@ export interface components {
             /** Format: int64 */
             tvdb_id?: number | null;
         };
+        /**
+         * @description Why the room ended for a member.
+         * @enum {string}
+         */
+        EndReason: "kicked" | "closed" | "access" | "restart";
         EpgChannel: {
             /** Format: int64 */
             channel_id: number;
@@ -3683,6 +3899,22 @@ export interface components {
             last_used_at?: number | null;
             provider: string;
         };
+        /** @description Someone who can open the title. */
+        InvitablePerson: {
+            /**
+             * Format: int64
+             * @description Last activity of any of their sessions (unix seconds).
+             */
+            last_seen?: number | null;
+            name: string;
+            /** @description Has a Reel socket open now. */
+            online: boolean;
+            /** Format: int64 */
+            user_id: number;
+        };
+        InviteBody: {
+            user_ids: number[];
+        };
         InviteDto: {
             code: string;
             /** Format: int64 */
@@ -3708,6 +3940,13 @@ export interface components {
             /** @description Names of the libraries the invite grants. */
             library_names: string[];
             valid: boolean;
+        };
+        Invited: {
+            /**
+             * @description Users who were invited (others were skipped: unknown, no access to the title, or removed by
+             *     the host).
+             */
+            invited: number[];
         };
         IptvChannel: {
             /** @description The provider offers catch-up/archive for this channel. */
@@ -3821,6 +4060,16 @@ export interface components {
             title: string;
             /** Format: int64 */
             year?: number | null;
+        };
+        JoinRoom: {
+            /** @description The room code (`K7Q-4MD`; case and dashes don't matter). */
+            code?: string | null;
+            /** @description The room id, from an invite. */
+            room_id?: string | null;
+        };
+        KickBody: {
+            /** Format: int64 */
+            user_id: number;
         };
         /** @enum {string} */
         Kind: "intro" | "credits";
@@ -4021,6 +4270,24 @@ export interface components {
         };
         /** @enum {string} */
         MediaTypeDto: "movie" | "tv";
+        /** @enum {string} */
+        MemberStatus: "in_sync" | "buffering" | "paused" | "catching_up";
+        /** @description One member as sent to clients (`members{…}`). */
+        MemberView: {
+            /** @description The device name of the member's session. */
+            device: string;
+            host: boolean;
+            id: string;
+            name: string;
+            /**
+             * Format: double
+             * @description The member's position now, in seconds.
+             */
+            pos: number;
+            status: components["schemas"]["MemberStatus"];
+            /** Format: int64 */
+            user_id: number;
+        };
         /** @description Returned with 202 by `/auth/login` when the account has a second factor. */
         MfaChallengeDto: {
             /** Format: int64 */
@@ -4191,6 +4458,9 @@ export interface components {
             enabled?: boolean | null;
             name?: string | null;
         };
+        PatchRoom: {
+            wait_for_buffering: boolean;
+        };
         PatchUserBody: {
             /** @description Disabling signs the user out everywhere. */
             disabled?: boolean | null;
@@ -4260,6 +4530,8 @@ export interface components {
         };
         /** @enum {string} */
         PlaySource: "library" | "iptv";
+        /** @enum {string} */
+        PlayState: "playing" | "paused" | "waiting";
         PlaybackDecision: {
             audio: components["schemas"]["AudioAction"];
             /** Format: int64 */
@@ -4291,6 +4563,11 @@ export interface components {
              * @default false
              */
             burn_in_image_subs: boolean;
+            /**
+             * @description Don't show Watch together invites (#376); people can still join with a code.
+             * @default false
+             */
+            mute_watch_invites: boolean;
             /**
              * @description Prefer SDH / hearing-impaired tracks.
              * @default false
@@ -4508,6 +4785,123 @@ export interface components {
         };
         /** @enum {string} */
         RoleDto: "admin" | "user";
+        /** @description Messages a client sends on the room socket. */
+        RoomClientMessage: {
+            /** Format: double */
+            c: number;
+            /** @enum {string} */
+            t: "ping";
+        } | {
+            /** @enum {string} */
+            t: "play";
+        } | {
+            /** @enum {string} */
+            t: "pause";
+        } | {
+            /** Format: double */
+            pos: number;
+            /** @enum {string} */
+            t: "seek";
+        } | {
+            kind: components["schemas"]["SkipKind"];
+            /** Format: double */
+            pos: number;
+            /** @enum {string} */
+            t: "skip";
+        } | {
+            /** @enum {string} */
+            t: "next";
+        } | {
+            /** @enum {string} */
+            t: "play_without";
+        } | {
+            buffering: boolean;
+            /** Format: double */
+            pos: number;
+            ready: boolean;
+            /** @enum {string} */
+            t: "status";
+        };
+        /** @description A room with its members and recent activity. */
+        RoomInfo: {
+            activity: components["schemas"]["Activity"][];
+            members: components["schemas"]["MemberView"][];
+            room: components["schemas"]["RoomView"];
+            /** @description What the room plays ("Dark · S1:E2 · Lies"). */
+            title: string;
+        };
+        /** @description Created or joined: the room and a ticket for its socket. */
+        RoomJoined: {
+            activity: components["schemas"]["Activity"][];
+            /** Format: int64 */
+            expires_in_s: number;
+            /** @description Users who were invited (on create). */
+            invited: number[];
+            members: components["schemas"]["MemberView"][];
+            room: components["schemas"]["RoomView"];
+            /** @description Open `/watch/rooms/{id}/socket?ticket=…` with it within `expires_in_s`; valid once. */
+            ticket: string;
+            title: string;
+        };
+        /** @description Messages the server sends on the room socket. */
+        RoomServerMessage: {
+            activity: components["schemas"]["Activity"][];
+            members: components["schemas"]["MemberView"][];
+            room: components["schemas"]["RoomView"];
+            /** @enum {string} */
+            t: "hello";
+            you: string;
+        } | {
+            /** Format: double */
+            c: number;
+            /**
+             * Format: int64
+             * @description Server clock in ms.
+             */
+            s: number;
+            /** @enum {string} */
+            t: "pong";
+        } | {
+            room: components["schemas"]["RoomView"];
+            /** @enum {string} */
+            t: "state";
+        } | {
+            members: components["schemas"]["MemberView"][];
+            /** @enum {string} */
+            t: "members";
+        } | {
+            entry: components["schemas"]["Activity"];
+            /** @enum {string} */
+            t: "activity";
+        } | {
+            reason: components["schemas"]["EndReason"];
+            /** @enum {string} */
+            t: "ended";
+        };
+        /**
+         * @description The room as sent to clients (`state{room}`). Target position: `position_s + (server_now −
+         *     at_server_ms) / 1000` while `playing`, else `position_s`.
+         */
+        RoomView: {
+            /** Format: int64 */
+            at_server_ms: number;
+            code: string;
+            /** Format: int64 */
+            file_id: number;
+            /** @description Member id of the host (empty only while nobody is connected). */
+            host: string;
+            id: string;
+            /** Format: int64 */
+            item_id: number;
+            /** Format: double */
+            position_s: number;
+            /** Format: int64 */
+            rev: number;
+            state: components["schemas"]["PlayState"];
+            wait_for_buffering: boolean;
+            /** @description Members the room is waiting for (empty unless `waiting`). */
+            waiting_for: string[];
+        };
         RootFolderDto: {
             /** Format: int64 */
             free_space?: number | null;
@@ -4587,6 +4981,32 @@ export interface components {
             /** @enum {string} */
             type: "request_progress";
         } | {
+            /**
+             * Format: int64
+             * @description Server time in ms after which the invite no longer works.
+             */
+            expires_at_ms: number;
+            /** @description Display name of who invited. */
+            from: string;
+            /** Format: int64 */
+            item_id: number;
+            /** @description Display names of the people in the room. */
+            members: string[];
+            /**
+             * Format: double
+             * @description Where the room is now, in seconds.
+             */
+            position_s: number;
+            room_id: string;
+            title: string;
+            /** @enum {string} */
+            type: "watch_invite";
+            /**
+             * Format: int64
+             * @description The invited user (the only one who receives it).
+             */
+            user_id: number;
+        } | {
             /** Format: int64 */
             library_id: number;
             /** Format: int64 */
@@ -4624,6 +5044,8 @@ export interface components {
             /** @description True until the first admin account has been created. */
             needs_setup: boolean;
         };
+        /** @enum {string} */
+        SkipKind: "intro" | "credits";
         /** @enum {string} */
         Source: "chapter" | "audio" | "manual";
         SourceBody: {
@@ -5242,7 +5664,10 @@ export interface components {
         WsTicket: {
             /** Format: int64 */
             expires_in_s: number;
-            /** @description Pass as `/events?ticket=…` within `expires_in_s`; valid once. */
+            /**
+             * @description Pass as `/events?ticket=…` (or a room socket's `?ticket=…`) within `expires_in_s`; valid
+             *     once.
+             */
             ticket: string;
         };
     };
@@ -11128,6 +11553,432 @@ export interface operations {
             };
             /** @description Not available on single-connection providers */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    invitable: {
+        parameters: {
+            query: {
+                file_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitablePerson"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_room: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoom"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomJoined"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such file, or not visible to you */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many rooms (2 per host, 50 per server) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    join_room: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinRoom"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomJoined"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The host removed you */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such room, no invite, or no access to its title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The room is full (8) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many code attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_room: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomInfo"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    patch_room: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchRoom"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomView"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invited"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    kick: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KickBody"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    leave_room: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    room_socket: {
+        parameters: {
+            query?: {
+                /** @description Single-use ticket from `POST /watch/rooms/{id}/ticket` (or from create / join). */
+                ticket?: string | null;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebSocket upgrade; frames are JSON RoomClientMessage / RoomServerMessage */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The host removed you */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such room, not joined, or no access to its title */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The room is full */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too many open sockets */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    room_ticket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WsTicket"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

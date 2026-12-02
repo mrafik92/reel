@@ -37,6 +37,7 @@ mod trickplay;
 pub mod vod;
 pub mod vod_genres;
 pub mod vod_ratings;
+pub mod watch;
 pub mod ws;
 
 use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
@@ -98,6 +99,8 @@ pub struct AppState {
     pub cast: Arc<cast::CastRuntime>,
     /// WebSocket tickets and per-user socket slots.
     pub ws: Arc<ws::WsHub>,
+    /// Watch together rooms (in memory, #386).
+    pub watch: Arc<watch::WatchHub>,
     /// Provider sign-ins in progress and cached provider metadata (#149).
     pub oidc: Arc<oidc::OidcRuntime>,
     /// TMDB client (set by [`AppState::with_tmdb`]).
@@ -165,6 +168,7 @@ impl AppState {
             vod: Arc::default(),
             cast: Arc::default(),
             ws: Arc::default(),
+            watch: Arc::default(),
             oidc: Arc::default(),
             feed: Arc::default(),
             tmdb: None,
@@ -427,7 +431,13 @@ pub async fn bootstrap_libraries(state: &AppState) {
     modifiers(&SecurityAddon),
     security(("bearer" = [])),
     paths(playback::doc_stream_master, playback::doc_stream_file),
-    components(schemas(ServerEvent, reel_core::RequestState, error::ErrorBody))
+    components(schemas(
+        ServerEvent,
+        reel_core::RequestState,
+        error::ErrorBody,
+        watch::RoomClientMessage,
+        watch::RoomServerMessage
+    ))
 )]
 struct ApiDoc;
 
@@ -567,10 +577,15 @@ async fn event_visible(
     owners: &mut std::collections::HashMap<i64, Option<i64>>,
     ev: &ServerEvent,
 ) -> bool {
+    // an invite is for the invited user only, admins included
+    if let ServerEvent::WatchInvite { user_id, .. } = ev {
+        return *user_id == user.id;
+    }
     if user.is_admin() {
         return true;
     }
     match ev {
+        ServerEvent::WatchInvite { .. } => false,
         ServerEvent::ScanProgress { .. } => false,
         ServerEvent::RequestProgress { request_id, .. } => {
             let owner = match owners.get(request_id) {
@@ -674,6 +689,15 @@ fn api_router() -> OpenApiRouter<AppState> {
     OpenApiRouter::with_openapi(ApiDoc::openapi())
         .routes(routes!(health))
         .routes(routes!(events))
+        .routes(routes!(watch::create_room))
+        .routes(routes!(watch::get_room, watch::patch_room))
+        .routes(routes!(watch::join_room))
+        .routes(routes!(watch::invite))
+        .routes(routes!(watch::kick))
+        .routes(routes!(watch::leave_room))
+        .routes(routes!(watch::room_ticket))
+        .routes(routes!(watch::room_socket))
+        .routes(routes!(watch::invitable))
         .routes(routes!(auth::setup_status, auth::setup))
         .routes(routes!(auth::login))
         .routes(routes!(auth::logout))

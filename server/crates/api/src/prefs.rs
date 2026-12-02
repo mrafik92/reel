@@ -96,6 +96,7 @@ pub async fn put_preferences(
         subtitle_languages: clean(&p.subtitle_languages, "subtitle_languages", false)?,
         prefer_sdh: p.prefer_sdh,
         burn_in_image_subs: p.burn_in_image_subs,
+        mute_watch_invites: p.mute_watch_invites,
     };
     sqlx::query(
         "INSERT INTO user_preferences (user_id, json) VALUES (?1, ?2) \

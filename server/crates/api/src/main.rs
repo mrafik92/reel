@@ -104,11 +104,16 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("reel-server listening on {}", listener.local_addr()?);
     let playback = state.playback.clone();
     let iptv = state.iptv.clone();
+    let watch = state.watch.clone();
     axum::serve(
         listener,
         app(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
+    .with_graceful_shutdown(async move {
+        shutdown_signal().await;
+        // rooms live in memory: tell every member before the sockets drop
+        watch.shutdown();
+    })
     .await?;
     playback.shutdown().await;
     iptv.shutdown().await;
