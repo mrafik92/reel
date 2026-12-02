@@ -42,6 +42,9 @@ import { CastRemote } from "../components/casting/CastRemote";
 import { getServerUrl } from "@reel/ui";
 import { FullscreenHost, leaveFullscreen, playerFullscreen } from "../lib/fullscreen";
 
+/** How long the session Safari first gave an AirPlay TV outlives the switch to the TV's own (#381). */
+const AIRPLAY_HANDOVER_MS = 30_000;
+
 export default function Player(): JSX.Element {
   const params = useParams<{ id: string }>();
   let timing = startupTiming("library");
@@ -315,6 +318,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   /** (Re)start playback: decide → load. Used on open and when audio/burn-in subs change. */
   const start = async (at: number, forCast?: "airplay") => {
     if (!file) return;
+    // While AirPlay is on, every reopen (error recovery, track change) is for the TV (#381).
+    if (!forCast && airplaying()) forCast = "airplay";
     timingCleanup?.();
     timingCleanup = undefined;
     if (!initialTiming) {
@@ -331,7 +336,13 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     gone = false;
     probed = false;
     stalls.settle();
-    endSession();
+    const prev = session();
+    if (forCast === "airplay" && prev) {
+      // Safari handed the TV this session's URL as the route switched: keep it until the TV has
+      // the new one, or it gets a 404 and AirPlay drops (#381).
+      setSession(undefined);
+      setTimeout(() => api.stopPlayback(prev.session_id).catch(() => undefined), AIRPLAY_HANDOVER_MS);
+    } else endSession();
     let d: DecideResponse;
     try {
       d = await openSession({ audio: audio(), subtitle: subChosen ? sub() : null, start: at }, forCast);
