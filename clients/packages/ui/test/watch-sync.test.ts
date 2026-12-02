@@ -481,6 +481,24 @@ describe("connection", () => {
     expect(server.connects).toBe(1);
   });
 
+  test("leaving says so before the socket closes; an end from the server doesn't (#418)", async () => {
+    const { t, server, sync } = await joinedPlaying();
+    sync.leave();
+    expect(server.sent.map((m) => m.t)).toEqual(["leave"]);
+    expect(server.open).toBe(false);
+    expect(sync.snapshot.connection).toBe("ended");
+    sync.destroy();
+    expect(server.sent.length).toBe(1);
+    // ended by the server: nothing to say
+    const s2 = await joinedPlaying();
+    s2.server.push({ t: "ended", reason: "closed" });
+    await s2.t.advance(10);
+    s2.sync.destroy();
+    expect(s2.server.of("leave")).toEqual([]);
+    await t.advance(30_000);
+    expect(server.connects).toBe(1);
+  });
+
   test("a room that is gone on reconnect ends", async () => {
     const { t, server, sync } = await joinedPlaying();
     server.failWith = [new RoomGoneError("access")];
