@@ -342,8 +342,18 @@ function tiles(st: MockState, type: FeedType): WireFeedTile[] {
   const out = genres.slice(0, 3).map((g) => tile(genreSlug(g), g));
   // A collection needs a row's worth of titles of this type, as on the server: Shows has no Quick watch.
   for (const [slug, label] of COLLECTIONS) if (rankedIn(st, type, collection(st, slug)).length >= MIN_ROW) out.push(tile(slug, label));
-  for (const g of genres.slice(3)) out.push(tile(genreSlug(g), g === "Science Fiction" ? "Sci-Fi" : g === "Thriller" ? "Thrillers" : g));
-  return out;
+  for (const g of genres.slice(3)) out.push(tile(genreSlug(g), g));
+  return typeof location !== "undefined" && new URLSearchParams(location.search).get("mocktiles") === "long" ? longTiles() : out;
+}
+
+/**
+ * `?mocktiles=long` (#435): the longest real labels in every lettering style, to check that none is
+ * clipped. The slugs are made up, so these tiles don't open a category.
+ */
+const LONG_LABELS = ["Science Fiction", "Action & Adventure", "Documentary", "War & Politics"];
+function longTiles(): WireFeedTile[] {
+  const styles = ["wide", "cond", "ext", "stack", "script", "two", "italic", "serif", "mono"];
+  return LONG_LABELS.flatMap((label) => styles.map((style) => ({ slug: `${genreSlug(label)}-${style}`, label, style })));
 }
 
 /** Which titles a computed collection (Quick watch, Top rated, New on Reel) holds. */
