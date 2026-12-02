@@ -511,12 +511,19 @@ html.tv .discover__rows .row {
   z-index: 1;
   background: rgba(var(--bg-rgb), 0.7);
 }
+/* The body scrolls under the picture. Its first 2rem are empty padding (the margin makes up for it, so
+   the resting layout is unchanged) and carry a fade: content dissolves there instead of being cut by a
+   hard line across the picture (#439). No mask on TV, where masks are costly on the GPU. */
 .dsheet__body {
   flex: 1;
   overflow-y: auto;
-  padding: 0 2.25rem 2rem;
-  margin-top: -5.5rem;
+  padding: 2rem 2.25rem 2rem;
+  margin-top: -7.5rem;
   position: relative;
+}
+html:not(.tv) .dsheet__body {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 2rem);
+  mask-image: linear-gradient(180deg, transparent 0, #000 2rem);
 }
 .dsheet__head {
   display: flex;

@@ -102,6 +102,39 @@ try {
     for (const key of ["ArrowDown", "ArrowDown", "ArrowRight"]) seen = await focusAfter(key, seen);
     if (screenshots) await page.screenshot({ path: `${screenshots}/304-tv.png` });
 
+    // The title card on TV (#424): it opens on Play in the left column; Right enters the right column
+    // (the overview), Down moves along it, and Left from there returns to Play.
+    await page.goto(new URL("/item/100?mock=1&tv=1", server.url).href);
+    await waitFor(page.locator(".tcard"));
+    const focusIn = () =>
+      page.evaluate(() => {
+        const el = document.activeElement;
+        const col = el && el.closest ? el.closest("[data-tc-col]") : null;
+        return col ? `${col.getAttribute("data-tc-col")}: ${(el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 40)}` : null;
+      });
+    const columnAfter = async (key, want) => {
+      if (key) await page.keyboard.press(key);
+      let now = null;
+      for (let i = 0; i < 50; i++) {
+        now = await focusIn();
+        if (now && now.startsWith(want)) return now;
+        await page.waitForTimeout(100);
+      }
+      throw new Error(`title card: focus not in the ${want} column after ${key || "load"} (${now})\npage errors:\n${errors.join("\n") || "(none)"}`);
+    };
+    const play = await columnAfter(null, "left");
+    await columnAfter("ArrowRight", "right");
+    await page.waitForTimeout(150);
+    await columnAfter("ArrowDown", "right");
+    await page.waitForTimeout(150);
+    // Left from the first item of a line returns to the button last focused on the left.
+    for (let i = 0; i < 5 && ((await focusIn()) || "").startsWith("right"); i++) {
+      await page.keyboard.press("ArrowLeft");
+      await page.waitForTimeout(150);
+    }
+    assert.equal(await focusIn(), play, "Left from the right column returns to Play");
+    if (screenshots) await page.screenshot({ path: `${screenshots}/424-tv-title.png` });
+
     // The previous Home stays reachable with `?next=0` until the device pass (#360): spatial navigation.
     await page.goto(new URL("/?next=0", server.url).href);
     const tile = page.locator("main [data-fid]").first();

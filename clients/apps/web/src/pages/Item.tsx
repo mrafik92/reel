@@ -29,6 +29,7 @@ import { EpisodeList } from "../components/EpisodeList";
 import { TrailerModal } from "../components/Trailer";
 import { ReportProblem, ReportsNote } from "../components/ReportProblem";
 import { WatchStartSheet } from "../components/watch/WatchStartSheet";
+import { TcCast, TcSeasons, TcSection, TcText, TvTitleCard, TvTitleSkeleton } from "../components/TvTitleCard";
 
 type Picker = "audio" | "sub" | "version" | "cast" | null;
 /** Sheet value for "Automatic" (use my playback settings). */
@@ -188,248 +189,173 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
     if (link) focusElement(link);
   };
 
-  const head = (
-    <>
-      <Show when={it().kind === "episode"}>
-        <p class="eyebrow">{episodeCode(it())}</p>
+  // ---- The page's parts. Each is a function, so a layout builds only the parts it shows.
+  const filmPlay = () => (
+    <a class="btn btn--primary btn--lg tsheet__play" href={playHref(it(), trackOpts())} data-autofocus>
+      <Icon name="play" />
+      <span>{progress() ? "Resume" : "Play"}</span>
+      <Show when={progress() && runtime()}>
+        <small class="btn__aside">{formatRemaining(runtime()!, progress())}</small>
       </Show>
-      <h1 class="detail__title">{it().title}</h1>
-      <div class="actions tsheet__actions" data-nav-group>
-        <Show when={isShow()} fallback={
-          <Show when={file()} fallback={<p class="note"><Icon name="alert" /> No playable file for this title yet.</p>}>
-            <a class="btn btn--primary btn--lg tsheet__play" href={playHref(it(), trackOpts())} data-autofocus>
-              <Icon name="play" />
-              <span>{progress() ? "Resume" : "Play"}</span>
-              <Show when={progress() && runtime()}>
-                <small class="btn__aside">{formatRemaining(runtime()!, progress())}</small>
-              </Show>
-            </a>
-            <Show when={progress()}>
-              <RoundAction icon={<Icon name="replay" />} label="From the beginning" href={playHref(it(), { ...trackOpts(), fromStart: true })} />
-            </Show>
-          </Show>
-        }>
-          <Show when={nextUp()} fallback={<span class="btn btn--primary btn--lg tsheet__play is-disabled"><Icon name="play" /> <span>Loading episodes…</span></span>}>
-            {(ep) => (
-              <>
-                <a class="btn btn--primary btn--lg tsheet__play" href={playHref(ep())} data-autofocus>
-                  <Icon name="play" />
-                  <span>{epProgress(ep()) ? "Resume" : "Play"} {episodeTag(ep())}</span>
-                  <Show when={epProgress(ep()) && ep().runtime_s}>
-                    <small class="btn__aside">{formatRemaining(ep().runtime_s!, epProgress(ep()))}</small>
-                  </Show>
-                </a>
-                <Show when={epProgress(ep())}>
-                  <RoundAction icon={<Icon name="replay" />} label="From the beginning" href={playHref(ep(), { fromStart: true })} />
-                </Show>
-              </>
-            )}
-          </Show>
-        </Show>
-        <Show when={togetherId()}>
-          <RoundAction icon={<Icon name="users" />} label="Watch together" onClick={() => setTogether(Number(togetherId()))} />
-        </Show>
-        <Show when={trailerId()}>
-          <RoundAction icon={<Icon name="film" />} label="Trailer" onClick={() => setTrailer(true)} />
-        </Show>
-        <RoundAction
-          icon={<Icon name={played() ? "eyeoff" : "eye"} />}
-          label={played() ? "Mark unwatched" : "Mark watched"}
-          pressed={played()}
-          disabled={savingPlayed()}
-          onClick={() => void togglePlayed()}
-        />
-        <Show when={it().kind === "movie" || it().kind === "show"}>
-          <MyListButton item={{ item_id: it().id as number }} variant="round" />
-        </Show>
-        <Show when={!isShow()}>
-          <RoundAction icon={<Icon name="flag" />} label="Report a problem" onClick={() => setReporting(true)} />
-        </Show>
-        <Show when={!TV && !isShow() && file()}>
-          <RoundAction
-            icon={<Icon name="cast" />}
-            label={castNow() ? `On ${castNow()!.remote.device()}` : "Play on…"}
-            onClick={() => setPicker("cast")}
-          />
-        </Show>
-      </div>
+    </a>
+  );
+  const filmFromStart = () => (
+    <Show when={progress()}>
+      <RoundAction icon={<Icon name="replay" />} label="From the beginning" href={playHref(it(), { ...trackOpts(), fromStart: true })} />
+    </Show>
+  );
+  const noFile = () => <p class="note"><Icon name="alert" /> No playable file for this title yet.</p>;
+  const loadingEpisodes = () => <span class="btn btn--primary btn--lg tsheet__play is-disabled"><Icon name="play" /> <span>Loading episodes…</span></span>;
+  const showPlay = (ep: ItemSummary) => (
+    <a class="btn btn--primary btn--lg tsheet__play" href={playHref(ep)} data-autofocus>
+      <Icon name="play" />
+      <span>{epProgress(ep) ? "Resume" : "Play"} {episodeTag(ep)}</span>
+      <Show when={epProgress(ep) && ep.runtime_s}>
+        <small class="btn__aside">{formatRemaining(ep.runtime_s!, epProgress(ep))}</small>
+      </Show>
+    </a>
+  );
+  const showFromStart = (ep: ItemSummary) => (
+    <Show when={epProgress(ep)}>
+      <RoundAction icon={<Icon name="replay" />} label="From the beginning" href={playHref(ep, { fromStart: true })} />
+    </Show>
+  );
+  /** The secondary actions every layout has, in order. */
+  const actions = () => (
+    <>
+      <Show when={togetherId()}>
+        <RoundAction icon={<Icon name="users" />} label="Watch together" onClick={() => setTogether(Number(togetherId()))} />
+      </Show>
+      <Show when={trailerId()}>
+        <RoundAction icon={<Icon name="film" />} label="Trailer" onClick={() => setTrailer(true)} />
+      </Show>
+      <RoundAction
+        icon={<Icon name={played() ? "eyeoff" : "eye"} />}
+        label={played() ? "Mark unwatched" : "Mark watched"}
+        pressed={played()}
+        disabled={savingPlayed()}
+        onClick={() => void togglePlayed()}
+      />
+      <Show when={it().kind === "movie" || it().kind === "show"}>
+        <MyListButton item={{ item_id: it().id as number }} variant="round" />
+      </Show>
+      <Show when={!isShow()}>
+        <RoundAction icon={<Icon name="flag" />} label="Report a problem" onClick={() => setReporting(true)} />
+      </Show>
     </>
   );
-
-  return (
-    <TitleSheet backdrop={it().backdrop_url} head={head}>
-      <section class="tinfo" data-nav-anchor>
-        <div class="tinfo__main">
-          <p class="meta">
-            <Show when={it().year}><span>{it().year}</span></Show>
-            <Show when={it().content_rating}><span class="badge">{it().content_rating}</span></Show>
-            <Show when={!isShow() && runtime()}><span>{formatRuntime(runtime())}</span></Show>
-            <Show when={it().kind === "show" && it().children_count}>
-              <span>{it().children_count} {it().children_count === 1 ? "season" : "seasons"}</span>
-            </Show>
-            <For each={tags()}>{(t) => <span class="tag" classList={{ "tag--hdr": /HDR|Dolby Vision|HLG/.test(t) }}>{t}</span>}</For>
-            <Show when={it().rating}>
-              <span class="meta__rating"><Icon name="star" filled /> {it().rating!.toFixed(1)}</span>
-            </Show>
-            <Show when={played()}><span class="meta__watched"><Icon name="check" /> Watched</span></Show>
+  const meta = (genres = false) => (
+    <p class="meta">
+      <Show when={it().year}><span>{it().year}</span></Show>
+      <Show when={it().content_rating}><span class="badge">{it().content_rating}</span></Show>
+      <Show when={!isShow() && runtime()}><span>{formatRuntime(runtime())}</span></Show>
+      <Show when={it().kind === "show" && it().children_count}>
+        <span>{it().children_count} {it().children_count === 1 ? "season" : "seasons"}</span>
+      </Show>
+      <Show when={genres && it().genres.length}><span>{it().genres.slice(0, 3).join(" / ")}</span></Show>
+      <For each={tags()}>{(t) => <span class="tag" classList={{ "tag--hdr": /HDR|Dolby Vision|HLG/.test(t) }}>{t}</span>}</For>
+      <Show when={it().rating}>
+        <span class="meta__rating"><Icon name="star" filled /> {it().rating!.toFixed(1)}</span>
+      </Show>
+      <Show when={played()}><span class="meta__watched"><Icon name="check" /> Watched</span></Show>
+    </p>
+  );
+  const activityText = (a: NonNullable<ReturnType<typeof activity>>) =>
+    a.state === "downloading" ? `Downloading${a.count > 1 ? ` ${a.count} files` : ""} · ${Math.floor(a.progress * 100)}%` : a.state === "importing" ? "Importing new files" : a.state === "queued" ? "Queued for download" : a.state === "stalled" ? "Download stalled" : a.state === "import_blocked" ? "Needs manual import" : "Download failed";
+  /** Download activity; `link` adds "See downloads" (TV has it as a button with the actions). */
+  const activityBlock = (link: boolean) => (
+    <Show when={activity()}>
+      {(a) => (
+        <>
+        <p class="detail__activity">
+          <span class="pulse" aria-hidden="true" />
+          {activityText(a())}
+          <Show when={link}><a href={href("/downloads")}>See downloads</a></Show>
+        </p>
+        <Show when={(isAdmin() || a().state !== "import_blocked") && a().manualImport}>{(info) => (
+          <p class="detail__activity-note">
+            <Show when={a().state !== "import_blocked"}>Needs manual import. </Show>
+            <Show when={isAdmin()}>{manualImportText(info()!)}</Show>
           </p>
-          <RatingsStrip data={reviews()} />
-          <ReportsNote reports={reports() ?? []} />
-          <Show when={activity()}>
-            {(a) => (
-              <>
-              <p class="detail__activity">
-                <span class="pulse" aria-hidden="true" />
-                {a().state === "downloading" ? `Downloading${a().count > 1 ? ` ${a().count} files` : ""} · ${Math.floor(a().progress * 100)}%` : a().state === "importing" ? "Importing new files" : a().state === "queued" ? "Queued for download" : a().state === "stalled" ? "Download stalled" : a().state === "import_blocked" ? "Needs manual import" : "Download failed"}
-                <a href={href("/downloads")}>See downloads</a>
-              </p>
-              <Show when={(isAdmin() || a().state !== "import_blocked") && a().manualImport}>{(info) => (
-                <p class="detail__activity-note">
-                  <Show when={a().state !== "import_blocked"}>Needs manual import. </Show>
-                  <Show when={isAdmin()}>{manualImportText(info()!)}</Show>
-                </p>
-              )}</Show>
-              </>
-            )}
+        )}</Show>
+        </>
+      )}
+    </Show>
+  );
+  const selects = (line = false) => (
+    <Show when={!isShow() && file()}>
+      <div class="tinfo__selects" data-nav-group data-tc-line={line ? "" : undefined}>
+        <button type="button" class="btn btn--sm btn--select" onClick={() => setPicker("audio")} disabled={!file()!.audio.length}>
+          <Icon name="audio" /> <span class="btn__label">Audio</span> <span class="btn__value">{audioText()}</span>
+        </button>
+        <button type="button" class="btn btn--sm btn--select" onClick={() => setPicker("sub")}>
+          <Icon name="cc" /> <span class="btn__label">Subtitles</span> <span class="btn__value">{subText()}</span>
+          <Show when={sub() == null && preview()}><small class="btn__tag">Auto</small></Show>
+        </button>
+        <Show when={it().files.length > 1}>
+          <button type="button" class="btn btn--sm btn--select" onClick={() => setPicker("version")}>
+            <Icon name="layers" /> <span class="btn__label">Version</span>
+            <span class="btn__value">{tags().slice(0, 2).join(" ")}</span>
+          </button>
+        </Show>
+      </div>
+    </Show>
+  );
+  const seasonOptions = () => (seasons() ?? []).map((x) => ({ value: x.id, label: x.title }));
+  const aboutLines = () => (
+    <>
+      <Show when={it().genres.length}><InfoLine label="Genres">{it().genres.join(", ")}</InfoLine></Show>
+      <Show when={it().content_rating}><InfoLine label="Maturity rating">{it().content_rating}</InfoLine></Show>
+      <Show when={it().cast.length}><InfoLine label="Cast"><CastText names={castNames()} /></InfoLine></Show>
+    </>
+  );
+  /** One file's technical details; `line` makes it a stop of the TV card's right column. */
+  const techFile = (f: MediaFile, i: () => number, line = false) => (
+    <div class="tech__file" tabindex="0" data-focusable data-fid={"f:" + f.id} data-tc-line={line ? "" : undefined} classList={{ "is-current": i() === fileIdx() }}>
+      <div class="tech__summary">
+        <span class="tech__ver">{it().files.length > 1 ? `Version ${i() + 1}` : "Source"}</span>
+        <Show when={f.item_ids && f.item_ids.length > 1}>
+          <span class="tag">{f.item_ids!.length} episodes in one file</span>
+        </Show>
+        <span>{f.container.toUpperCase()}</span>
+        <span>{formatBytes(f.size)}</span>
+        <span>{formatRuntime(f.duration_s)}</span>
+      </div>
+      <dl class="tech__grid">
+        <Show when={f.video}>
+          {(v) => (
+            <>
+              <dt>Video</dt>
+              <dd>
+                {resolutionLabel(v())} · {codecName(v().codec)} · {v().width}×{v().height} · {v().bit_depth}-bit
+                {hdrLabel(v().hdr) ? " · " + hdrLabel(v().hdr) : ""}
+              </dd>
+            </>
+          )}
+        </Show>
+        <dt>Audio</dt>
+        <dd>
+          <ul>
+            <For each={f.audio}>
+              {(a) => <li>{audioLabel(a).title} <span>{audioLabel(a).detail}{a.default ? " · Default" : ""}</span></li>}
+            </For>
+          </ul>
+        </dd>
+        <dt>Subtitles</dt>
+        <dd>
+          <Show when={f.subtitles.length} fallback="None">
+            <ul>
+              <For each={f.subtitles}>
+                {(s) => <li>{subtitleLabel(s).title} <span>{subtitleLabel(s).detail}</span></li>}
+              </For>
+            </ul>
           </Show>
-          <Show when={it().overview}>
-            <p class="detail__overview">{it().overview}</p>
-          </Show>
-          <Show when={!isShow() && file()}>
-            <div class="tinfo__selects" data-nav-group>
-              <button type="button" class="btn btn--sm btn--select" onClick={() => setPicker("audio")} disabled={!file()!.audio.length}>
-                <Icon name="audio" /> <span class="btn__label">Audio</span> <span class="btn__value">{audioText()}</span>
-              </button>
-              <button type="button" class="btn btn--sm btn--select" onClick={() => setPicker("sub")}>
-                <Icon name="cc" /> <span class="btn__label">Subtitles</span> <span class="btn__value">{subText()}</span>
-                <Show when={sub() == null && preview()}><small class="btn__tag">Auto</small></Show>
-              </button>
-              <Show when={it().files.length > 1}>
-                <button type="button" class="btn btn--sm btn--select" onClick={() => setPicker("version")}>
-                  <Icon name="layers" /> <span class="btn__label">Version</span>
-                  <span class="btn__value">{tags().slice(0, 2).join(" ")}</span>
-                </button>
-              </Show>
-            </div>
-          </Show>
-        </div>
-        <div class="tinfo__side">
-          <Show when={it().cast.length}>
-            <InfoLine label="Cast">
-              {/* On TV the names aren't extra focus stops: the cast row below has them. */}
-              <Show when={!TV} fallback={<CastText names={castNames().slice(0, 4)} />}>
-                <For each={it().cast.slice(0, 4)}>
-                  {(c, i) => (
-                    <>
-                      {i() > 0 ? ", " : ""}
-                      <Show when={c.person_tmdb_id} fallback={c.name}>
-                        <a class="tinfo__link" href={href(`/person/${c.person_tmdb_id}`)}>{c.name}</a>
-                      </Show>
-                    </>
-                  )}
-                </For>
-                <Show when={it().cast.length > 4}>
-                  {", "}
-                  <button type="button" class="tinfo__more" onClick={jumpToCast}>more</button>
-                </Show>
-              </Show>
-            </InfoLine>
-          </Show>
-          <Show when={it().genres.length}>
-            <InfoLine label="Genres">{it().genres.join(", ")}</InfoLine>
-          </Show>
-        </div>
-      </section>
-
-      <Show when={isShow()}>
-        <section class="tepisodes" data-nav-anchor>
-          <header class="tepisodes__head">
-            <h2 class="section-title">Episodes</h2>
-            <Show when={it().kind === "show" && seasons() && seasons()!.length}>
-              <SeasonPicker
-                seasons={seasons()!.map((x) => ({ value: x.id, label: x.title }))}
-                selected={seasonId() ?? seasons()![0]!.id}
-                onSelect={(v) => setSeasonId(v)}
-              />
-            </Show>
-          </header>
-          <Show when={episodes()} fallback={<div class="episodes-loading" />} keyed>
-            {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} />}
-          </Show>
-        </section>
-      </Show>
-
-      <Show when={it().cast.length}>
-        <Row title="Cast" variant="cast">
-          <For each={it().cast.slice(0, 20)}>
-            {(c) => (
-              <CastTile c={c} />
-            )}
-          </For>
-        </Row>
-      </Show>
-
-      <ReviewsSection data={reviews()} />
-
-      <section class="tabout" data-nav-anchor>
-        <h2 class="section-title">About {it().title}</h2>
-        <Show when={it().genres.length}><InfoLine label="Genres">{it().genres.join(", ")}</InfoLine></Show>
-        <Show when={it().content_rating}><InfoLine label="Maturity rating">{it().content_rating}</InfoLine></Show>
-        <Show when={it().cast.length}><InfoLine label="Cast"><CastText names={castNames()} /></InfoLine></Show>
-      </section>
-
-      <Show when={it().files.length}>
-        <section class="tech" data-nav-anchor>
-          <h2 class="section-title">File &amp; streams</h2>
-          <For each={it().files}>
-            {(f, i) => (
-              <div class="tech__file" tabindex="0" data-focusable data-fid={"f:" + f.id} classList={{ "is-current": i() === fileIdx() }}>
-                <div class="tech__summary">
-                  <span class="tech__ver">{it().files.length > 1 ? `Version ${i() + 1}` : "Source"}</span>
-                  <Show when={f.item_ids && f.item_ids.length > 1}>
-                    <span class="tag">{f.item_ids!.length} episodes in one file</span>
-                  </Show>
-                  <span>{f.container.toUpperCase()}</span>
-                  <span>{formatBytes(f.size)}</span>
-                  <span>{formatRuntime(f.duration_s)}</span>
-                </div>
-                <dl class="tech__grid">
-                  <Show when={f.video}>
-                    {(v) => (
-                      <>
-                        <dt>Video</dt>
-                        <dd>
-                          {resolutionLabel(v())} · {codecName(v().codec)} · {v().width}×{v().height} · {v().bit_depth}-bit
-                          {hdrLabel(v().hdr) ? " · " + hdrLabel(v().hdr) : ""}
-                        </dd>
-                      </>
-                    )}
-                  </Show>
-                  <dt>Audio</dt>
-                  <dd>
-                    <ul>
-                      <For each={f.audio}>
-                        {(a) => <li>{audioLabel(a).title} <span>{audioLabel(a).detail}{a.default ? " · Default" : ""}</span></li>}
-                      </For>
-                    </ul>
-                  </dd>
-                  <dt>Subtitles</dt>
-                  <dd>
-                    <Show when={f.subtitles.length} fallback="None">
-                      <ul>
-                        <For each={f.subtitles}>
-                          {(s) => <li>{subtitleLabel(s).title} <span>{subtitleLabel(s).detail}</span></li>}
-                        </For>
-                      </ul>
-                    </Show>
-                  </dd>
-                </dl>
-              </div>
-            )}
-          </For>
-        </section>
-      </Show>
-
+        </dd>
+      </dl>
+    </div>
+  );
+  const overlays = () => (
+    <>
       <Show when={picker() === "audio" && file()}>
         <Sheet
           title="Audio"
@@ -488,11 +414,204 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
       <Show when={together()} keyed>
         {(id) => <WatchStartSheet itemId={id} onClose={() => setTogether(undefined)} />}
       </Show>
+    </>
+  );
+
+  // TV: picture left, information right (#424).
+  if (TV) {
+    const KIND: Record<string, string> = { movie: "Film", show: "Series", season: "Season", episode: "Episode" };
+    return (
+      <TvTitleCard
+        backdrop={it().backdrop_url}
+        eyebrow={
+          <p class="eyebrow tcard__source">
+            <span class="tcard__chip">Library</span>
+            <span>{KIND[it().kind] ?? it().kind}</span>
+            <Show when={it().kind === "episode"}><span>{episodeCode(it())}</span></Show>
+          </p>
+        }
+        title={it().title}
+        meta={meta(true)}
+        ratings={<RatingsStrip data={reviews()} />}
+        play={
+          <Show when={isShow()} fallback={<Show when={file()} fallback={noFile()}>{filmPlay()}</Show>}>
+            <Show when={nextUp()} fallback={loadingEpisodes()}>{(ep) => showPlay(ep())}</Show>
+          </Show>
+        }
+        actions={
+          <>
+            <Show when={isShow()} fallback={<Show when={file()}>{filmFromStart()}</Show>}>
+              <Show when={nextUp()}>{(ep) => showFromStart(ep())}</Show>
+            </Show>
+            {actions()}
+            <Show when={activity()}>
+              <a class="btn" href={href("/downloads")}>
+                <Icon name="download" /> <span>See downloads</span>
+              </a>
+            </Show>
+          </>
+        }
+        overlays={overlays()}
+      >
+        <Show when={activity() || (reports() ?? []).length || it().overview}>
+          <TcText class="tcard__overview">
+            {activityBlock(false)}
+            <ReportsNote reports={reports() ?? []} />
+            <Show when={it().overview}>
+              <p class="detail__overview" dir="auto">{it().overview}</p>
+            </Show>
+          </TcText>
+        </Show>
+        {selects(true)}
+        <Show when={isShow()}>
+          <TcSection class="tcard__series">
+            <Show when={it().kind === "show" && seasons() && seasons()!.length}>
+              <TcSeasons seasons={seasonOptions()} selected={seasonId() ?? seasons()![0]!.id} onSelect={(v) => setSeasonId(v)} />
+            </Show>
+            <Show when={episodes()} fallback={<div class="episodes-loading" />} keyed>
+              {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} />}
+            </Show>
+          </TcSection>
+        </Show>
+        <TcCast cast={it().cast} />
+        <TcText class="tcard__about" label={`About ${it().title}`}>
+          <h2 class="tcard__heading">About {it().title}</h2>
+          {aboutLines()}
+        </TcText>
+        <Show when={it().files.length}>
+          <TcSection title="File & streams" class="tech">
+            <For each={it().files}>{(f, i) => techFile(f, i, true)}</For>
+          </TcSection>
+        </Show>
+        <ReviewsSection data={reviews()} compact />
+      </TvTitleCard>
+    );
+  }
+
+  const head = (
+    <>
+      <Show when={it().kind === "episode"}>
+        <p class="eyebrow">{episodeCode(it())}</p>
+      </Show>
+      <h1 class="detail__title">{it().title}</h1>
+      <div class="actions tsheet__actions" data-nav-group>
+        <Show when={isShow()} fallback={
+          <Show when={file()} fallback={noFile()}>
+            {filmPlay()}
+            {filmFromStart()}
+          </Show>
+        }>
+          <Show when={nextUp()} fallback={loadingEpisodes()}>
+            {(ep) => (
+              <>
+                {showPlay(ep())}
+                {showFromStart(ep())}
+              </>
+            )}
+          </Show>
+        </Show>
+        {actions()}
+        <Show when={!TV && !isShow() && file()}>
+          <RoundAction
+            icon={<Icon name="cast" />}
+            label={castNow() ? `On ${castNow()!.remote.device()}` : "Play on…"}
+            onClick={() => setPicker("cast")}
+          />
+        </Show>
+      </div>
+    </>
+  );
+
+  return (
+    <TitleSheet backdrop={it().backdrop_url} head={head}>
+      <section class="tinfo" data-nav-anchor>
+        <div class="tinfo__main">
+          {meta()}
+          <RatingsStrip data={reviews()} />
+          <ReportsNote reports={reports() ?? []} />
+          {activityBlock(true)}
+          <Show when={it().overview}>
+            <p class="detail__overview">{it().overview}</p>
+          </Show>
+          {selects()}
+        </div>
+        <div class="tinfo__side">
+          <Show when={it().cast.length}>
+            <InfoLine label="Cast">
+              {/* On TV the names aren't extra focus stops: the cast row below has them. */}
+              <Show when={!TV} fallback={<CastText names={castNames().slice(0, 4)} />}>
+                <For each={it().cast.slice(0, 4)}>
+                  {(c, i) => (
+                    <>
+                      {i() > 0 ? ", " : ""}
+                      <Show when={c.person_tmdb_id} fallback={c.name}>
+                        <a class="tinfo__link" href={href(`/person/${c.person_tmdb_id}`)}>{c.name}</a>
+                      </Show>
+                    </>
+                  )}
+                </For>
+                <Show when={it().cast.length > 4}>
+                  {", "}
+                  <button type="button" class="tinfo__more" onClick={jumpToCast}>more</button>
+                </Show>
+              </Show>
+            </InfoLine>
+          </Show>
+          <Show when={it().genres.length}>
+            <InfoLine label="Genres">{it().genres.join(", ")}</InfoLine>
+          </Show>
+        </div>
+      </section>
+
+      <Show when={isShow()}>
+        <section class="tepisodes" data-nav-anchor>
+          <header class="tepisodes__head">
+            <h2 class="section-title">Episodes</h2>
+            <Show when={it().kind === "show" && seasons() && seasons()!.length}>
+              <SeasonPicker
+                seasons={seasonOptions()}
+                selected={seasonId() ?? seasons()![0]!.id}
+                onSelect={(v) => setSeasonId(v)}
+              />
+            </Show>
+          </header>
+          <Show when={episodes()} fallback={<div class="episodes-loading" />} keyed>
+            {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} />}
+          </Show>
+        </section>
+      </Show>
+
+      <Show when={it().cast.length}>
+        <Row title="Cast" variant="cast">
+          <For each={it().cast.slice(0, 20)}>
+            {(c) => (
+              <CastTile c={c} />
+            )}
+          </For>
+        </Row>
+      </Show>
+
+      <ReviewsSection data={reviews()} />
+
+      <section class="tabout" data-nav-anchor>
+        <h2 class="section-title">About {it().title}</h2>
+        {aboutLines()}
+      </section>
+
+      <Show when={it().files.length}>
+        <section class="tech" data-nav-anchor>
+          <h2 class="section-title">File &amp; streams</h2>
+          <For each={it().files}>{(f, i) => techFile(f, i)}</For>
+        </section>
+      </Show>
+
+      {overlays()}
     </TitleSheet>
   );
 }
 
 function DetailSkeleton(): JSX.Element {
+  if (TV) return <TvTitleSkeleton />;
   return (
     <TitleSheet head={
       <div aria-busy="true" aria-label="Loading">

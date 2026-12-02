@@ -99,6 +99,7 @@ function ReviewCard(props: { r: Review; compact?: boolean }): JSX.Element {
       classList={{ "is-open": open(), "is-compact": !!props.compact, "is-long": long() }}
       tabindex="0"
       data-focusable
+      data-tc-line
       aria-expanded={long() ? open() : undefined}
       onClick={() => long() && setOpen((v) => !v)}
     >
