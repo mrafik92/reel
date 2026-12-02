@@ -963,6 +963,52 @@ html[data-input="key"] .seeall:focus .seeall__icon {
     background: var(--glass);
   }
 }
+/* The pop-over (#173): the same sheet over the dimmed page it was opened from. It scrolls by itself,
+   so the page under it keeps its scroll position. Only opacity and transform animate; no blur on TV. */
+.tpop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 80;
+}
+.tpop__scrim {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(var(--bg-rgb), 0.82);
+  animation: fade-in 200ms var(--ease) both;
+}
+.tpop__scroll {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* Scrolling past either end never moves the page underneath. */
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+/* A pixel taller than the screen, so even a short title is a scroller and the wheel stays here. */
+.tpop .page.detail {
+  min-height: calc(100% + 1px);
+}
+/* The top bar is under the pop-over, so the sheet needn't clear it. Over a busy page rather than its
+   own dimmed art, the sheet is opaque without blur (TV), and the denser glass with it. */
+.tpop .tsheet {
+  margin-top: 2.5rem;
+  background: var(--bg-1);
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  html:not(.tv) .tpop .tsheet {
+    background: var(--glass-raised);
+  }
+}
 .tsheet__close {
   position: absolute;
   top: 0.9rem;
