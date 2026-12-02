@@ -2,7 +2,9 @@
 //!
 //! They read container *metadata only* (a few KB to ~1 MB even for multi-GB files), unlike
 //! `ffprobe -show_packets` which has to read the whole file (minutes over NFS). Times are
-//! returned in seconds relative to the first keyframe.
+//! returned in seconds relative to the first keyframe. The same metadata also says where each
+//! keyframe's data sits (Matroska `CueClusterPosition`, MP4 `stsz`), which gives the file's
+//! bitrate profile for free (#380).
 
 use std::io::{self, Read, Seek, SeekFrom};
 use std::sync::Arc;
@@ -71,30 +73,58 @@ fn read_body<R: Read>(r: &mut R, size: u64) -> io::Result<Vec<u8>> {
     Ok(v)
 }
 
-fn relative(mut v: Vec<f64>) -> Vec<f64> {
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    v.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
-    if let Some(&first) = v.first() {
-        for k in v.iter_mut() {
-            *k -= first;
-        }
+/// A keyframe index: when each keyframe is shown and where its data starts.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct KeyIndex {
+    /// Seconds relative to the first keyframe, ascending.
+    pub times: Vec<f64>,
+    /// Byte position of each keyframe (one per `times` entry, non-decreasing), or empty when
+    /// the container doesn't say.
+    pub offsets: Vec<u64>,
+    /// `offsets` count the video track's bytes only (MP4 `stsz`). Otherwise they are file
+    /// positions (Matroska clusters), which include every track interleaved with the video.
+    pub video_only: bool,
+}
+
+/// A keyframe's time (seconds) and, when known, its byte position.
+type Point = (f64, Option<u64>);
+
+/// Sort by time, drop duplicate times (keeping the first), make the times relative to the
+/// first keyframe, and keep the offsets only if every keyframe has one and they never go back.
+fn relative(mut v: Vec<Point>, video_only: bool) -> KeyIndex {
+    v.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    v.dedup_by(|a, b| (a.0 - b.0).abs() < 1e-4);
+    let first = v.first().map_or(0.0, |k| k.0);
+    let times = v.iter().map(|k| k.0 - first).collect();
+    let offsets: Option<Vec<u64>> = v.iter().map(|k| k.1).collect();
+    let offsets = offsets
+        .filter(|o| o.windows(2).all(|w| w[0] <= w[1]))
+        .unwrap_or_default();
+    KeyIndex {
+        times,
+        offsets,
+        video_only,
     }
-    v
 }
 
 /// Detect the container by magic and read its keyframe index.
 /// `Ok(None)` = no usable index (caller should fall back).
 pub fn read_keyframes<R: Read + Seek>(r: &mut R) -> io::Result<Option<Vec<f64>>> {
+    Ok(read_key_index(r)?.map(|k| k.times))
+}
+
+/// [`read_keyframes`] with each keyframe's byte position, when the container has it.
+pub fn read_key_index<R: Read + Seek>(r: &mut R) -> io::Result<Option<KeyIndex>> {
     r.seek(SeekFrom::Start(0))?;
     let mut magic = [0u8; 8];
     r.read_exact(&mut magic)?;
     if magic[..4] == [0x1A, 0x45, 0xDF, 0xA3] {
-        mkv_keyframes(r)
+        mkv_index(r)
     } else if matches!(
         &magic[4..8],
         b"ftyp" | b"moov" | b"mdat" | b"free" | b"wide" | b"skip"
     ) {
-        mp4_keyframes(r)
+        mp4_index(r)
     } else {
         Ok(None)
     }
@@ -121,6 +151,7 @@ const ID_CUEPOINT: u32 = 0xBB;
 const ID_CUETIME: u32 = 0xB3;
 const ID_CUETRACKPOS: u32 = 0xB7;
 const ID_CUETRACK: u32 = 0xF7;
+const ID_CUECLUSTERPOS: u32 = 0xF1;
 const ID_CLUSTER: u32 = 0x1F43B675;
 
 /// Parse an element id from `buf`; returns (id, bytes used).
@@ -203,30 +234,43 @@ fn uint(b: &[u8]) -> u64 {
     b.iter().take(8).fold(0u64, |a, &x| (a << 8) | x as u64)
 }
 
-fn parse_cues(body: &[u8], video_track: Option<u64>, scale_ns: u64) -> Vec<f64> {
+/// CuePoints of `video_track` (any track when unknown): (seconds, file position of the cluster
+/// holding the keyframe). `seg_data` is where the Segment's data starts: cluster positions are
+/// relative to it.
+fn parse_cues(body: &[u8], video_track: Option<u64>, scale_ns: u64, seg_data: u64) -> Vec<Point> {
     let mut out = Vec::new();
     for (id, cp) in children(body) {
         if id != ID_CUEPOINT {
             continue;
         }
         let mut time = None;
-        let mut tracks = Vec::new();
+        // (track, cluster position) of each CueTrackPositions
+        let mut tracks: Vec<(Option<u64>, Option<u64>)> = Vec::new();
         for (cid, cb) in children(cp) {
             match cid {
                 ID_CUETIME => time = Some(uint(cb)),
                 ID_CUETRACKPOS => {
+                    let (mut track, mut pos) = (None, None);
                     for (tid, tb) in children(cb) {
-                        if tid == ID_CUETRACK {
-                            tracks.push(uint(tb));
+                        match tid {
+                            ID_CUETRACK => track = Some(uint(tb)),
+                            ID_CUECLUSTERPOS => pos = Some(uint(tb)),
+                            _ => {}
                         }
                     }
+                    tracks.push((track, pos));
                 }
                 _ => {}
             }
         }
         let Some(t) = time else { continue };
-        if video_track.is_none_or(|v| tracks.contains(&v)) {
-            out.push(t as f64 * scale_ns as f64 / 1e9);
+        let hit = match video_track {
+            Some(v) => tracks.iter().find(|(track, _)| *track == Some(v)),
+            None => tracks.first(),
+        };
+        if video_track.is_none() || hit.is_some() {
+            let pos = hit.and_then(|(_, p)| *p).map(|p| seg_data + p);
+            out.push((t as f64 * scale_ns as f64 / 1e9, pos));
         }
     }
     out
@@ -237,12 +281,13 @@ fn parse_cues_at<R: Read + Seek>(
     pos: u64,
     track: Option<u64>,
     scale: u64,
-) -> io::Result<Option<Vec<f64>>> {
+    seg_data: u64,
+) -> io::Result<Option<Vec<Point>>> {
     r.seek(SeekFrom::Start(pos))?;
     match read_elem_header(r)? {
         Some((ID_CUES, Some(size), _)) => {
             let body = read_body(r, size)?;
-            Ok(Some(parse_cues(&body, track, scale)))
+            Ok(Some(parse_cues(&body, track, scale, seg_data)))
         }
         _ => Ok(None),
     }
@@ -250,6 +295,15 @@ fn parse_cues_at<R: Read + Seek>(
 
 /// Read Matroska/WebM CuePoints for the first video track.
 pub fn mkv_keyframes<R: Read + Seek>(r: &mut R) -> io::Result<Option<Vec<f64>>> {
+    Ok(mkv_index(r)?.map(|k| k.times))
+}
+
+fn non_empty(k: KeyIndex) -> Option<KeyIndex> {
+    Some(k).filter(|k| !k.times.is_empty())
+}
+
+/// [`mkv_keyframes`] with the cluster position of each keyframe.
+fn mkv_index<R: Read + Seek>(r: &mut R) -> io::Result<Option<KeyIndex>> {
     r.seek(SeekFrom::Start(0))?;
     let Some((ID_EBML, Some(size), hl)) = read_elem_header(r)? else {
         return Ok(None);
@@ -278,17 +332,17 @@ pub fn mkv_keyframes<R: Read + Seek>(r: &mut R) -> io::Result<Option<Vec<f64>>> 
         match id {
             ID_CLUSTER => {
                 if let Some(cp) = cues_pos {
-                    return Ok(parse_cues_at(r, cp, video_track, scale)?
-                        .map(relative)
-                        .filter(|v| !v.is_empty()));
+                    return Ok(parse_cues_at(r, cp, video_track, scale, seg_data)?
+                        .map(|v| relative(v, false))
+                        .and_then(non_empty));
                 }
                 // no SeekHead pointer: keep scanning top-level elements, skipping clusters
             }
             ID_CUES => {
                 let Some(size) = size else { return Ok(None) };
                 let b = read_body(r, size)?;
-                let v = parse_cues(&b, video_track, scale);
-                return Ok(Some(relative(v)).filter(|v| !v.is_empty()));
+                let v = parse_cues(&b, video_track, scale, seg_data);
+                return Ok(non_empty(relative(v, false)));
             }
             ID_SEEKHEAD | ID_INFO | ID_TRACKS => {
                 let Some(size) = size else { return Ok(None) };
@@ -407,6 +461,11 @@ fn payload<R: Read + Seek>(r: &mut R, b: BoxRef) -> io::Result<Vec<u8>> {
 
 /// Read MP4/MOV sync-sample (`stss`) presentation times of the first video track.
 pub fn mp4_keyframes<R: Read + Seek>(r: &mut R) -> io::Result<Option<Vec<f64>>> {
+    Ok(mp4_index(r)?.map(|k| k.times))
+}
+
+/// [`mp4_keyframes`] with the video bytes before each sync sample (from `stsz`).
+fn mp4_index<R: Read + Seek>(r: &mut R) -> io::Result<Option<KeyIndex>> {
     let len = r.seek(SeekFrom::End(0))?;
     let top = mp4_children(r, 0, len)?;
     let Some(moov) = find(&top, b"moov") else {
@@ -453,11 +512,45 @@ pub fn mp4_keyframes<R: Read + Seek>(r: &mut R) -> io::Result<Option<Vec<f64>>> 
             Some(b) => Some(payload(r, b)?),
             None => None,
         };
-        return Ok(sync_times(&stss, &stts, ctts.as_deref(), timescale as f64)
-            .map(relative)
-            .filter(|v| !v.is_empty()));
+        let Some(times) = sync_times(&stss, &stts, ctts.as_deref(), timescale as f64) else {
+            return Ok(None);
+        };
+        let offsets = match find(&s, b"stsz") {
+            Some(b) => sync_offsets(&stss, &payload(r, b)?),
+            None => None,
+        };
+        let pairs = match offsets.filter(|o| o.len() == times.len()) {
+            Some(o) => times.into_iter().zip(o.into_iter().map(Some)).collect(),
+            None => times.into_iter().map(|t| (t, None)).collect(),
+        };
+        return Ok(non_empty(relative(pairs, true)));
     }
     Ok(None)
+}
+
+/// Video bytes before each sync sample (`stss`), from the sample sizes (`stsz`).
+fn sync_offsets(stss: &[u8], stsz: &[u8]) -> Option<Vec<u64>> {
+    let n_sync = be32(stss, 4)? as usize;
+    let fixed = be32(stsz, 4)? as u64;
+    let n_samples = be32(stsz, 8)? as u64;
+    let mut out = Vec::with_capacity(n_sync);
+    let (mut next, mut total) = (0u64, 0u64);
+    for k in 0..n_sync {
+        let sample = (be32(stss, 8 + 4 * k)? as u64).checked_sub(1)?;
+        if sample < next || sample >= n_samples {
+            return None;
+        }
+        if fixed > 0 {
+            total = sample * fixed;
+        } else {
+            for i in next..sample {
+                total += be32(stsz, 12 + 4 * i as usize)? as u64;
+            }
+        }
+        next = sample;
+        out.push(total);
+    }
+    Some(out)
 }
 
 /// Compute presentation time of each sync sample from stss/stts/ctts payloads.
@@ -538,5 +631,39 @@ mod tests {
         }
         let v = sync_times(&stss, &stts, Some(&ctts), 100.0).unwrap();
         assert_eq!(v, vec![2.0, 3.0]);
+    }
+
+    #[test]
+    fn stsz_offsets_sum_the_samples_before_each_sync_sample() {
+        // sync at samples 1 and 4; sizes 10, 20, 30, 40, 50
+        let mut stss = vec![0, 0, 0, 0, 0, 0, 0, 2];
+        stss.extend(1u32.to_be_bytes());
+        stss.extend(4u32.to_be_bytes());
+        let mut stsz = vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5];
+        for n in [10u32, 20, 30, 40, 50] {
+            stsz.extend(n.to_be_bytes());
+        }
+        assert_eq!(sync_offsets(&stss, &stsz), Some(vec![0, 60]));
+        // one size for every sample
+        let fixed = [0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 5];
+        assert_eq!(sync_offsets(&stss, &fixed), Some(vec![0, 21]));
+        // a sync sample past the sample count
+        let short = [0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 2];
+        assert_eq!(sync_offsets(&stss, &short), None);
+    }
+
+    #[test]
+    fn relative_keeps_offsets_only_when_complete_and_monotonic() {
+        let k = relative(
+            vec![(12.0, Some(500)), (10.0, Some(100)), (10.0, Some(90))],
+            false,
+        );
+        assert_eq!(k.times, vec![0.0, 2.0]);
+        assert_eq!(k.offsets, vec![100, 500]);
+        let gap = relative(vec![(0.0, Some(1)), (2.0, None)], false);
+        assert!(gap.offsets.is_empty());
+        let back = relative(vec![(0.0, Some(9)), (2.0, Some(3))], false);
+        assert!(back.offsets.is_empty());
+        assert_eq!(back.times, vec![0.0, 2.0]);
     }
 }

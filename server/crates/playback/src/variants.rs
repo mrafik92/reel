@@ -4,7 +4,8 @@
 //! - A **copyable original** (remux / audio-only transcode) is listed as `original`, plus every
 //!   ladder rung that doesn't upscale and costs ≤ 0.7× the original's bitrate (at most three),
 //!   encoded in the original's codec family (hls.js ABR never switches across codec fourCCs) with
-//!   the original's audio, when a transcode slot is free.
+//!   the original's audio, when a transcode slot is free. When the original's peak is measured
+//!   (#380), a rung whose own peak is ≤ 0.7× that peak also qualifies if it is cheaper on average.
 //! - A **transcode-only** file lists its top rung (what decide picks with no bandwidth hint) and,
 //!   when two transcode slots are free, the lower H.264 rungs.
 //! - Variants above the user's bitrate limit are left out (480p always stays).
@@ -64,6 +65,9 @@ pub struct VariantInput<'a> {
     pub hw: &'a HwAccel,
     /// Transcode slots free right now (global and per user, live TV included).
     pub free_transcode_slots: usize,
+    /// The copied original's peak bitrate (kbit/s) measured from its keyframe index
+    /// ([`measured_peak_kbps`]); `None` falls back to [`ORIGINAL_PEAK_FACTOR`] × its average.
+    pub original_peak_kbps: Option<u32>,
 }
 
 struct Rung {
@@ -121,6 +125,64 @@ const RUNG_SHARE: f64 = 0.7;
 /// `BANDWIDTH` of a copied original when only its average bitrate is known: a VBR film peaks
 /// well above its average (The Remarried Empress: 5.9 Mbit/s average, 11–13 at its peaks).
 const ORIGINAL_PEAK_FACTOR: f64 = 1.7;
+/// Window the original's peak is measured over (#380). hls.js keeps about 30 s ahead by default
+/// (`maxBufferLength`), so a burst shorter than that is ridden out from the buffer, while a
+/// longer one has to come over the link as it plays. Single segments peak far higher (21.6
+/// Mbit/s in The Odyssey, average 3.45, 30 s peak 15.4).
+pub const PEAK_WINDOW_S: f64 = 30.0;
+
+/// Peak bitrate (kbit/s, all tracks) of a file over any `window_s` stretch between keyframes,
+/// from a keyframe index with byte offsets (#380). `file_avg_kbps` is the file's average (its
+/// probed bitrate): video-only offsets (MP4) get the rest of it added as a constant, and the
+/// result is never below it. `None` without offsets, or when the offsets don't describe the
+/// file (their overall rate is far from the probed average, e.g. a broken index).
+pub fn measured_peak_kbps(
+    idx: &crate::keyindex::KeyIndex,
+    file_avg_kbps: u32,
+    window_s: f64,
+) -> Option<u32> {
+    let (t, o) = (&idx.times, &idx.offsets);
+    if t.len() < 2 || o.len() != t.len() || file_avg_kbps == 0 {
+        return None;
+    }
+    let kbps = |i: usize, j: usize| (o[j] - o[i]) as f64 * 8.0 / (t[j] - t[i]) / 1000.0;
+    let last = t.len() - 1;
+    if t[last] <= 0.0 {
+        return None;
+    }
+    let overall = kbps(0, last);
+    let avg = file_avg_kbps as f64;
+    let (lo, hi) = if idx.video_only {
+        (0.25, 1.25)
+    } else {
+        (0.5, 2.0)
+    };
+    if !(overall >= avg * lo && overall <= avg * hi) {
+        return None;
+    }
+    let other = if idx.video_only {
+        (avg - overall).max(0.0)
+    } else {
+        0.0
+    };
+    let window = window_s.min(t[last]);
+    let mut peak: f64 = 0.0;
+    let mut j = 0;
+    for i in 0..last {
+        if j <= i {
+            j = i + 1;
+        }
+        while j < last && t[j] - t[i] < window {
+            j += 1;
+        }
+        if t[j] - t[i] < window {
+            break;
+        }
+        peak = peak.max(kbps(i, j));
+    }
+    Some((peak + other).max(avg).round() as u32)
+}
+
 /// Assumed bitrate of a copied audio track whose rate isn't probed.
 const COPIED_AUDIO_KBPS: u32 = 192;
 
@@ -264,6 +326,8 @@ pub fn plan_variants(i: &VariantInput<'_>) -> Vec<PlannedVariant> {
             let src_kbps = i.file.bitrate.filter(|b| *b > 0).map(|b| (b / 1000) as u32);
             // the file's bitrate includes the audio it carries; a re-encoded audio track replaces it
             let avg = src_kbps.unwrap_or(0);
+            let measured_peak = i.original_peak_kbps.filter(|_| avg > 0).map(|p| p.max(avg));
+            let peak = measured_peak.unwrap_or((avg as f64 * ORIGINAL_PEAK_FACTOR).round() as u32);
             let ten_bit = v.bit_depth.is_some_and(|d| d > 8);
             let original = PlannedVariant {
                 id: Quality::Original,
@@ -273,7 +337,7 @@ pub fn plan_variants(i: &VariantInput<'_>) -> Vec<PlannedVariant> {
                     width: sw,
                     height: sh,
                     average_kbps: avg,
-                    peak_kbps: (avg as f64 * ORIGINAL_PEAK_FACTOR).round() as u32,
+                    peak_kbps: peak,
                     codecs: codecs::attribute(
                         Some(codecs::copied_video(
                             v.codec.as_deref().unwrap_or(""),
@@ -296,7 +360,14 @@ pub fn plan_variants(i: &VariantInput<'_>) -> Vec<PlannedVariant> {
                 let a = audio_kbps(top);
                 for r in ladder.iter() {
                     let total = r.video_kbps + a;
-                    if !fits_under(r, sw, sh) || total as f64 > avg as f64 * RUNG_SHARE {
+                    // a bursty original (#380): a steady rung well under its peak is a gentler
+                    // step down than the next rung, even when the averages are close
+                    let rung_peak = r.video_kbps + r.video_kbps / 5 + a;
+                    let cheaper = total as f64 <= avg as f64 * RUNG_SHARE
+                        || measured_peak.is_some_and(|p| {
+                            total < avg && rung_peak as f64 <= p as f64 * RUNG_SHARE
+                        });
+                    if !fits_under(r, sw, sh) || !cheaper {
                         continue;
                     }
                     let d =
@@ -501,7 +572,94 @@ mod tests {
             user_cap_kbps: cap,
             hw,
             free_transcode_slots: free,
+            original_peak_kbps: None,
         })
+    }
+
+    #[test]
+    fn bursty_original_advertises_its_measured_peak_and_gets_a_720p_step() {
+        // The Odyssey (#380): HEVC 1080p, 3.45 Mbit/s average, 15.4 Mbit/s over 30 s
+        let f = file(3453);
+        let s = vec![video("hevc", 1920, 1080, 8), aac()];
+        let top = decision(PlaybackMode::Remux, VideoAction::Copy, AudioAction::Copy);
+        let guessed = plan(&f, &s, &top, None, &vaapi(), 3);
+        assert_eq!(ids(&guessed), vec!["480p", "original"]);
+        assert_eq!(guessed[1].meta.peak_kbps, 5870);
+
+        let measured = plan_variants(&VariantInput {
+            file: &f,
+            streams: &s,
+            top: &top,
+            user_cap_kbps: None,
+            hw: &vaapi(),
+            free_transcode_slots: 3,
+            original_peak_kbps: Some(15364),
+        });
+        assert_eq!(ids(&measured), vec!["480p", "720p", "original"]);
+        let o = &measured[2].meta;
+        assert_eq!((o.average_kbps, o.peak_kbps), (3453, 15364));
+        // the 1080p rung (5.2 Mbit/s average) would cost more than the original on average
+        assert!(measured.iter().all(|v| v.id != Quality::P1080));
+
+        // a measured peak never goes below the average, and a steady file keeps its ladder
+        let steady = plan_variants(&VariantInput {
+            original_peak_kbps: Some(3000),
+            ..VariantInput {
+                file: &f,
+                streams: &s,
+                top: &top,
+                user_cap_kbps: None,
+                hw: &vaapi(),
+                free_transcode_slots: 3,
+                original_peak_kbps: None,
+            }
+        });
+        assert_eq!(ids(&steady), vec!["480p", "original"]);
+        assert_eq!(steady[1].meta.peak_kbps, 3453);
+    }
+
+    fn index(points: &[(f64, u64)], video_only: bool) -> crate::keyindex::KeyIndex {
+        crate::keyindex::KeyIndex {
+            times: points.iter().map(|p| p.0).collect(),
+            offsets: points.iter().map(|p| p.1).collect(),
+            video_only,
+        }
+    }
+
+    #[test]
+    fn measured_peak_is_the_busiest_window() {
+        // 120 s at 1 Mbit/s (125 kB/s) with 10 s at 9 Mbit/s in the middle
+        let mut pts = Vec::new();
+        let mut pos = 0u64;
+        for s in 0..=120u64 {
+            pts.push((s as f64, pos));
+            pos += if (60..70).contains(&s) {
+                1_125_000
+            } else {
+                125_000
+            };
+        }
+        let k = index(&pts, false);
+        let avg = (pos * 8 / 120 / 1000) as u32; // ≈ 1667
+        // 30 s holding the burst: (10 × 9 + 20 × 1) / 30 ≈ 3.67 Mbit/s
+        assert_eq!(measured_peak_kbps(&k, avg, 30.0), Some(3667));
+        assert_eq!(measured_peak_kbps(&k, avg, 10.0), Some(9000));
+        // a window longer than the file measures the whole file
+        assert_eq!(measured_peak_kbps(&k, avg, 600.0), Some(avg.max(1667)));
+
+        // video-only offsets get the rest of the average (audio) added
+        let v = index(&pts, true);
+        let with_audio = measured_peak_kbps(&v, avg + 192, 30.0).unwrap();
+        assert!(with_audio.abs_diff(3667 + 192) <= 10, "{with_audio}");
+
+        // offsets that don't describe this file (rate far from the probed average)
+        assert_eq!(measured_peak_kbps(&k, avg * 5, 30.0), None);
+        // no offsets
+        let bare = crate::keyindex::KeyIndex {
+            times: vec![0.0, 10.0],
+            ..Default::default()
+        };
+        assert_eq!(measured_peak_kbps(&bare, 1000, 30.0), None);
     }
 
     #[test]
