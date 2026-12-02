@@ -8480,6 +8480,25 @@
       }
     },
     "/api/v1/watch/rooms": {
+      "get": {
+        "summary": "The rooms you host, joined or hold a live invite to, hosted first, then joined, then\ninvitations. Nothing about any other room. A room whose title you can no longer open is left\nout.",
+        "operationId": "list_rooms",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RoomSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "summary": "Start a room on a library title; the caller is host. Returns the room and a socket ticket.",
         "operationId": "create_room",
@@ -8636,6 +8655,45 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RoomInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "End the room for everyone (host only): every member hears `ended{closed}` and keeps playing\nalone. Audited as `watch_room_end`.",
+        "operationId": "end_room",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "Only the host can end the room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -15481,6 +15539,37 @@
           }
         }
       },
+      "RoomPerson": {
+        "type": "object",
+        "description": "Someone in a room, as the Rooms page shows them (one entry per person, not per device).",
+        "required": [
+          "user_id",
+          "name",
+          "online"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Connected to the room now; `false`: dropped off and may come back within 5 minutes."
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RoomRelation": {
+        "type": "string",
+        "description": "How you relate to a room in `GET /watch/rooms`.",
+        "enum": [
+          "host",
+          "member",
+          "invited"
+        ]
+      },
       "RoomServerMessage": {
         "oneOf": [
           {
@@ -15625,6 +15714,82 @@
           }
         ],
         "description": "Messages the server sends on the room socket."
+      },
+      "RoomSummary": {
+        "type": "object",
+        "description": "A room you host, joined or are invited to (`GET /watch/rooms`).",
+        "required": [
+          "id",
+          "title",
+          "file_id",
+          "item_id",
+          "host_name",
+          "relation",
+          "state",
+          "position_s",
+          "members"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only for people already admitted (host and members); `null` for an invitation."
+          },
+          "empty_since_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Server ms since nobody is connected; `null` while someone is."
+          },
+          "file_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "host_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "invite_expires_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When your invitation expires (server ms), for `invited`."
+          },
+          "item_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomPerson"
+            },
+            "description": "People in the room, then people who dropped off and may come back."
+          },
+          "position_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Where the title is now, in seconds."
+          },
+          "relation": {
+            "$ref": "#/components/schemas/RoomRelation"
+          },
+          "state": {
+            "$ref": "#/components/schemas/PlayState"
+          },
+          "title": {
+            "type": "string",
+            "description": "What it plays (\"Dark · S1:E2 · Lies\")."
+          }
+        }
       },
       "RoomView": {
         "type": "object",

@@ -424,6 +424,21 @@ impl Room {
         self.empty_since
     }
 
+    /// People not connected who may still come back (dropped off, or admitted and not connected
+    /// yet within [`EMPTY_TTL_MS`]), in user-id order.
+    pub fn away_users(&self, now_ms: i64) -> Vec<i64> {
+        let mut out: Vec<i64> = self
+            .away
+            .iter()
+            .filter(|&(u, &t)| {
+                now_ms - t < EMPTY_TTL_MS && !self.members.iter().any(|m| m.user_id == *u)
+            })
+            .map(|(u, _)| *u)
+            .collect();
+        out.sort_unstable();
+        out
+    }
+
     /// Someone admitted by the API who will connect shortly (joined by code or invite): an empty
     /// room waits for them like for a dropped member.
     pub fn expect(&mut self, user_id: i64, now_ms: i64) {
@@ -1450,6 +1465,20 @@ mod tests {
         r.leave_user(2, T0 + 1_500);
         r.leave("a", T0 + 2_000);
         assert!(r.expired(T0 + 2_000));
+    }
+
+    #[test]
+    fn away_users_are_the_people_who_may_come_back() {
+        let mut r = two();
+        assert!(r.away_users(T0).is_empty());
+        r.drop_member("b", T0 + 1_000);
+        assert_eq!(r.away_users(T0 + 1_000), [2]);
+        assert!(r.away_users(T0 + 1_000 + EMPTY_TTL_MS).is_empty());
+        r.join(member("b2", 2), T0 + 2_000).unwrap();
+        assert!(r.away_users(T0 + 2_000).is_empty());
+        r.expect(3, T0 + 3_000);
+        r.leave("a", T0 + 3_000);
+        assert_eq!(r.away_users(T0 + 3_000), [3]);
     }
 
     #[test]
