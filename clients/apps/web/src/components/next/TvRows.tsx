@@ -15,8 +15,10 @@ const LOST_KEYUP_MS = 1000;
 import { toPath } from "../../lib/links";
 import { isMyListKey, toggleMyList } from "../../lib/mylist";
 import { useColorKeys } from "../../lib/colorKeys";
+import { stepAction } from "../../lib/billboard";
 import { PosterArt, PosterMarks, ProgressEdge, SeeAllArt } from "./parts";
 import { FocusCard, FocusDetail } from "./FocusCard";
+import { Billboard, createBillboard } from "./Billboard";
 
 /**
  * The TV row engine (#354, design doc §4): every row takes the screen. A page is a list of stops; Up /
@@ -79,6 +81,13 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   const navigate = useNavigate();
 
   const [f, setF] = createSignal(clampIndex(memory.stop, stops().length));
+  const stopKind = (): StopKind | undefined => kinds()[f()];
+
+  // The billboard (#171) is a stop like a row; this engine owns its keys (Left / Right along its
+  // buttons, OK presses the selected one), so its buttons are never focused themselves.
+  const bbStop = stops().find((s) => s.kind === "billboard");
+  const bb = bbStop && bbStop.kind === "billboard" ? createBillboard(bbStop.items, (to) => navigate(to)) : null;
+  const onBillboard = () => !!bb && stopKind() === "billboard";
   const [inside, setInside] = createSignal(false);
   const [view, setView] = createSignal(viewport());
 
@@ -145,6 +154,8 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   onCleanup(() => landTimer && clearTimeout(landTimer));
 
   const snapTo = (n: number) => {
+    // Entering the billboard selects Play.
+    if (bb && kinds()[n] === "billboard" && f() !== n) bb.setAction(0);
     setF(n);
     memory.stop = n;
     moved();
@@ -154,6 +165,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   };
 
   const focusedTitle = (): FeedTitle | null => {
+    if (onBillboard()) return bb!.current();
     const c = current();
     return c && c.kind === "title" ? c.title : null;
   };
@@ -162,12 +174,23 @@ export function TvRows(props: TvRowsProps): JSX.Element {
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (isMyListKey(e)) {
+      if (onBillboard()) {
+        e.preventDefault();
+        bb!.run("list");
+        return;
+      }
       const t = focusedTitle();
       const ref = t && myListRefOf(t);
       if (t && ref) {
         e.preventDefault();
         void toggleMyList(ref, t.title);
       }
+      return;
+    }
+    if (onBillboard() && (e.key === "Enter" || e.keyCode === 13)) {
+      e.preventDefault();
+      const a = bb!.actions()[bb!.action()];
+      if (a) bb!.run(a.id);
       return;
     }
     const dir = DIRS[e.key] ?? CODES[e.keyCode];
@@ -185,6 +208,10 @@ export function TvRows(props: TvRowsProps): JSX.Element {
         if (tab) focusElement(tab, { smooth: false });
         else moveFocus("up");
       }
+      return;
+    }
+    if (onBillboard()) {
+      bb!.setAction(stepAction(bb!.action(), dir === "left" ? -1 : 1, bb!.actions().length));
       return;
     }
     const row = focusedRow();
@@ -215,6 +242,11 @@ export function TvRows(props: TvRowsProps): JSX.Element {
     // The Play key plays the focused title from any row.
     const offMedia = onMediaKey((k) => {
       if (!inside() || (k !== "play" && k !== "playpause")) return;
+      if (onBillboard()) {
+        const t = bb!.current();
+        if (t) navigate(toPath(t.play_href));
+        return;
+      }
       const c = current();
       if (c?.kind === "title") navigate(toPath(c.title.play_href));
     });
@@ -228,6 +260,11 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   });
 
   const label = () => {
+    if (onBillboard()) {
+      const t = bb!.current();
+      const a = bb!.actions()[bb!.action()];
+      return t ? `${t.title}, ${a ? (a.id === "list" ? (bb!.inList(t) ? "Remove from My List" : "Add to My List") : a.label) : ""}, featured` : "";
+    }
     const c = current();
     if (!c) return "";
     const row = focusedRow();
@@ -237,7 +274,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   return (
     <div
       class="tvhome"
-      classList={{ "is-inside": inside(), "is-row": !!focusedRow() }}
+      classList={{ "is-inside": inside(), "is-row": !!focusedRow(), "is-bb": onBillboard() }}
       data-nav-fixed
       style={{
         "--tv-gutter": `${m.gutter}rem`,
@@ -253,6 +290,12 @@ export function TvRows(props: TvRowsProps): JSX.Element {
         <For each={mounted()}>
           {(s) => {
             const stop = stops()[s]!;
+            if (stop.kind === "billboard" && bb)
+              return (
+                <TvPlaced class="tvstop tvstop--bb" s={s} f={f} inside={inside} kinds={kinds} m={m}>
+                  <Billboard state={bb} tv focused={() => inside() && onBillboard()} visible={() => stopKind() === "billboard"} />
+                </TvPlaced>
+              );
             return stop.kind === "row" ? (
               <TvRow row={stop.row} s={s} f={f} inside={inside} index={indexSignal(stop.row)[0]} kinds={kinds} m={m} viewW={() => view().w} />
             ) : null;
@@ -263,6 +306,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
         ref={frame}
         class="tvfocus"
         href={(() => {
+          if (onBillboard()) return bb!.actions()[bb!.action()]?.href;
           const c = current();
           return c ? (c.kind === "title" ? c.title.href : c.href) : undefined;
         })()}
@@ -282,6 +326,18 @@ export function TvRows(props: TvRowsProps): JSX.Element {
         <FocusDetail slot={current} landing={landing} />
       </Show>
     </div>
+  );
+}
+
+/** A stop that isn't a row (billboard, tiles), placed and snapped like one. */
+function TvPlaced(p: { class: string; s: number; f: Accessor<number>; inside: Accessor<boolean>; kinds: Accessor<StopKind[]>; m: TvRowMetrics; children: JSX.Element }): JSX.Element {
+  let el!: HTMLElement;
+  createEffect(() => glide(el, translate(0, stopLocalY(p.kinds(), p.s, p.f(), p.m, p.inside())), SNAP_MS));
+  onCleanup(() => forgetGlide(el));
+  return (
+    <section ref={el} class={p.class}>
+      {p.children}
+    </section>
   );
 }
 
@@ -315,7 +371,7 @@ function TvRow(p: TvRowProps): JSX.Element {
   });
 
   return (
-    <section ref={section} class="tvrow" classList={{ "is-dim": p.inside() && p.s === p.f() + 1, "is-focused": expanded() }} aria-label={p.row.title}>
+    <section ref={section} class="tvrow" classList={{ "is-dim": p.inside() && p.s === p.f() + 1 && p.kinds()[p.f()] === "row", "is-focused": expanded() }} aria-label={p.row.title}>
       <h2 class="tvrow__title">{p.row.title}</h2>
       <div ref={track} class="tvrow__track">
         <For each={cards()}>{(i) => <TvCard row={p.row} i={i} index={p.index} expanded={expanded} m={p.m} />}</For>
