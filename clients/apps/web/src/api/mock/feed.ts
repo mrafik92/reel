@@ -406,7 +406,10 @@ export function mockFeedApi(): FeedApi {
       const rows = homeRows(s, type);
       const p = page(rows, cursor);
       const first = !cursor;
-      const billboard = first
+      // `?mockbillboard=0`: no title has a picture big enough for the billboard (#436), so the
+      // feed sends none and the page starts with the tiles.
+      const noBillboard = typeof location !== "undefined" && new URLSearchParams(location.search).get("mockbillboard") === "0";
+      const billboard = first && !noBillboard
         ? ["The Lantern Coast", "Northbound Nine", "Harbour Lights", "Field Notes", "Meridian"]
             .map((n) => s.cat.byName.get(n))
             .filter((t): t is MockTitle => !!t && ofType(type)(t))
