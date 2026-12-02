@@ -319,7 +319,7 @@ Production CSS keeps to Chromium 68 (A7): no flex `gap` or `inset` as in the moc
 - The Room panel lists the last four actions (eight on a phone held upright), so *Leave room* stays in view.
 - Toasts are for what others did; your own actions appear in the activity list.
 
-**As built on TV (#389, ARCHITECTURE A128).** *Join with code* is in the account menu on every form factor; on TV
+**As built on TV (#389, ARCHITECTURE A128).** *Join with code* is in the account menu on every form factor, and on a phone also in the bottom bar's More sheet (#432: the phone has the account menu only on Home); on TV
 the code is typed on a key grid of the code alphabet. The start sheet's code button shows the code instead of
 copying a link. The legend's ● Room sits in the player's top bar next to the pill, as in the mockup.
 
