@@ -1004,7 +1004,7 @@ async fn respond_file(path: std::path::PathBuf, headers: &HeaderMap) -> ApiResul
     get,
     path = "/images/tmdb/{kind}",
     params(
-        ("kind" = String, Path, description = "poster | backdrop | profile | logo (PNG, transparency kept)"),
+        ("kind" = String, Path, description = "poster | backdrop | profile | still | logo (PNG, transparency kept)"),
         TmdbImageQuery,
         SignedQuery
     ),
@@ -1028,6 +1028,7 @@ pub async fn image_tmdb(
         "poster" => ImageKind::Poster,
         "backdrop" => ImageKind::Backdrop,
         "profile" => ImageKind::Profile,
+        "still" => ImageKind::Still,
         "logo" => ImageKind::Logo,
         _ => return Err(ApiError::NotFound),
     };
