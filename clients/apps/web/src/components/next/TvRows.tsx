@@ -191,6 +191,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
     if (isMyListKey(e)) {
       if (onBillboard()) {
         e.preventDefault();
+        bb!.poke();
         bb!.run("list");
         return;
       }
@@ -204,6 +205,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
     }
     if (onBillboard() && (e.key === "Enter" || e.keyCode === 13)) {
       e.preventDefault();
+      bb!.poke();
       const a = bb!.actions()[bb!.action()];
       if (a) bb!.run(a.id);
       return;
@@ -226,7 +228,13 @@ export function TvRows(props: TvRowsProps): JSX.Element {
       return;
     }
     if (onBillboard()) {
-      bb!.setAction(stepAction(bb!.action(), dir === "left" ? -1 : 1, bb!.actions().length));
+      // A press holds the rotation for a while (#442); Left from the first button and Right from the
+      // last change the title, and the selected button stays where it is.
+      bb!.poke();
+      const a = bb!.action();
+      if (dir === "left" && a === 0) bb!.go(-1);
+      else if (dir === "right" && a >= bb!.actions().length - 1) bb!.go(1);
+      else bb!.setAction(stepAction(a, dir === "left" ? -1 : 1, bb!.actions().length));
       return;
     }
     if (onTiles()) {
@@ -336,9 +344,12 @@ export function TvRows(props: TvRowsProps): JSX.Element {
           }}
         </For>
       </div>
+      {/* `tabindex`: the frame stays focusable when its slot has no link (the billboard's My List,
+          #442); an `<a>` without `href` isn't, and Chromium would drop focus to the page. */}
       <a
         ref={frame}
         class="tvfocus"
+        tabindex={0}
         href={(() => {
           if (onBillboard()) return bb!.actions()[bb!.action()]?.href;
           if (onTiles()) return tiles[tile()] ? tiles[tile()]!.href ?? categoryHref(tiles[tile()]!.slug) : undefined;
