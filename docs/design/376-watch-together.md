@@ -343,7 +343,10 @@ copying a link. The legend's ● Room sits in the player's top bar next to the p
   by name in that member's player ("Reel is busy converting other videos, try again shortly") and the room
   carries on.
 - **What others see:** the invite list shows display names of everyone who can open that title (D6), and
-  whether they're online (have an `/events` socket) or when they were last seen. Members see each other's
+  whether they're online (have any Reel socket open: every client keeps `/events` open on every page
+  while signed in, the player included) or when they were last seen. "Everyone who can open that title" is the
+  same rule as opening it (`AuthService::sees_library`, so *All libraries* accounts are in it, #419), and an
+  open list asks again every 15 s, so someone who opens Reel meanwhile turns online. Members see each other's
   device names (the session's device name) and positions. The Rooms list (A137) shows only rooms you host, are
   in, or are invited to; an invitation shows who is in the room but not its code. Nothing more about other users.
 - **Audit:** room created, joined, kicked and ended (including the host's End room, `why: ended_by_host`) go to the

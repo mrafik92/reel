@@ -1129,3 +1129,97 @@ async fn the_rooms_list_shows_only_your_rooms_and_the_host_ends_one() {
     .unwrap();
     assert_eq!(why, ["ended_by_host"]);
 }
+
+/// The names in `GET /watch/invitable?file_id=` as `token` sees it.
+async fn invitable_names(e: &Env, token: &str, file: i64) -> Vec<String> {
+    let (s, list) = api(
+        e,
+        token,
+        "GET",
+        &format!("/watch/invitable?file_id={file}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_invite_list_uses_the_same_access_rule_as_opening_the_title() {
+    let e = env().await;
+    // per library (Films), All libraries (no `library_access` rows, A134), Series only, none
+    let (bob, _) = user(&e, "bob", vec![1]).await;
+    let all = e
+        .state
+        .auth
+        .create_user(NewUser {
+            username: "carol".into(),
+            password: PW.into(),
+            role: Role::User,
+            limits: Limits::default(),
+            library_ids: vec![],
+            all_libraries: true,
+        })
+        .await
+        .unwrap();
+    let carol = e
+        .state
+        .auth
+        .login("carol", PW, device("carol's phone"))
+        .await
+        .unwrap()
+        .token;
+    user(&e, "dave", vec![2]).await;
+    let (erin, _) = user(&e, "erin", vec![]).await;
+    let off = e
+        .state
+        .auth
+        .create_user(NewUser {
+            username: "fred".into(),
+            password: PW.into(),
+            role: Role::User,
+            limits: Limits::default(),
+            library_ids: vec![],
+            all_libraries: true,
+        })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET disabled = 1 WHERE id = ?")
+        .bind(off.id)
+        .execute(&e.db)
+        .await
+        .unwrap();
+
+    // the film (Films): admin, bob and carol can open it; dave, erin and the disabled fred can't
+    assert_eq!(invitable_names(&e, &e.admin, 1).await, ["bob", "carol"]);
+    assert_eq!(invitable_names(&e, &bob, 1).await, ["admin", "carol"]);
+    assert_eq!(invitable_names(&e, &carol, 1).await, ["admin", "bob"]);
+    // episode 4 (Series): carol and dave, not bob
+    assert_eq!(invitable_names(&e, &carol, 2).await, ["admin", "dave"]);
+    // no access, no list
+    let (s, _) = api(&e, &erin, "GET", "/watch/invitable?file_id=1", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // online people first: carol has Reel open
+    let mut ev = events(&e, &carol).await;
+    let (_, list) = api(&e, &bob, "GET", "/watch/invitable?file_id=1", None).await;
+    assert_eq!(list[0]["name"], "carol");
+    assert_eq!(list[0]["online"], true);
+    assert_eq!(list[1]["online"], false);
+    assert!(list[0]["last_seen"].as_i64().is_some());
+
+    // and the list matches who can really be invited: carol gets the invite
+    let room = create(
+        &e,
+        &bob,
+        json!({ "file_id": 1, "invite": [all.id, off.id, 1] }),
+    )
+    .await;
+    assert_eq!(room["invited"], json!([all.id, 1]));
+    let inv = wait_for(&mut ev, "type", "watch_invite").await;
+    assert_eq!(inv["from"], "bob");
+}

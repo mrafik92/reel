@@ -2650,8 +2650,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Everyone who can open this title (D6), online people first: display name, online now, last
-         *     seen. You must be able to open it yourself.
+         * Everyone who can open this title (D6), online people first: display name, online now (a Reel
+         *     socket open), last seen. The same access rule as opening the title, so accounts with All
+         *     libraries are listed (#419). You must be able to open it yourself.
          */
         get: operations["invitable"];
         put?: never;

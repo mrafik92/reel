@@ -1268,8 +1268,9 @@ pub async fn room_ticket(
     }))
 }
 
-/// Everyone who can open this title (D6), online people first: display name, online now, last
-/// seen. You must be able to open it yourself.
+/// Everyone who can open this title (D6), online people first: display name, online now (a Reel
+/// socket open), last seen. The same access rule as opening the title, so accounts with All
+/// libraries are listed (#419). You must be able to open it yourself.
 #[utoipa::path(
     get,
     path = "/watch/invitable",
@@ -1286,27 +1287,32 @@ pub async fn invitable(
         .bind(item)
         .fetch_one(&st.db)
         .await?;
-    let rows: Vec<(i64, String, Option<i64>)> = sqlx::query_as(
-        "SELECT u.id, u.username, (SELECT MAX(s.last_seen) FROM sessions_auth s WHERE s.user_id = u.id) \
-         FROM users u WHERE u.disabled = 0 AND u.id <> ?1 \
-           AND (u.role = 'admin' OR EXISTS \
-                (SELECT 1 FROM library_access a WHERE a.user_id = u.id AND a.library_id = ?2)) \
-         ORDER BY u.username COLLATE NOCASE",
+    // the same rule as opening the title (`require_file` → `sees_library`), All libraries
+    // included (#419): no copy of the access SQL here
+    let people = st.auth.users_seeing_library(library).await?;
+    let seen: HashMap<i64, i64> = sqlx::query_as::<_, (i64, i64)>(
+        "SELECT user_id, MAX(last_seen) FROM sessions_auth GROUP BY user_id",
     )
-    .bind(u.id())
-    .bind(library)
     .fetch_all(&st.db)
-    .await?;
-    let mut out: Vec<InvitablePerson> = rows
+    .await?
+    .into_iter()
+    .collect();
+    let mut out: Vec<InvitablePerson> = people
         .into_iter()
-        .map(|(id, name, last_seen)| InvitablePerson {
-            online: st.ws.open_sockets(id) > 0,
-            user_id: id,
-            name,
-            last_seen,
+        .filter(|p| p.id != u.id())
+        .map(|p| InvitablePerson {
+            online: st.ws.open_sockets(p.id) > 0,
+            last_seen: seen.get(&p.id).copied(),
+            user_id: p.id,
+            name: p.username,
         })
         .collect();
-    out.sort_by_key(|p| !p.online);
+    // online first, then by name
+    out.sort_by(|a, b| {
+        b.online
+            .cmp(&a.online)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     Ok(Json(out))
 }
 
