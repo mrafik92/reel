@@ -41,6 +41,7 @@ const VodMovie = lazy(() => import("./pages/VodMovie"));
 const VodSeries = lazy(() => import("./pages/VodSeries"));
 const VodPlayer = lazy(() => import("./pages/VodPlayer"));
 const DevRings = lazy(() => import("./pages/DevRings"));
+const DevWatch = lazy(() => import("./pages/DevWatch"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 installStaleBuildReload();
@@ -84,6 +85,7 @@ function Routes() {
       <Route path="/settings/account" component={() => <Admin section="account" />} />
       <Route path="/admin/:section?" component={Admin} />
       <Route path="/dev/rings" component={DevRings} />
+      <Route path="/dev/watch" component={DevWatch} />
       <Route path="*" component={NotFound} />
     </>
   );
