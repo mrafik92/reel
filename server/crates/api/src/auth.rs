@@ -404,18 +404,13 @@ impl AppState {
         Ok(self.auth.visible_libraries(user).await?)
     }
 
-    /// 404 unless `user` may see `library_id`.
+    /// 404 unless `user` may see `library_id` (`AuthService::sees_library`, the one rule).
     pub async fn require_library(&self, user: &User, library_id: i64) -> ApiResult<()> {
-        if user.sees_all_libraries() {
-            return Ok(());
+        if self.auth.sees_library(user, library_id).await? {
+            Ok(())
+        } else {
+            Err(ApiError::NotFound)
         }
-        let ok: Option<i64> =
-            sqlx::query_scalar("SELECT 1 FROM library_access WHERE user_id = ? AND library_id = ?")
-                .bind(user.id)
-                .bind(library_id)
-                .fetch_optional(&self.db)
-                .await?;
-        ok.map(|_| ()).ok_or(ApiError::NotFound)
     }
 
     /// Library of an item; 404 if missing or not visible.

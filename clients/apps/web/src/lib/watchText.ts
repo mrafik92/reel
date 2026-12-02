@@ -173,3 +173,64 @@ export function nameKey(name: string): number {
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) | 0;
   return Math.abs(h);
 }
+
+// ---- the Rooms page (#417) ---------------------------------------------------------------------
+
+/** The fields of a `RoomSummary` (`GET /watch/rooms`) these texts read. */
+export interface RoomLine {
+  relation: "host" | "member" | "invited";
+  state: "playing" | "paused" | "waiting";
+  position_s: number;
+  code?: string | null;
+  host_name: string;
+  members: { user_id: number; name: string; online: boolean }[];
+  empty_since_ms?: number | null;
+}
+
+/** Whose room and how to get in: "You host · K7Q-4MD", "Sam's room · P3W-9TX", "Omar invited you". */
+export function roomRelationText(r: RoomLine): string {
+  const code = r.code ? ` · ${formatRoomCode(r.code)}` : "";
+  if (r.relation === "host") return `You host${code}`;
+  if (r.relation === "invited") return `${r.host_name || "Someone"} invited you`;
+  return `${r.host_name ? `${r.host_name}'s room` : "A room you joined"}${code}`;
+}
+
+/**
+ * Where the room is: "Playing · 28:54", "Paused at 52:01", or, when nobody is connected, how long it
+ * has been empty and who it waits for ("Empty for 3 min · waiting for Sam to come back").
+ */
+export function roomStateText(r: RoomLine, nowMs: number, clock: (s: number) => string, youId?: number): string {
+  if (r.empty_since_ms != null) {
+    const min = Math.max(0, Math.floor((nowMs - r.empty_since_ms) / 60_000));
+    const away = r.members.filter((m) => !m.online).map((m) => (m.user_id === youId ? "you" : m.name));
+    const since = min < 1 ? "Empty for under a minute" : `Empty for ${min} min`;
+    if (!away.length) return since;
+    const who = away.length === 1 ? away[0]! : away.length === 2 ? `${away[0]} and ${away[1]}` : `${away.length} people`;
+    return `${since} · waiting for ${who} to come back`;
+  }
+  const at = clock(Math.max(0, r.position_s));
+  if (r.state === "playing") return `Playing · ${at}`;
+  if (r.state === "waiting") return `Waiting for someone · ${at}`;
+  return `Paused at ${at}`;
+}
+
+/** Who is in it: names, you as "You", people who dropped off marked "(away)". */
+export function roomPeopleText(r: RoomLine, youId?: number): string {
+  if (!r.members.length) return "Nobody yet";
+  return r.members.map((m) => `${m.user_id === youId ? "You" : m.name}${m.online ? "" : " (away)"}`).join(", ");
+}
+
+/** The My Reel entry's line: "2 rooms · 1 invitation"; empty when there is nothing. */
+export function roomsSummaryText(rooms: { relation: RoomLine["relation"] }[]): string {
+  const invites = rooms.filter((r) => r.relation === "invited").length;
+  const open = rooms.length - invites;
+  const parts: string[] = [];
+  if (open) parts.push(`${open} room${open === 1 ? "" : "s"}`);
+  if (invites) parts.push(`${invites} invitation${invites === 1 ? "" : "s"}`);
+  return parts.join(" · ");
+}
+
+/** A 429 from `POST /watch/rooms` that is about the host's limit (it points at the Rooms page). */
+export function isTooManyRooms(status: number, message: string): boolean {
+  return status === 429 && /Rooms page/.test(message);
+}

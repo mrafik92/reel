@@ -702,11 +702,11 @@ async fn details_load_provider_info_lazily_enrich_with_tmdb_and_cache() {
         (Some(9300), Some("mp4"), Some(438631))
     );
     assert_eq!(d["genres"], json!(["Sci-Fi", "Adventure"]));
+    // #429: TMDB's backdrop before the provider's picture, as on Home
+    let bd = d["backdrop_url"].as_str().unwrap();
     assert!(
-        d["backdrop_url"]
-            .as_str()
-            .unwrap()
-            .contains("/vod/images/movie_backdrop/")
+        bd.contains("/images/tmdb/backdrop?path=%2Fbd.jpg&w="),
+        "{bd}"
     );
     assert_eq!(d["added_at"], 1_700_000_300);
     // cast from TMDB: person ids + photos
@@ -772,6 +772,37 @@ async fn details_load_provider_info_lazily_enrich_with_tmdb_and_cache() {
     assert_eq!(seasons[1]["episodes"][0]["title"], "Return");
     assert_eq!(sd["tmdb_id"], 7777);
     assert_eq!(sd["cast"][0]["name"], "A. Actor");
+    // #429: TMDB knows no backdrop for this show, so the provider's picture shows ...
+    let bd = sd["backdrop_url"].as_str().unwrap().to_string();
+    assert!(bd.contains("/vod/images/series_backdrop/"), "{bd}");
+    // ... until the title's artwork has one
+    sqlx::query(
+        "INSERT INTO title_artwork (kind, tmdb_id, backdrop_path, fetched_at) \
+         VALUES ('series', 7777, '/show-art.jpg', unixepoch()) \
+         ON CONFLICT (kind, tmdb_id) DO UPDATE SET backdrop_path = excluded.backdrop_path",
+    )
+    .execute(&e.state.db)
+    .await
+    .unwrap();
+    let (_, sd) = get(&e.admin, &format!("/api/v1/vod/series/{sid}")).await;
+    let bd = sd["backdrop_url"].as_str().unwrap().to_string();
+    assert!(
+        bd.contains("/images/tmdb/backdrop?path=%2Fshow-art.jpg&w="),
+        "{bd}"
+    );
+    // and the same show in a library with its own image: the library's, as on Home
+    sqlx::raw_sql(
+        "INSERT INTO libraries (id, name, kind) VALUES (50, 'Shows', 'shows');
+         INSERT INTO media_items (id, library_id, kind, title, year, tmdb_id, backdrop, added_at)
+           VALUES (500, 50, 'show', 'Show One', 2020, 7777, '/lib-show.jpg', unixepoch());",
+    )
+    .execute(&e.state.db)
+    .await
+    .unwrap();
+    let (_, sd) = get(&e.admin, &format!("/api/v1/vod/series/{sid}")).await;
+    assert_eq!(sd["library_item_id"], 500, "{sd}");
+    let bd = sd["backdrop_url"].as_str().unwrap().to_string();
+    assert!(bd.contains("/api/v1/images/backdrop/500?w="), "{bd}");
     let _ = &e.tmdb;
 }
 

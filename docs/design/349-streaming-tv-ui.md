@@ -324,7 +324,7 @@ The mockup CSS uses some of these for speed of drawing; production CSS must not.
 | Row step and snap | 30 fps or better on the webOS TV | Transforms only; `will-change` only while moving |
 | Input to movement | Under 100 ms | No request and no layout read on a key press |
 | DOM | At most 3 rows mounted (previous, focused, next), about 10 cards per row | Windowed by the row engine |
-| Images | Posters 342 px wide; focus-card backdrop 780 px; billboard 1920 px (the card is 1776 px on a 1920×1080 TV, #416); logos up to 500 px | Sized URLs from the image cache; the billboard's step comes from `TV_METRICS` × `devicePixelRatio`, never the original; nothing larger is decoded |
+| Images | Posters 342 px wide; focus-card backdrop 780 px; billboard 1920 px (the card is 1776 px on a 1920×1080 TV, #416); title card the step that covers its art as drawn (1920 px for today's 1390 px card, #429); logos up to 500 px | Sized URLs from the image cache; the billboard's step comes from `TV_METRICS` × `devicePixelRatio`, never the original; nothing larger is decoded |
 | Artwork while a key is held | None requested | 150 ms rest before loading |
 | Feed | First response under 300 ms on the server, under 60 KB compressed | Cached per user; rows after the fourth are paged |
 | Home first paint on TV | Under 2 s after the app shell | Billboard and first row from the first feed page |

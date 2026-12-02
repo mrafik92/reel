@@ -223,5 +223,9 @@ export type JoinRoom = S["JoinRoom"];
 export type RoomJoined = S["RoomJoined"];
 export type RoomInfo = S["RoomInfo"];
 export type RoomView = S["RoomView"];
+/** A room you host, joined or are invited to (`GET /watch/rooms`, #417). */
+export type RoomSummary = S["RoomSummary"];
+export type RoomRelation = S["RoomRelation"];
+export type RoomPerson = S["RoomPerson"];
 /** The `watch_invite` event on `/events` (#386): only the invited user receives it. */
 export type WatchInviteEvent = Extract<S["ServerEvent"], { type: "watch_invite" }>;

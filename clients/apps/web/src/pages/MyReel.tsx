@@ -14,6 +14,8 @@ import { MyListCard } from "../components/MyList";
 import { VodContinueCard } from "../components/ContinueWatching";
 import { useDiscoverSheet } from "../components/Discover";
 import { EmptyState, ErrorState } from "../components/States";
+import { createWatchRooms, ROOMS_PATH } from "../lib/watchRooms";
+import { roomsSummaryText } from "../lib/watchText";
 
 const TITLES: Record<MyReelRow, string> = {
   mylist: "My List",
@@ -55,6 +57,7 @@ export default function MyReel(): JSX.Element {
       <header class="myreel__head">
         <h1 class="page-title">My Reel</h1>
       </header>
+      <RoomsEntry />
       <Show when={ready()} fallback={<div class="myreel__loading" aria-busy="true" aria-label="Loading" />}>
         <For each={rows()}>
           {(row) => (
@@ -96,6 +99,24 @@ export default function MyReel(): JSX.Element {
       </Show>
       {sheet.view()}
     </div>
+  );
+}
+
+/** Watch together (#417): shown while you host, joined or are invited to a room; opens the Rooms page. */
+function RoomsEntry(): JSX.Element {
+  const { rooms } = createWatchRooms();
+  const line = () => roomsSummaryText(rooms() ?? []);
+  return (
+    <Show when={line()}>
+      <a class="myreel__rooms" href={href(ROOMS_PATH)} data-fid="myreel:rooms" aria-label={`Watch together: ${line()}`}>
+        <Icon name="users" class="myreel__rooms-icon" />
+        <span class="myreel__rooms-text">
+          <strong>Watch together</strong>
+          <span>{line()}</span>
+        </span>
+        <Icon name="forward" class="myreel__rooms-go" />
+      </a>
+    </Show>
   );
 }
 

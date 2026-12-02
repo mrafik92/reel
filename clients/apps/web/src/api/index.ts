@@ -12,7 +12,7 @@ import type {
   TrickplayIndex, TrickplaySettings,
   AccountSecurity, DeviceLinkInfo, DevicePairing, DeviceSession, MfaChallenge, MfaLogin, RecoveryCodes, TotpEnrollment,
   CreateReport, ReportCreated, ReportDto, ReportStatus,
-  CreateRoom, InvitablePerson, JoinRoom, RoomJoined, RoomView,
+  CreateRoom, InvitablePerson, JoinRoom, RoomJoined, RoomSummary, RoomView,
 } from "./types";
 
 export { ApiError, isAborted, getToken, setToken, onUnauthorized } from "./http";
@@ -127,6 +127,10 @@ export interface Api {
   leaveRoom(roomId: string): Promise<void>;
   /** A fresh single-use ticket for the room socket. */
   roomTicket(roomId: string): Promise<{ ticket: string; expires_in_s: number }>;
+  /** The rooms you host, joined or are invited to (#417): hosted, then joined, then invitations. */
+  watchRooms(): Promise<RoomSummary[]>;
+  /** Host only: the room ends for everyone (`ended{closed}`). */
+  endRoom(roomId: string): Promise<void>;
 
   // Discover & requests
   discover(list: DiscoverList, media?: "movie" | "tv" | "all", page?: number): Promise<DiscoverPage>;
@@ -311,6 +315,8 @@ const httpApi: Api = {
   setRoomWaiting: (id, wait_for_buffering) => http.patch(`/watch/rooms/${encodeURIComponent(id)}`, { wait_for_buffering }),
   leaveRoom: (id) => http.del(`/watch/rooms/${encodeURIComponent(id)}/me`),
   roomTicket: (id) => http.post(`/watch/rooms/${encodeURIComponent(id)}/ticket`),
+  watchRooms: () => http.get("/watch/rooms"),
+  endRoom: (id) => http.del(`/watch/rooms/${encodeURIComponent(id)}`),
   sessions: () => http.get("/admin/sessions"),
   killSession: (id) => http.del(`/admin/sessions/${encodeURIComponent(id)}`),
   hwaccel: () => http.get("/admin/hwaccel"),

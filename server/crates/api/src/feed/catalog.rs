@@ -338,6 +338,24 @@ impl Catalog {
                 }
             }
         }
+
+        // ── TMDB backdrops from title artwork (#350): a title whose only backdrop is there can be
+        // featured too (#429). Not part of the fingerprint: the artwork worker writes every
+        // second, so a new backdrop shows after the next rebuild (at most `CATALOG_MAX_AGE`).
+        let arts: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT kind, tmdb_id FROM title_artwork \
+             WHERE backdrop_path IS NOT NULL AND trim(backdrop_path) <> ''",
+        )
+        .fetch_all(db)
+        .await?;
+        for (kind, tmdb_id) in arts {
+            let Some(kind) = TitleKind::parse(&kind) else {
+                continue;
+            };
+            for &idx in cat.by_tmdb.get(&(kind, tmdb_id)).into_iter().flatten() {
+                cat.titles[idx as usize].backdrop = true;
+            }
+        }
         Ok(cat)
     }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { billboardArtWidth, coverWidth, IMAGE_WIDTHS, imageStep, tvBillboardPx } from "../src/lib/artWidth";
+import { billboardArtWidth, coverArtWidth, coverWidth, IMAGE_WIDTHS, imageStep, tvBillboardPx } from "../src/lib/artWidth";
 import { TV_METRICS } from "../src/lib/rowGeometry";
 
 describe("image widths (#416)", () => {
@@ -65,5 +65,33 @@ describe("billboard backdrop width", () => {
   test("not laid out yet: the window's width", () => {
     expect(billboardArtWidth({ tv: false, boxW: 0, boxH: 0, viewportW: 1280, dpr: 1 })).toBe(1280);
     expect(billboardArtWidth({ tv: false, boxW: 0, boxH: 0, viewportW: 1280, dpr: 2 })).toBe(1920);
+  });
+});
+
+describe("title card backdrop width (#429)", () => {
+  test("TV today: the 58 rem card under a 60vh cap, 1392 × 648 px, needs the largest step", () => {
+    expect(coverArtWidth({ boxW: 1392, boxH: 648, viewportW: 1920, dpr: 1 })).toBe(1920);
+  });
+
+  test("it follows the card's drawn size, whatever the layout (#424's two candidates)", () => {
+    // a picture about 700 px wide beside the text
+    expect(coverArtWidth({ boxW: 700, boxH: 394, viewportW: 1920, dpr: 1 })).toBe(780);
+    // a picture about 1560 px wide across the card
+    expect(coverArtWidth({ boxW: 1560, boxH: 640, viewportW: 1920, dpr: 1 })).toBe(1920);
+    // a box taller than 16:9 draws the picture at its height × 16/9
+    expect(coverArtWidth({ boxW: 600, boxH: 500, viewportW: 1920, dpr: 1 })).toBe(1280);
+  });
+
+  test("desktop and phones in device pixels", () => {
+    // a 928 px card on a 1× desktop, and on a 2× laptop
+    expect(coverArtWidth({ boxW: 928, boxH: 522, viewportW: 1440, dpr: 1 })).toBe(1280);
+    expect(coverArtWidth({ boxW: 928, boxH: 522, viewportW: 1440, dpr: 2 })).toBe(1920);
+    // a 390 px phone at 3×: the art is the screen's width at 16:9
+    expect(coverArtWidth({ boxW: 390, boxH: 219, viewportW: 390, dpr: 3 })).toBe(1280);
+  });
+
+  test("not laid out yet: the window's width, never the original", () => {
+    expect(coverArtWidth({ boxW: 0, boxH: 0, viewportW: 1920, dpr: 1 })).toBe(1920);
+    expect(coverArtWidth({ boxW: 0, boxH: 0, viewportW: 3840, dpr: 2 })).toBe(1920);
   });
 });
