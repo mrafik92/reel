@@ -901,6 +901,19 @@ html[data-input="key"] .bbbtn:focus {
   white-space: nowrap;
   overflow: hidden;
 }
+/* A label too wide for the tile is a size step smaller (#435, `lettering` in lib/tiles.ts). */
+.ftile__fit {
+  display: block;
+}
+.ftile__fit--1 {
+  font-size: 0.84em;
+}
+.ftile__fit--2 {
+  font-size: 0.7em;
+}
+.ftile__fit--3 {
+  font-size: 0.58em;
+}
 .ftile__in {
   display: block;
   padding: 0 0.4em;

@@ -94,11 +94,14 @@ mockup disagree, the mockup wins.
 
 - A row of rounded dark tiles, 10.4 × 5.6 rem, radius 0.9 rem, from `GET /categories` (§7.3): genres with
   enough titles across the library and IPTV, plus Quick watch, Top rated and New on Reel.
-- **Lettering.** Each label is set in one of eight CSS styles (wide caps, condensed heavy, extended, stacked,
+- **Lettering.** Each label is set in one of nine CSS styles (wide caps, condensed heavy, extended, stacked,
   script, two-line, italic, serif, mono). The server sends a style key per tile; the client owns the CSS.
   The styles use the Inter variable font already in the bundle plus system faces and `transform: scaleX()`.
   No tile images and no font downloads. The script style falls back to an italic serif where the device has
   no script face.
+- **Fit (#435).** A label never runs past its tile: when it is too wide for one line, a label of several words
+  goes on two ("SCIENCE / FICTION", "ACTION & / ADVENTURE") and a single word takes a smaller size step. The
+  widths are estimated from the letters in `lettering` (`lib/tiles.ts`), not measured on the page.
 - **Focus:** white outline. Like every horizontal list on TV, the focused tile sits in the first slot and the
   row slides under it.
 - OK opens the category page.
