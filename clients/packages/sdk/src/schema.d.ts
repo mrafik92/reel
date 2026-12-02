@@ -8223,6 +8223,8 @@ export interface operations {
             query?: {
                 /** @description `all` (default), `movie` or `show`. */
                 type?: string | null;
+                /** @description `all` (default), `library` or `iptv` (#434): only titles with a copy from that source. */
+                source?: string | null;
                 /** @description `next` of the previous page (rows only). */
                 cursor?: string | null;
             };
@@ -8255,6 +8257,8 @@ export interface operations {
             query?: {
                 /** @description `all` (default), `movie` or `show`. */
                 type?: string | null;
+                /** @description `all` (default), `library` or `iptv` (#434): only titles with a copy from that source. */
+                source?: string | null;
                 /** @description `next` of the previous page (rows only). */
                 cursor?: string | null;
             };
@@ -8605,6 +8609,11 @@ export interface operations {
             query?: {
                 /** @description `all` (default), `movie` or `show`. */
                 type?: string | null;
+                /**
+                 * @description `all` (default), `library` or `iptv` (#434): only titles with a copy from that source, which
+                 *     is the copy they play and show.
+                 */
+                source?: string | null;
                 /** @description `next` of the previous page. */
                 cursor?: string | null;
             };
