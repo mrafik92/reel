@@ -768,14 +768,16 @@ async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan
     let tiles = categories::tiles(&cat, &visible_ids, &affinity);
     let watched: HashSet<u32> = visible_ids.iter().copied().filter(|&i| played(i)).collect();
 
-    // Billboard: fresh and well rated, with artwork; not something already started.
+    // Billboard: fresh and well rated, with artwork that can fill the card (a library or TMDB
+    // backdrop, #436); not something already started. Fewer candidates mean a shorter billboard,
+    // none means no billboard.
     let fresh_after = now_s() - 30 * 86_400;
     let mut pool: Vec<u32> = visible_ids
         .iter()
         .copied()
         .filter(|&i| {
             let t = &cat.titles[i as usize];
-            t.backdrop && t.poster && !seen.contains_key(&i) && !cont.iter().any(|c| c.0 == i)
+            t.wide_backdrop && t.poster && !seen.contains_key(&i) && !cont.iter().any(|c| c.0 == i)
         })
         .collect();
     let rank = |i: u32| {
@@ -1242,6 +1244,12 @@ pub(crate) fn pick_backdrop(
 }
 
 impl Backdrop {
+    /// Big enough for the billboard (#436): the library's image or TMDB's, which come in any
+    /// width from the image cache. The provider's pictures are served as they are, often small.
+    pub(crate) fn fills_billboard(&self) -> bool {
+        !matches!(self, Backdrop::Vod(..))
+    }
+
     pub(crate) fn url(&self, sg: &reel_auth::UrlSigner, w: u32) -> String {
         match self {
             Backdrop::Library(id) => image_url(sg, "backdrop", *id, w),
@@ -1503,6 +1511,9 @@ async fn page(st: &AppState, u: &AuthUser, plan: &Plan, offset: usize) -> ApiRes
         plan.billboard
             .iter()
             .filter_map(|i| titles.get(i))
+            // What this user sees of the title may still be only the provider's picture (a
+            // library copy in a library they can't open): never stretch that across the card.
+            .filter(|(_, b)| b.as_ref().is_some_and(Backdrop::fills_billboard))
             .map(|(t, b)| {
                 let mut t = t.clone();
                 t.backdrop_url = b.as_ref().map(|b| b.url(&sg, BILLBOARD_W));
@@ -1613,6 +1624,13 @@ mod tests {
         );
         assert_eq!(pick_backdrop(None, &[None, None], None), None);
         assert_eq!(pick_backdrop(None, &[], None), None);
+    }
+
+    #[test]
+    fn only_library_and_tmdb_backdrops_fill_the_billboard() {
+        assert!(Backdrop::Library(1).fills_billboard());
+        assert!(Backdrop::Tmdb("/a.jpg".into()).fills_billboard());
+        assert!(!Backdrop::Vod(TitleKind::Series, 20).fills_billboard());
     }
 
     #[test]

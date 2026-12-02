@@ -51,7 +51,10 @@ pub(crate) struct CatTitle {
     /// When the title reached Reel: the library's date when it is in a library.
     pub added_at: i64,
     pub poster: bool,
-    pub backdrop: bool,
+    /// A backdrop that can fill the billboard (#436): the library copy's image or a TMDB backdrop
+    /// (the IPTV copy's TMDB details, or `title_artwork`). The provider's pictures don't count:
+    /// they are often a few hundred pixels wide, too small for a 1776 px card.
+    pub wide_backdrop: bool,
 }
 
 impl CatTitle {
@@ -189,7 +192,8 @@ impl Catalog {
             };
             let rating = r.get::<Option<f64>, _>("rating").filter(|x| *x > 0.0);
             let runtime = r.get::<Option<i64>, _>("runtime").filter(|x| *x > 0);
-            let (poster, backdrop): (bool, bool) = (r.get("has_poster"), r.get("has_backdrop"));
+            let (poster, wide_backdrop): (bool, bool) =
+                (r.get("has_poster"), r.get("has_backdrop"));
             let idx = match cat.find(&id) {
                 Some(idx) => {
                     let t = &mut cat.titles[idx as usize];
@@ -201,7 +205,7 @@ impl Catalog {
                     }
                     t.runtime_s = t.runtime_s.or(runtime);
                     t.poster |= poster;
-                    t.backdrop |= backdrop;
+                    t.wide_backdrop |= wide_backdrop;
                     cat.index(idx);
                     idx
                 }
@@ -220,7 +224,7 @@ impl Catalog {
                     runtime_s: runtime,
                     added_at: r.get("added_at"),
                     poster,
-                    backdrop,
+                    wide_backdrop,
                 }),
             };
             cat.by_item.insert(copy.item_id, idx);
@@ -259,7 +263,7 @@ impl Catalog {
                    r.vote_count, \
                    CAST({runtime} AS INTEGER) AS runtime, COALESCE(m.added_at, 0) AS added_at, \
                    m.poster IS NOT NULL AS has_poster, \
-                   (m.backdrop IS NOT NULL OR json_extract(r.details_json, '$.backdrop') IS NOT NULL) \
+                   NULLIF(trim(json_extract(r.details_json, '$.backdrop')), '') IS NOT NULL \
                      AS has_backdrop \
                  {from} AND m.group_rank = 0 ORDER BY m.id"
             )))
@@ -276,7 +280,8 @@ impl Catalog {
                 };
                 let rating = r.get::<Option<f64>, _>("rating").filter(|x| *x > 0.0);
                 let tmdb_score: bool = r.get("tmdb_score");
-                let (poster, backdrop): (bool, bool) = (r.get("has_poster"), r.get("has_backdrop"));
+                let (poster, wide_backdrop): (bool, bool) =
+                    (r.get("has_poster"), r.get("has_backdrop"));
                 let idx = match cat.find(&id) {
                     Some(idx) => {
                         let t = &mut cat.titles[idx as usize];
@@ -292,7 +297,7 @@ impl Catalog {
                             t.votes = r.get("vote_count");
                             t.runtime_s = t.runtime_s.or(r.get("runtime"));
                             t.poster |= poster;
-                            t.backdrop |= backdrop;
+                            t.wide_backdrop |= wide_backdrop;
                             if t.lib.is_empty() {
                                 t.added_at = r.get("added_at");
                             }
@@ -315,7 +320,7 @@ impl Catalog {
                         runtime_s: r.get::<Option<i64>, _>("runtime").filter(|x| *x > 0),
                         added_at: r.get("added_at"),
                         poster,
-                        backdrop,
+                        wide_backdrop,
                     }),
                 };
                 cat.by_vod.insert((kind, vod), idx);
@@ -353,7 +358,7 @@ impl Catalog {
                 continue;
             };
             for &idx in cat.by_tmdb.get(&(kind, tmdb_id)).into_iter().flatten() {
-                cat.titles[idx as usize].backdrop = true;
+                cat.titles[idx as usize].wide_backdrop = true;
             }
         }
         Ok(cat)
