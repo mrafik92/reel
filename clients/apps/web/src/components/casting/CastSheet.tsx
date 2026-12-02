@@ -4,6 +4,7 @@ import { focusElement, focusFirst, Icon, keepFocusOnOverlayMove, onBack, overlay
 import { ApiError } from "../../api/http";
 import { casting, type CastDevice } from "../../api/casting";
 import { castSdkStatus, castState, castUnavailableWhy, loadCastSdk } from "../../lib/casting/chromecast";
+import { chromecastRow } from "../../lib/casting/chromecastRow";
 import { AIRPLAY_SUPPORTED, type CastTarget } from "../../lib/casting";
 import "../../styles/casting.css";
 
@@ -67,17 +68,7 @@ export function CastSheet(props: {
     });
   });
 
-  const ccDetail = () => {
-    const st = castSdkStatus();
-    if (st === "idle" || st === "loading") return "Checking for Cast devices…";
-    if (st === "unavailable") return castUnavailableWhy() || "Not available in this browser";
-    const cs = castState();
-    if (cs === "NO_DEVICES_AVAILABLE") return "No Cast devices found on this network";
-    if (cs === "CONNECTED") return props.current === "chromecast" ? "Playing now" : "Connected — tap to play here";
-    if (cs === "CONNECTING") return "Connecting…";
-    return "Pick your Chromecast in the next step";
-  };
-  const ccEnabled = () => castSdkStatus() === "ready" && castState() !== "NO_DEVICES_AVAILABLE";
+  const cc = () => chromecastRow(castSdkStatus(), castState(), props.current === "chromecast", castUnavailableWhy());
 
   return (
     // Inside the full-screen player when there is one, or it opens invisibly (#94).
@@ -124,9 +115,9 @@ export function CastSheet(props: {
             <Row
               icon="cast"
               title="Chromecast or Google TV"
-              detail={ccDetail()}
+              detail={cc().detail}
               checked={props.current === "chromecast"}
-              disabled={!ccEnabled()}
+              disabled={!cc().enabled}
               onClick={() => pick(() => props.onPick({ kind: "chromecast", id: "chromecast", name: "Chromecast" }))}
             />
 
