@@ -72,7 +72,8 @@ mockup disagree, the mockup wins.
 - A rounded card (radius 1.1 rem) from gutter to gutter, 30 rem tall, directly under the navigation. The
   category tiles and the first row's title show below it.
 - **Artwork:** the backdrop, full-bleed, with a bottom and left scrim for the text. The best one known: the library
-  copy's image, then TMDB's, the IPTV provider's picture only when TMDB has none (#416, ARCHITECTURE A135).
+  copy's image, then TMDB's (#416, ARCHITECTURE A135). A title with only the IPTV provider's picture is not
+  featured (#436, A142); with no title to feature there is no billboard and the page starts with the tiles.
 - **Bottom-left:** the title's logo art (at most 46% of the card's width, 9 rem tall), or the title in text
   when there is no logo. Under it one metadata line: `Movie · Drama · 2025 · 2h 8m · [PG-13]`
   (`Show · Drama · 2022 · 3 Seasons · [TV-MA]` for series).
