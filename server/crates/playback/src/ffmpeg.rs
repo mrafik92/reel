@@ -56,6 +56,8 @@ pub struct BuildParams<'a> {
     /// Source video codec (normalised); used for `-tag:v hvc1` on HEVC copy.
     pub source_video_codec: Option<&'a str>,
     pub source_hdr: Hdr,
+    /// Source video bit depth from the probe; picks the tone-map input matrix (see [`sw_tonemap`]).
+    pub source_bit_depth: Option<i64>,
     pub burn_in: Option<BurnIn>,
     /// Decode in software even where the backend could decode in hardware; frames are uploaded
     /// for the hardware filters and encoder. Set after a hardware decode failed (#316).
@@ -101,12 +103,37 @@ pub fn protocol_whitelist(remote: bool) -> &'static str {
     if remote { "http,tcp" } else { "file" }
 }
 
-const SW_TONEMAP: &str = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
+/// Is the source Dolby Vision profile 5 re-encoded without its RPU (#410)? Such files are 8-bit,
+/// tagged PQ like HDR10 but with no matrix, and their samples are ICtCp (IPTPQc2), not BT.2020 YCbCr:
+/// read as BT.2020 they come out magenta/green. HDR10 itself must be 10-bit, so an 8-bit HDR10 source
+/// is taken to be one of these.
+fn baked_dv5(p: &BuildParams<'_>) -> bool {
+    p.source_hdr == Hdr::Hdr10 && p.source_bit_depth == Some(8)
+}
 
-/// Whether the input should be hardware-decoded for this backend/decision.
-fn hw_decode(hw: &HwAccel, burn: bool, tonemap: bool) -> bool {
-    match hw {
-        HwAccel::Vaapi { .. } => !burn,
+/// Software HDR → SDR chain. The input transfer, primaries and matrix are pinned from the probed
+/// HDR kind instead of trusting the frame tags: with an untagged matrix zscale has "no path between
+/// colorspaces" and every segment fails (#410). Every HDR kind Reel tone-maps is BT.2020
+/// non-constant luminance (Dolby Vision only as profile 8.1), except a baked profile 5. The linear
+/// output keeps BT.2020 primaries explicitly: since ffmpeg 7.1 zscale takes unset output properties
+/// from the frame, and pinned BT.2020 → untagged has no path either.
+fn sw_tonemap(p: &BuildParams<'_>) -> String {
+    let input = match p.source_hdr {
+        Hdr::Hlg => "tin=arib-std-b67:pin=bt2020:min=bt2020nc",
+        _ if baked_dv5(p) => "tin=smpte2084:pin=bt2020:min=ictcp",
+        _ => "tin=smpte2084:pin=bt2020:min=bt2020nc",
+    };
+    format!(
+        "zscale={input}:t=linear:npl=100:p=bt2020,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p"
+    )
+}
+
+/// Whether the input should be hardware-decoded for this backend/decision. A baked profile 5
+/// source that is tone-mapped stays in software: `tonemap_vaapi` would read it as BT.2020.
+fn hw_decode(p: &BuildParams<'_>, tonemap: bool) -> bool {
+    let burn = p.burn_in.is_some();
+    match p.hwaccel {
+        HwAccel::Vaapi { .. } => !burn && !(tonemap && baked_dv5(p)),
         HwAccel::Qsv { .. } => !burn && !tonemap,
         _ => false,
     }
@@ -116,9 +143,7 @@ fn hw_decode(hw: &HwAccel, burn: bool, tonemap: bool) -> bool {
 /// or [`BuildParams::sw_decode`].
 pub fn decodes_in_hardware(p: &BuildParams<'_>) -> bool {
     match &p.decision.video {
-        VideoAction::Encode { tonemap, .. } => {
-            !p.sw_decode && hw_decode(p.hwaccel, p.burn_in.is_some(), *tonemap)
-        }
+        VideoAction::Encode { tonemap, .. } => !p.sw_decode && hw_decode(p, *tonemap),
         _ => false,
     }
 }
@@ -519,7 +544,6 @@ fn filter_chains(
     h: u32,
     tonemap: bool,
 ) -> (Vec<String>, Vec<String>) {
-    let _ = p.source_hdr;
     let mut pre: Vec<String> = Vec::new();
     let mut post: Vec<String> = Vec::new();
     match p.hwaccel {
@@ -535,7 +559,7 @@ fn filter_chains(
         }
         HwAccel::Vaapi { .. } => {
             if tonemap {
-                pre.push(SW_TONEMAP.into());
+                pre.push(sw_tonemap(p));
             }
             post.push("format=nv12".into());
             post.push("hwupload".into());
@@ -543,7 +567,7 @@ fn filter_chains(
         }
         HwAccel::Qsv { .. } => {
             if tonemap {
-                pre.push(SW_TONEMAP.into());
+                pre.push(sw_tonemap(p));
             }
             post.push("format=nv12".into());
             post.push("hwupload=extra_hw_frames=64".into());
@@ -551,7 +575,7 @@ fn filter_chains(
         }
         _ => {
             if tonemap {
-                pre.push(SW_TONEMAP.into());
+                pre.push(sw_tonemap(p));
             }
             post.push(format!("scale={w}:{h}"));
             post.push("format=yuv420p".into());
@@ -603,6 +627,7 @@ mod tests {
             hwaccel: hw,
             source_video_codec: Some("h264"),
             source_hdr: Hdr::None,
+            source_bit_depth: None,
             burn_in: None,
             sw_decode: false,
             start_segment: start,
@@ -663,11 +688,73 @@ mod tests {
         );
     }
 
+    const TONEMAP_TAIL: &str = "t=linear:npl=100:p=bt2020,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
+
     #[test]
     fn software_tonemap_chain() {
         let d = dec(enc(true), aac());
-        let got = s(build_args(&params(&d, &HwAccel::Software, 0)));
-        assert!(got.contains("-vf zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,scale=1280:720,format=yuv420p"));
+        let mut p = params(&d, &HwAccel::Software, 0);
+        p.source_hdr = Hdr::Hdr10;
+        p.source_bit_depth = Some(10);
+        let got = s(build_args(&p));
+        assert!(got.contains(&format!("-vf zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:{TONEMAP_TAIL},scale=1280:720,format=yuv420p")), "{got}");
+    }
+
+    #[test]
+    fn tonemap_input_is_pinned_from_the_hdr_kind() {
+        // #410: an untagged matrix must not fail the chain, so the input is never left to the tags
+        let d = dec(enc(true), aac());
+        let cases = [
+            (
+                Hdr::Hlg,
+                Some(10),
+                "tin=arib-std-b67:pin=bt2020:min=bt2020nc",
+            ),
+            (Hdr::Dv, Some(10), "tin=smpte2084:pin=bt2020:min=bt2020nc"),
+            (Hdr::Hdr10, None, "tin=smpte2084:pin=bt2020:min=bt2020nc"),
+            (
+                Hdr::Hlg,
+                Some(8),
+                "tin=arib-std-b67:pin=bt2020:min=bt2020nc",
+            ),
+            // 8-bit "HDR10" is Dolby Vision profile 5 re-encoded without its RPU: ICtCp samples
+            (Hdr::Hdr10, Some(8), "tin=smpte2084:pin=bt2020:min=ictcp"),
+        ];
+        for (hdr, depth, input) in cases {
+            let mut p = params(&d, &HwAccel::Software, 0);
+            p.source_hdr = hdr;
+            p.source_bit_depth = depth;
+            let got = s(build_args(&p));
+            assert!(
+                got.contains(&format!("-vf zscale={input}:{TONEMAP_TAIL},")),
+                "{hdr:?} {depth:?}: {got}"
+            );
+        }
+    }
+
+    #[test]
+    fn baked_dolby_vision_profile_5_tonemaps_in_software_on_vaapi() {
+        // tonemap_vaapi would read the ICtCp samples as BT.2020 (and refuses the missing mastering data)
+        let hw = HwAccel::vaapi("/dev/dri/renderD128");
+        let d = dec(enc(true), aac());
+        let mut p = params(&d, &hw, 0);
+        p.source_hdr = Hdr::Hdr10;
+        p.source_bit_depth = Some(8);
+        assert!(!decodes_in_hardware(&p));
+        let got = s(build_args(&p));
+        assert!(
+            !got.contains("-hwaccel vaapi") && !got.contains("tonemap_vaapi"),
+            "{got}"
+        );
+        assert!(got.contains(&format!("-vf zscale=tin=smpte2084:pin=bt2020:min=ictcp:{TONEMAP_TAIL},format=nv12,hwupload,scale_vaapi=w=1280:h=720:format=nv12 -c:v h264_vaapi")), "{got}");
+        // a real 10-bit HDR10 source keeps the GPU tone-mapper; without tone mapping, 8-bit decodes on the GPU
+        p.source_bit_depth = Some(10);
+        assert!(decodes_in_hardware(&p));
+        let d = dec(enc(false), aac());
+        let mut p = params(&d, &hw, 0);
+        p.source_hdr = Hdr::Hdr10;
+        p.source_bit_depth = Some(8);
+        assert!(decodes_in_hardware(&p));
     }
 
     #[test]
@@ -745,7 +832,7 @@ mod tests {
         )));
         assert!(!got.contains("-hwaccel "), "{got}");
         assert!(got.contains(&format!(
-            "-vf {SW_TONEMAP},format=nv12,hwupload,scale_vaapi=w=1280:h=720:format=nv12 -c:v h264_vaapi"
+            "-vf zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:{TONEMAP_TAIL},format=nv12,hwupload,scale_vaapi=w=1280:h=720:format=nv12 -c:v h264_vaapi"
         )));
         p.sw_decode = false;
         assert!(decodes_in_hardware(&p));
