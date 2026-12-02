@@ -1220,6 +1220,367 @@ html[data-input="pointer"] .btn--dropdown:focus:not(:hover) {
   padding: 0.4rem var(--gutter) 2rem;
 }
 
+/* ---------- Title card on TV (#424, design doc §3.9): picture left, information right ----------
+   Sizes come from TITLE_CARD in lib/titleCard.ts, set on .tcard as --tc-* variables. The left column
+   never moves; the right column's content moves by transform only (TvTitleCard). No blur, no mask. */
+.tcard-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* A title route opened directly: the card covers the top bar like the pop-over, over the title's
+   own dimmed art. The page must not be a stacking context under the bar for that. */
+html.tv .page.detail {
+  z-index: auto;
+  isolation: auto;
+}
+.tcard-layer--page {
+  background: var(--bg);
+}
+.tcard-layer__ambient {
+  z-index: -1;
+}
+.tcard {
+  position: relative;
+  display: flex;
+  width: var(--tc-w);
+  height: var(--tc-h);
+  max-height: 91vh;
+  border-radius: var(--radius-l);
+  background: var(--bg-1);
+  box-shadow: var(--shadow-lift);
+  overflow: hidden;
+  animation: rise-in 320ms var(--ease-out) both;
+}
+.tcard__left {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 var(--tc-left);
+  width: var(--tc-left);
+  height: 100%;
+  overflow: hidden;
+}
+/* The picture: 16:9 at the column's width, fading into the column (a gradient, not a mask). */
+.tcard__art {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(var(--tc-left) * 0.5625);
+  background: var(--bg-2);
+}
+.tcard__left::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: calc(var(--tc-left) * 0.5625 + 1px);
+  background: linear-gradient(0deg, var(--bg-1) 0%, rgba(var(--bg-1-rgb), 0.85) 18%, rgba(var(--bg-1-rgb), 0) 62%);
+}
+/* The information starts over the picture's faded lower part; with many actions it starts higher
+   (the spacer shrinks), so nothing is cut off and nothing scrolls. */
+.tcard__left::before {
+  content: "";
+  flex: 0 1 14.6rem;
+  min-height: 8rem;
+}
+.tcard__info {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  padding: 0 var(--tc-pad-x) 1.4rem;
+}
+.tcard__eyebrow .eyebrow {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 700 0.8rem/1.2 var(--font-body);
+  letter-spacing: 0.12em;
+  color: var(--ink-2);
+}
+.tcard__eyebrow .eyebrow > * {
+  flex: none;
+  margin-right: 0.8rem;
+}
+.tcard__eyebrow .veyebrow__cat {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tcard__chip {
+  padding: 0.28rem 0.5rem;
+  border-radius: 0.3rem;
+  background: rgba(var(--ink-rgb), 0.12);
+  color: var(--ink);
+}
+.tcard__title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  margin: 0.55rem 0 0;
+  overflow: hidden;
+  font: 800 2.5rem/1.08 var(--font-display);
+  letter-spacing: -0.02em;
+  unicode-bidi: plaintext;
+  text-align: left;
+}
+.tcard__title--m {
+  font-size: 2rem;
+}
+.tcard__title--s {
+  font-size: 1.6rem;
+}
+.tcard__meta .meta {
+  margin: 0.45rem 0 0;
+  font-size: 0.98rem;
+  line-height: 1.5;
+}
+.tcard__meta .meta > * {
+  margin-right: 0.9rem;
+}
+/* One line of rating chips: the ones that don't fit wrap onto a second line, which is hidden. */
+.tcard__ratings .ratings {
+  height: 2.1rem;
+  margin: 0.6rem 0 0;
+  overflow: hidden;
+}
+.tcard__ratings .rating {
+  margin-bottom: 0;
+}
+.tcard__play {
+  margin-top: 1rem;
+}
+.tcard__play > .btn {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  height: 2.9rem;
+}
+.tcard__play > .note {
+  margin: 0;
+}
+html[data-input="key"] .tcard__play > .btn:focus {
+  transform: none;
+}
+/* The other actions: labelled buttons in rows of three (TITLE_CARD.perRow). */
+.tcard__acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  grid-gap: 0.55rem;
+  margin-top: 0.6rem;
+}
+.tcard__acts > * {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 2.5rem;
+  margin: 0;
+  padding: 0 0.4rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--btn-2);
+  color: var(--ink);
+  font: 700 0.78rem/1.1 var(--font-body);
+  text-align: center;
+  white-space: normal;
+  text-decoration: none;
+}
+.tcard__acts > * > * + * {
+  margin-left: 0.35rem;
+}
+.tcard__acts > .tact {
+  flex-direction: row;
+}
+.tcard__acts .btn__aside {
+  display: none;
+}
+.tcard__acts > :not([aria-pressed]) .icon {
+  display: none;
+}
+.tcard__acts .tact .iconbtn--ring {
+  flex: none;
+  width: auto;
+  height: auto;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 1rem;
+  box-shadow: none;
+  transform: none;
+}
+.tcard__acts .tact:not([aria-pressed]) .iconbtn--ring {
+  display: none;
+}
+.tcard__acts .tact__label {
+  display: inline;
+}
+.tcard__acts .libreq__ring {
+  flex: none;
+}
+html[data-input="key"] .tcard__acts > :focus {
+  background: var(--ink);
+  color: var(--on-light);
+  box-shadow: var(--focus-ring);
+  transform: none;
+}
+html[data-input="key"] .tcard__acts .tact:focus .iconbtn--ring {
+  background: none;
+  color: inherit;
+  box-shadow: none;
+  transform: none;
+}
+.tcard__acts > [aria-disabled="true"] {
+  opacity: 0.55;
+}
+
+.tcard__right {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+  border-left: 1px solid var(--line);
+}
+.tcard__content {
+  position: relative;
+  padding: var(--tc-pad-y) 2.5rem;
+}
+.tcard__heading {
+  margin: 0 0 0.7rem;
+  font: 800 1.3rem/1.2 var(--font-display);
+}
+.tcard__section {
+  margin-bottom: 1.2rem;
+}
+/* A block of text that is a focus stop of its own (the overview, the details). */
+.tcard__text {
+  display: block;
+  margin: -0.6rem -0.8rem 1rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius);
+}
+html[data-input="key"] .tcard__text:focus {
+  background: var(--fill-row);
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+.tcard__text > :first-child {
+  margin-top: 0;
+}
+.tcard .detail__overview {
+  font: 400 1.12rem/1.6 var(--font-body);
+}
+.tcard .detail__overview[dir="auto"] {
+  unicode-bidi: plaintext;
+  text-align: left;
+}
+.tcard .vcredit {
+  margin-top: 0.5rem;
+  font-size: 1rem;
+}
+.tcard .vlib {
+  max-width: none;
+}
+.tcard .detail__activity {
+  margin-top: 0;
+}
+.tcard .tinfo__selects {
+  margin: 0 0 1.2rem;
+}
+.tcard__addseasons {
+  margin-bottom: 1rem;
+}
+.tcard__addseasons .dsheet__seasons {
+  margin: 0;
+}
+/* A line wider than the column: its track slides; the padding leaves room for focus rings. */
+.tcard__strip {
+  position: relative;
+  margin: -0.5rem -0.5rem 0.4rem;
+  padding: 0.5rem;
+  overflow: hidden;
+}
+.tcard__track {
+  position: relative;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.tcard__track > * {
+  flex: none;
+  margin: 0 0.9rem 0 0;
+}
+.tcard__seasons {
+  margin-bottom: 0.7rem;
+}
+.tcard__season {
+  margin: 0 0.6rem 0 0;
+  height: 2.4rem;
+  font-size: 0.95rem;
+}
+.tcard__season[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-light);
+}
+.tcard__season-single {
+  margin: 0 0 0.7rem;
+  color: var(--ink-2);
+  font: 700 1rem/1.2 var(--font-body);
+}
+/* Episodes: fixed-height rows placed by index (episodeTop), so a long season is windowed. */
+.tcard__episodes {
+  position: relative;
+}
+.tcard__eprow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--tc-ep-h);
+}
+.tcard__eprow > .eprow {
+  height: 100%;
+  padding-top: 0.85rem;
+  padding-bottom: 0.85rem;
+  background: rgba(var(--ink-rgb), 0.05);
+}
+.tcard__eprow > .eprow::before {
+  display: none;
+}
+.tcard__eprow > .eprow.is-next {
+  background: var(--fill-row);
+}
+.tcard__cast .tcard__strip {
+  margin-bottom: 0;
+}
+.tcard .tech {
+  padding: 0;
+}
+.tcard .tech__file {
+  margin-bottom: 0.7rem;
+}
+.tcard .reviews--compact {
+  padding: 0 0 0.5rem;
+}
+.tcard .reviews .section-title {
+  margin: 0 0 0.7rem;
+  font: 800 1.3rem/1.2 var(--font-display);
+}
+.tcard__fine .vfine {
+  margin: 0;
+}
+
 .detail__title {
   margin: 0.3rem 0 0;
   font: 800 2.6rem/1.05 var(--font-display);

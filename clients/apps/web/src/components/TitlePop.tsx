@@ -2,7 +2,7 @@ import { lazy, Match, onCleanup, onMount, Suspense, Switch, untrack, type JSX } 
 import { Portal } from "solid-js/web";
 import { useLocation, useNavigate } from "@solidjs/router";
 import { focusElement, focusFirst, onBack, overlayMount } from "@reel/ui";
-import { HASH_ROUTING, href } from "../lib/mode";
+import { HASH_ROUTING, TV, href } from "../lib/mode";
 import { previewTarget } from "../lib/preview";
 import { POP_DEPTH, TitlePopContext, baseUrl, popOf, titlePath, type TitlePopApi, type TitleRef } from "../lib/titlePop";
 import Item from "../pages/Item";
@@ -173,7 +173,14 @@ export function TitlePop(props: { title: TitleRef }): JSX.Element {
         aria-label="Title details"
       >
         <div class="tpop__scrim" aria-hidden="true" />
-        <div ref={panel} class="tpop__scroll" tabindex="-1" data-nav-scroll="y" data-nav-anchors>
+        {/* On TV the title card fits the screen and moves its own right column (#424): nothing scrolls. */}
+        <div
+          ref={panel}
+          class="tpop__scroll"
+          tabindex="-1"
+          data-nav-scroll={TV ? undefined : "y"}
+          data-nav-anchors={TV ? undefined : ""}
+        >
           <TitlePopContext.Provider value={api}>
             <Suspense>
               <Switch>

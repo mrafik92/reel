@@ -333,6 +333,19 @@ function build(): VodDb {
   addMovie(17, { title: "Granite", tmdb_id: 700021, year: 2011, rating: 6.9, tmdb_rating: 7.4, poster_url: posterArt("Granite", hash("Granite") % 100000), added_at: NOW_S - 3600 * 5 });
   addSeries(15, { title: "Static Bloom", tmdb_id: 800001, year: 2023, rating: 7.2, tmdb_rating: 7.9, poster_url: posterArt("Static Bloom", hash("Static Bloom") % 100000) });
 
+  // #424: a daily series with one 60-episode season, in progress, so the TV title card's episode list
+  // is long enough to be windowed. Added last, like the versions above.
+  const daily = addSeries(20, { title: "Harbourside Daily", year: 2025, tmdb_id: null, overview: pick(EN_OVERVIEW) });
+  const dailyEps: VodEpisode[] = [];
+  for (let e = 1; e <= 60; e++) {
+    dailyEps.push({
+      id: eid++, episode_no: e, title: `Episode ${e}`, overview: e % 3 ? pick(EN_OVERVIEW) : null,
+      still_url: backdropArt(4240 + e), runtime_s: 24 * 60, progress: e === 38 ? 0.4 : null, played: e < 38,
+    });
+  }
+  daily.seasons = [{ season_no: 1, name: "Season 1", poster_url: null, episodes: dailyEps }];
+  daily.progress = 0.4;
+
   const movieById = new Map(movies.map((m) => [String(m.id), m]));
   const seriesById = new Map(series.map((s) => [String(s.id), s]));
   const episodeById = new Map<string, { series: VodSeries; season: VodSeason; ep: VodEpisode }>();
