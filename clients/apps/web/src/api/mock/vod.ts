@@ -346,6 +346,33 @@ function build(): VodDb {
   daily.seasons = [{ season_no: 1, name: "Season 1", poster_url: null, episodes: dailyEps }];
   daily.progress = 0.4;
 
+  // #444: every kind of episode picture. "The Ninefold Tide" is matched to TMDB: TMDB's names, texts
+  // and stills (1, 2, 5), the provider's still where TMDB has none (3), the series' wide picture where
+  // nobody has one (4, 6). Its second listing has no wide picture either: the plain tile. Episode 2 has
+  // a long name and text, to check the rows clamp. Added last, like the versions above.
+  const tideArt = backdropArt(44400);
+  const ninefold = addSeries(15, { title: "The Ninefold Tide", year: 2024, tmdb_id: 990444, overview: pick(EN_OVERVIEW), backdrop_url: tideArt });
+  const tideEp = (no: number, title: string, still: string | null, overview: string | null, o: Partial<VodEpisode> = {}): VodEpisode => ({
+    id: eid++, episode_no: no, title, overview, still_url: still, runtime_s: (52 + no) * 60, progress: null, played: false, ...o,
+  });
+  ninefold.seasons = [{
+    season_no: 1, name: "Season 1", poster_url: null, episodes: [
+      tideEp(1, "Anchorage", backdropArt(44401), "A pilot ship runs aground on the outer reef, and the harbour has three days to decide what to do with its crew.", { played: true }),
+      tideEp(2, "The Harbour Master's Very Long Night Before the Storm Finally Breaks Over the Bay", backdropArt(44402),
+        "While the tide turns against the town, the harbour master keeps a ledger of every promise made that night: who owes whom, who lied, and who will still be standing when the water goes down. Nobody sleeps, the bells ring until dawn, and by morning the town is no longer sure who governs it.",
+        { progress: 0.4 }),
+      tideEp(3, "Episode 3", backdropArt(44403), "The provider's own still and text: TMDB has no picture for this one."),
+      tideEp(4, "Episode 4", null, null),
+      tideEp(5, "Lowwater", null, "TMDB knows the name and the text but has no still yet: the series' picture fills the box."),
+      tideEp(6, "Episode 6", null, null),
+    ],
+  }];
+  const tideArchive = addSeries(15, { title: "The Ninefold Tide (Archive)", year: 2024, tmdb_id: null, overview: null, backdrop_url: null });
+  tideArchive.seasons = [{
+    season_no: 1, name: "Season 1", poster_url: null,
+    episodes: [1, 2, 3].map((n) => tideEp(n, `Episode ${n}`, null, null)),
+  }];
+
   const movieById = new Map(movies.map((m) => [String(m.id), m]));
   const seriesById = new Map(series.map((s) => [String(s.id), s]));
   const episodeById = new Map<string, { series: VodSeries; season: VodSeason; ep: VodEpisode }>();

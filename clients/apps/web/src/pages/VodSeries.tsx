@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show, type JSX } from "solid-js";
 import { useLocation, useNavigate } from "@solidjs/router";
-import { Icon, Img, Row, formatRuntime } from "@reel/ui";
+import { Icon, Row, formatRuntime } from "@reel/ui";
 import { vod, type VodEpisode, type VodId, type VodSeason, type VodSeries as Series } from "../api/vod";
 import { itemHref, toPath } from "../lib/links";
 import { ErrorState } from "../components/States";
@@ -13,6 +13,7 @@ import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail"
 import { TrailerModal } from "../components/Trailer";
 import { SeasonPicker, TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
+import { EpisodeStill } from "../components/EpisodeStill";
 import { LibraryRequestButton, SeasonChips, useLibraryRequest } from "../components/AddToLibrary";
 import { TcCast, TcEpisodes, TcSeasons, TcSection, TcText, TvTitleCard } from "../components/TvTitleCard";
 import { TV } from "../lib/mode";
@@ -186,7 +187,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
                   count={sn.episodes.length}
                   initial={Math.max(0, sn.episodes.findIndex((e) => e.id === up()?.ep.id))}
                   label={`Season ${sn.season_no} episodes`}
-                  row={(i) => <EpisodeRow season={sn} ep={sn.episodes[i]!} href={playEp(sn, sn.episodes[i]!)} next={up()?.ep.id === sn.episodes[i]!.id} />}
+                  row={(i) => <EpisodeRow season={sn} ep={sn.episodes[i]!} series={s().backdrop_url} href={playEp(sn, sn.episodes[i]!)} next={up()?.ep.id === sn.episodes[i]!.id} />}
                 />
               )}
             </Show>
@@ -243,7 +244,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
             {(sn) => (
               <div class="eplist" data-nav-group role="list" aria-label={`Season ${sn.season_no} episodes`}>
                 <For each={sn.episodes}>
-                  {(ep) => <EpisodeRow season={sn} ep={ep} href={playEp(sn, ep)} next={up()?.ep.id === ep.id} />}
+                  {(ep) => <EpisodeRow season={sn} ep={ep} series={s().backdrop_url} href={playEp(sn, ep)} next={up()?.ep.id === ep.id} />}
                 </For>
               </div>
             )}
@@ -264,7 +265,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
   );
 }
 
-function EpisodeRow(props: { season: VodSeason; ep: VodEpisode; href: string; next: boolean }): JSX.Element {
+function EpisodeRow(props: { season: VodSeason; ep: VodEpisode; href: string; next: boolean; series?: string | null }): JSX.Element {
   const e = () => props.ep;
   const p = () => (live(e()) ? e().progress! : 0);
   // Providers often name episodes "Episode 4" / "الحلقة 4": show the number once, not twice.
@@ -282,12 +283,7 @@ function EpisodeRow(props: { season: VodSeason; ep: VodEpisode; href: string; ne
       aria-label={`Episode ${e().episode_no}${generic() ? "" : ": " + e().title}${e().played ? ", watched" : p() ? `, ${left()} minutes left` : ""}`}
     >
       <span class="eprow__index" aria-hidden="true">{e().episode_no}</span>
-      <div class="eprow__still">
-        <Img src={e().still_url} width={342} alt="" fallback={<span class="eprow__nostill" />} />
-        <span class="eprow__play" aria-hidden="true"><Icon name="play" /></span>
-        <Show when={e().played}><span class="card__played"><Icon name="check" /></span></Show>
-        <Show when={p()}><div class="card__progress"><i style={{ width: `${p() * 100}%` }} /></div></Show>
-      </div>
+      <EpisodeStill src={e().still_url} series={props.series} played={!!e().played} progress={p()} />
       <div class="eprow__body">
         <p class="eprow__line">
           <span class="eprow__title" dir="auto">{generic() ? `Episode ${e().episode_no}` : e().title}</span>

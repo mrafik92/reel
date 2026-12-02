@@ -1,8 +1,9 @@
 import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { formatRuntime, Icon, Img, type ItemSummary } from "@reel/ui";
+import { formatRuntime, type ItemSummary } from "@reel/ui";
 import { api } from "../api";
 import { playHref } from "../lib/links";
 import { TV } from "../lib/mode";
+import { EpisodeStill } from "./EpisodeStill";
 import { TcEpisodes } from "./TvTitleCard";
 
 /** Children are summaries without an overview: fetch synopses as rows appear, a few at a time. */
@@ -30,7 +31,12 @@ function loadOverview(id: number, done: (text: string) => void, live: () => bool
 }
 
 /** The library title page's vertical episode list. On TV, the title card's list (#424). */
-export function EpisodeList(props: { episodes: ItemSummary[]; nextId?: number }): JSX.Element {
+export function EpisodeList(props: {
+  episodes: ItemSummary[];
+  nextId?: number;
+  /** The show's wide picture, for episodes without a still (#444). */
+  series?: string | null;
+}): JSX.Element {
   if (TV) {
     const eps = props.episodes;
     const ep = (i: number) => eps[i]!;
@@ -39,20 +45,20 @@ export function EpisodeList(props: { episodes: ItemSummary[]; nextId?: number })
         count={eps.length}
         initial={Math.max(0, eps.findIndex((e) => e.id === props.nextId))}
         label="Episodes"
-        row={(i) => <EpisodeRow ep={ep(i)} index={ep(i).episode_no ?? i + 1} next={ep(i).id === props.nextId} />}
+        row={(i) => <EpisodeRow ep={ep(i)} index={ep(i).episode_no ?? i + 1} next={ep(i).id === props.nextId} series={props.series} />}
       />
     );
   }
   return (
     <div class="eplist" data-nav-group role="list" aria-label="Episodes">
       <For each={props.episodes}>
-        {(ep, i) => <EpisodeRow ep={ep} index={ep.episode_no ?? i() + 1} next={ep.id === props.nextId} />}
+        {(ep, i) => <EpisodeRow ep={ep} index={ep.episode_no ?? i() + 1} next={ep.id === props.nextId} series={props.series} />}
       </For>
     </div>
   );
 }
 
-function EpisodeRow(props: { ep: ItemSummary; index: number; next: boolean }): JSX.Element {
+function EpisodeRow(props: { ep: ItemSummary; index: number; next: boolean; series?: string | null }): JSX.Element {
   let el!: HTMLAnchorElement;
   const [overview, setOverview] = createSignal("");
   const p = () => {
@@ -90,12 +96,7 @@ function EpisodeRow(props: { ep: ItemSummary; index: number; next: boolean }): J
       aria-label={`Episode ${props.index}: ${props.ep.title}${props.ep.played ? ", watched" : ""}`}
     >
       <span class="eprow__index" aria-hidden="true">{props.index}</span>
-      <div class="eprow__still">
-        <Img src={props.ep.backdrop_url} width={342} alt="" fallback={<span class="eprow__nostill" />} />
-        <span class="eprow__play" aria-hidden="true"><Icon name="play" /></span>
-        <Show when={props.ep.played}><span class="card__played"><Icon name="check" /></span></Show>
-        <Show when={p()}><div class="card__progress"><i style={{ width: `${p() * 100}%` }} /></div></Show>
-      </div>
+      <EpisodeStill src={props.ep.backdrop_url} series={props.series} played={!!props.ep.played} progress={p()} />
       <div class="eprow__body">
         <p class="eprow__line">
           <span class="eprow__title">{props.ep.title}</span>

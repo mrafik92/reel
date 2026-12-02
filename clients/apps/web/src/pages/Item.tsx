@@ -469,7 +469,7 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
               <TcSeasons seasons={seasonOptions()} selected={seasonId() ?? seasons()![0]!.id} onSelect={(v) => setSeasonId(v)} />
             </Show>
             <Show when={episodes()} fallback={<div class="episodes-loading" />} keyed>
-              {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} />}
+              {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} series={it().backdrop_url} />}
             </Show>
           </TcSection>
         </Show>
@@ -576,7 +576,7 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
             </Show>
           </header>
           <Show when={episodes()} fallback={<div class="episodes-loading" />} keyed>
-            {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} />}
+            {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} series={it().backdrop_url} />}
           </Show>
         </section>
       </Show>
