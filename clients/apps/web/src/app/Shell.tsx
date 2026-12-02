@@ -16,6 +16,7 @@ import { hadNetworkFailure, onConnectionRestored } from "../api/http";
 import { onResume } from "../lib/connection";
 import { ErrorState } from "../components/States";
 import { TitlePop } from "../components/TitlePop";
+import { InviteCards } from "../components/watch/InviteCard";
 import { PHONE_QUERY, POP_DEPTH, parseTitleParam, popDecision, popOf, titleParam, titlePath } from "../lib/titlePop";
 import "../styles/browse.css";
 
@@ -379,6 +380,10 @@ export function Shell(props: ParentProps): JSX.Element {
         </Match>
       </Switch>
       <Toaster />
+      {/* Watch together invites (#388): a card over whatever screen is open. */}
+      <Show when={authStatus() === "authed" && !isPublic()}>
+        <InviteCards />
+      </Show>
       <Show when={TV}>
         <ColorKeyLegend />
       </Show>

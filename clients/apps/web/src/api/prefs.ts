@@ -20,6 +20,8 @@ export interface PlaybackPrefs {
   prefer_sdh: boolean;
   /** Allow picture subtitles (PGS / VobSub) that have to be burned in (transcode). */
   burn_in_image_subs: boolean;
+  /** Watch together (#376): no invite cards; people can still invite you. Older servers omit it. */
+  mute_watch_invites?: boolean;
 }
 
 /** Same defaults as the server (`PlaybackPrefs::default`). */
@@ -29,6 +31,7 @@ export const DEFAULT_PREFS: PlaybackPrefs = {
   subtitle_languages: ["en"],
   prefer_sdh: false,
   burn_in_image_subs: false,
+  mute_watch_invites: false,
 };
 
 /** The server's automatic track choice (or the client's explicit one) and why. */

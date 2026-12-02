@@ -28,6 +28,7 @@ import { MyListButton } from "../components/MyList";
 import { EpisodeList } from "../components/EpisodeList";
 import { TrailerModal } from "../components/Trailer";
 import { ReportProblem, ReportsNote } from "../components/ReportProblem";
+import { WatchStartSheet } from "../components/watch/WatchStartSheet";
 
 type Picker = "audio" | "sub" | "version" | "cast" | null;
 /** Sheet value for "Automatic" (use my playback settings). */
@@ -92,6 +93,9 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
     return s ? subtitleLabel(s).short : "Off";
   };
   const [picker, setPicker] = createSignal<Picker>(null);
+  /** Watch together (#388): the film, or the episode Play would start. */
+  const [together, setTogether] = createSignal<number>();
+  const togetherId = () => (isShow() ? nextUp()?.id : file() ? it().id : undefined);
   const trackOpts = () => ({ file: file()!.id, audio: audio(), sub: sub() });
 
   // ---- Play on… (TVs): the player starts straight on the target.
@@ -221,6 +225,9 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
               </>
             )}
           </Show>
+        </Show>
+        <Show when={togetherId()}>
+          <RoundAction icon={<Icon name="users" />} label="Watch together" onClick={() => setTogether(Number(togetherId()))} />
         </Show>
         <Show when={trailerId()}>
           <RoundAction icon={<Icon name="film" />} label="Trailer" onClick={() => setTrailer(true)} />
@@ -477,6 +484,9 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
       </Show>
       <Show when={trailer() && trailerId()}>
         {(id) => <TrailerModal youtubeId={id()} title={it().title} onClose={() => setTrailer(false)} />}
+      </Show>
+      <Show when={together()} keyed>
+        {(id) => <WatchStartSheet itemId={id} onClose={() => setTogether(undefined)} />}
       </Show>
     </TitleSheet>
   );

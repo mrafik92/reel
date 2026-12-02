@@ -12,6 +12,7 @@ import type {
   TrickplayIndex, TrickplaySettings,
   AccountSecurity, DeviceLinkInfo, DevicePairing, DeviceSession, MfaChallenge, MfaLogin, RecoveryCodes, TotpEnrollment,
   CreateReport, ReportCreated, ReportDto, ReportStatus,
+  CreateRoom, InvitablePerson, JoinRoom, RoomJoined, RoomView,
 } from "./types";
 
 export { ApiError, isAborted, getToken, setToken, onUnauthorized } from "./http";
@@ -112,6 +113,20 @@ export interface Api {
   trickplay(fileId: Id, signal?: AbortSignal): Promise<TrickplayIndex>;
   progress(sessionId: string, body: { position_s: number; paused?: boolean }, keepalive?: boolean): Promise<void>;
   stopPlayback(sessionId: string, keepalive?: boolean): Promise<void>;
+
+  // Watch together (#376, design doc §4.2)
+  /** Everyone who can open that file, online first (404 when the caller can't). */
+  watchInvitable(fileId: Id): Promise<InvitablePerson[]>;
+  createRoom(b: CreateRoom): Promise<RoomJoined>;
+  /** By code (case and dashes ignored), or by room id with an unexpired invite. */
+  joinRoom(b: JoinRoom): Promise<RoomJoined>;
+  inviteToRoom(roomId: string, userIds: number[]): Promise<{ invited: number[] }>;
+  /** Host only. */
+  setRoomWaiting(roomId: string, waitForBuffering: boolean): Promise<RoomView>;
+  /** Leave on every device. */
+  leaveRoom(roomId: string): Promise<void>;
+  /** A fresh single-use ticket for the room socket. */
+  roomTicket(roomId: string): Promise<{ ticket: string; expires_in_s: number }>;
 
   // Discover & requests
   discover(list: DiscoverList, media?: "movie" | "tv" | "all", page?: number): Promise<DiscoverPage>;
@@ -289,6 +304,13 @@ const httpApi: Api = {
   createNotification: (b) => http.post("/admin/notifications", b),
   deleteNotification: (id) => http.del(`/admin/notifications/${id}`),
   testNotification: (id) => http.post(`/admin/notifications/${id}/test`),
+  watchInvitable: (fileId) => http.get("/watch/invitable", { file_id: fileId }),
+  createRoom: (b) => http.post("/watch/rooms", b),
+  joinRoom: (b) => http.post("/watch/rooms/join", b),
+  inviteToRoom: (id, user_ids) => http.post(`/watch/rooms/${encodeURIComponent(id)}/invite`, { user_ids }),
+  setRoomWaiting: (id, wait_for_buffering) => http.patch(`/watch/rooms/${encodeURIComponent(id)}`, { wait_for_buffering }),
+  leaveRoom: (id) => http.del(`/watch/rooms/${encodeURIComponent(id)}/me`),
+  roomTicket: (id) => http.post(`/watch/rooms/${encodeURIComponent(id)}/ticket`),
   sessions: () => http.get("/admin/sessions"),
   killSession: (id) => http.del(`/admin/sessions/${encodeURIComponent(id)}`),
   hwaccel: () => http.get("/admin/hwaccel"),

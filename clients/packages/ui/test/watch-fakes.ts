@@ -58,6 +58,12 @@ export class FakePlayer implements PlayerAdapter {
   playing = false;
   bufferingUntil = 0;
   seekDelayMs = 0;
+  /**
+   * Like a real `<video>`: no `timeupdate` while paused except one when a seek lands on its spot,
+   * which can come while the data is still loading (#388).
+   */
+  realistic = false;
+  private seekReport = false;
   calls: string[] = [];
   rejectPlay?: string;
   private at: number;
@@ -79,6 +85,17 @@ export class FakePlayer implements PlayerAdapter {
 
   private report(): void {
     this.advanceHead();
+    if (this.realistic && !this.playing) {
+      if (this.seekReport) {
+        this.seekReport = false;
+        this.ev.emit("timeupdate", { positionSec: this.pos, durationSec: this.durationS });
+      }
+      if (this.bufferingUntil && this.t.now() >= this.bufferingUntil) {
+        this.bufferingUntil = 0;
+        this.ev.emit("buffering", false);
+      }
+      return;
+    }
     if (this.bufferingUntil && this.t.now() >= this.bufferingUntil) {
       this.bufferingUntil = 0;
       this.ev.emit("buffering", false);
@@ -112,6 +129,7 @@ export class FakePlayer implements PlayerAdapter {
     this.calls.push(`seek:${p.toFixed(2)}`);
     this.advanceHead();
     this.pos = p;
+    this.seekReport = true;
     if (this.seekDelayMs > 0) {
       this.bufferingUntil = this.t.now() + this.seekDelayMs;
       this.ev.emit("buffering", true);

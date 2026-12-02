@@ -2,8 +2,9 @@
 
 > **Status (2026-12-02).** The owner reviewed the mockups twice (no chat, D2; casting in, D8) and on
 > 2026-12-02 asked for the feature to be developed next. The sub-issues are filed (§10). Built so far: the room
-> rules (#384), `setRate` in the player adapters (#385), the `RoomSync` controller (#387, §5.1) and the rooms
-> API and room socket (#386, §4.2–§4.5).
+> rules (#384), `setRate` in the player adapters (#385), the `RoomSync` controller (#387, §5.1), the rooms
+> API and room socket (#386, §4.2–§4.5) and the web client's desktop and phone screens (#388, §5.3). Still open:
+> the TV screens (#389), casting in a room (#390) and the real-setup check (#391).
 > When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's still open.
 
 Epic #376 · sub-issues #384–#391.
@@ -297,6 +298,17 @@ side: the picture full screen, toasts, and the room pill opens the panel over th
 ![Phone](376-watch-together/phone-room.jpg)
 
 Production CSS keeps to Chromium 68 (A7): no flex `gap` or `inset` as in the mockup CSS.
+
+**As built on desktop and phone (#388, ARCHITECTURE A127).** Where the screens differ from the mockups:
+
+- *Watch together* on the title page is one of the round actions next to Play (the title sheet's style, A118),
+  not a wide button. In the player it is an icon in the control row until a room starts, then **Room**.
+- The start sheet shows the code as `– – –` until *Copy link* makes the room (Start makes it otherwise): rooms
+  count against the host's limit of two until they close, so opening the sheet doesn't make one.
+- The waiting card says how far behind a member is ("Buffering · 12 s behind"); the protocol has no buffering
+  percentage.
+- The Room panel lists the last four actions (eight on a phone held upright), so *Leave room* stays in view.
+- Toasts are for what others did; your own actions appear in the activity list.
 
 ## 6. Access and security
 
