@@ -367,7 +367,7 @@ describe("room state", () => {
 });
 
 describe("status reports (design §3.4)", () => {
-  test("every 2 s with the position; buffering only after 1.5 s of it, at once when it ends", async () => {
+  test("every 2 s with the position; buffering after a 250 ms debounce, at once when it ends", async () => {
     const { t, server, player } = await joinedPlaying();
     await player.load("x");
     await t.advance(4000);
@@ -377,10 +377,11 @@ describe("status reports (design §3.4)", () => {
     expect(st[st.length - 1]).toMatchObject({ buffering: false, ready: true });
     server.sent = [];
     player.ev.emit("buffering", true);
-    await t.advance(300);
+    await t.advance(100);
     // not ready any more (reported at once), but not "buffering" yet
     expect(server.of("status").pop()).toMatchObject({ buffering: false, ready: false });
-    await t.advance(1300);
+    await t.advance(200);
+    // 250 ms in: reported; the server times the 1.5 s before the room waits
     expect(server.of("status").pop()).toMatchObject({ buffering: true, ready: false });
     server.sent = [];
     player.ev.emit("buffering", false);
@@ -402,10 +403,10 @@ describe("status reports (design §3.4)", () => {
     expect(server.of("status").pop()).toMatchObject({ ready: true, buffering: false, pos: 900 });
   });
 
-  test("a short stall is never reported as buffering", async () => {
+  test("a blip under 250 ms is never reported as buffering", async () => {
     const { t, server, player } = await joinedPlaying();
     player.ev.emit("buffering", true);
-    await t.advance(1000);
+    await t.advance(200);
     player.ev.emit("buffering", false);
     await t.advance(3000);
     expect(server.of("status").some((s) => s.buffering)).toBe(false);

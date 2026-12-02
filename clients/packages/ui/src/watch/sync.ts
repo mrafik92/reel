@@ -31,7 +31,11 @@ export interface SyncTimings {
   tickMs: number;
   /** Status report. */
   statusMs: number;
-  /** Buffering this long before it's reported as `buffering` (§3.4). */
+  /**
+   * Buffering this long before it's reported as `buffering`: a debounce, so a blip of a few
+   * frames doesn't flap `status`. The 1.5 s rule of §3.4 is timed by the server from the first
+   * report (`BUFFERING_THRESHOLD_MS`, A121), the same for every kind of member.
+   */
   stallMs: number;
   /** Clock samples: `quickPings` every `quickPingMs` after joining, then one every `pingMs`. */
   quickPings: number;
@@ -47,7 +51,7 @@ export interface SyncTimings {
 }
 
 export const DEFAULT_TIMINGS: SyncTimings = {
-  tickMs: 500, statusMs: 2000, stallMs: 1500, quickPings: 5, quickPingMs: 250, pingMs: 10_000,
+  tickMs: 500, statusMs: 2000, stallMs: 250, quickPings: 5, quickPingMs: 250, pingMs: 10_000,
   clockGraceMs: 2000, optimisticMs: 3000, retryMs: 1000, retryMaxMs: 15_000,
 };
 
@@ -122,7 +126,8 @@ type Handler<K extends keyof RoomSyncEvents> = (d: RoomSyncEvents[K]) => void;
  * - Every 500 ms while the room plays, compares the player with the room's clock: a gap under
  *   0.3 s is left alone, 0.3–2 s plays at 0.95× / 1.05× until it's under 0.1 s, more seeks to the
  *   target plus the measured seek time. A player that can't change speed seeks above 1 s.
- * - Reports `status` every 2 s and on change; buffering only after 1.5 s of it.
+ * - Reports `status` every 2 s and on change; buffering after 250 ms of it (the server times the
+ *   1.5 s that makes the room wait).
  * - The viewer's play, pause, seek, skip and next (`play()` … `next()`) are sent as commands and
  *   applied at once, before the server answers. Play/pause events the player raises by itself
  *   (media keys, a PiP window) are sent too; the ones its own corrections cause are not.
