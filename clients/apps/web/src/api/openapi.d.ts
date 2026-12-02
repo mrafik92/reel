@@ -2612,7 +2612,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A VOD series with seasons and episodes (loaded from the provider on first view). */
+        /**
+         * A VOD series with seasons and episodes (loaded from the provider on first view). Episodes
+         *     of a series matched to TMDB carry TMDB's name, description, length and still (#444).
+         */
         get: operations["vod_series_detail"];
         put?: never;
         post?: never;
@@ -2650,8 +2653,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Everyone who can open this title (D6), online people first: display name, online now, last
-         *     seen. You must be able to open it yourself.
+         * Everyone who can open this title (D6), online people first: display name, online now (a Reel
+         *     socket open), last seen. The same access rule as opening the title, so accounts with All
+         *     libraries are listed (#419). You must be able to open it yourself.
          */
         get: operations["invitable"];
         put?: never;
@@ -2669,7 +2673,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The rooms you host, joined or hold a live invite to, hosted first, then joined, then
+         *     invitations. Nothing about any other room. A room whose title you can no longer open is left
+         *     out.
+         */
+        get: operations["list_rooms"];
         put?: never;
         /** Start a room on a library title; the caller is host. Returns the room and a socket ticket. */
         post: operations["create_room"];
@@ -2710,7 +2719,11 @@ export interface paths {
         get: operations["get_room"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * End the room for everyone (host only): every member hears `ended{closed}` and keeps playing
+         *     alone. Audited as `watch_room_end`.
+         */
+        delete: operations["end_room"];
         options?: never;
         head?: never;
         /** Switch waiting for buffering (host only). */
@@ -2764,7 +2777,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Leave the room on every device (the player keeps playing alone). */
+        /**
+         * Leave the room on every device (the player keeps playing alone). A room everyone left ends at
+         *     once.
+         */
         delete: operations["leave_room"];
         options?: never;
         head?: never;
@@ -4839,6 +4855,9 @@ export interface components {
             ready: boolean;
             /** @enum {string} */
             t: "status";
+        } | {
+            /** @enum {string} */
+            t: "leave";
         };
         /** @description A room with its members and recent activity. */
         RoomInfo: {
@@ -4861,6 +4880,19 @@ export interface components {
             ticket: string;
             title: string;
         };
+        /** @description Someone in a room, as the Rooms page shows them (one entry per person, not per device). */
+        RoomPerson: {
+            name: string;
+            /** @description Connected to the room now; `false`: dropped off and may come back within 5 minutes. */
+            online: boolean;
+            /** Format: int64 */
+            user_id: number;
+        };
+        /**
+         * @description How you relate to a room in `GET /watch/rooms`.
+         * @enum {string}
+         */
+        RoomRelation: "host" | "member" | "invited";
         /** @description Messages the server sends on the room socket. */
         RoomServerMessage: {
             activity: components["schemas"]["Activity"][];
@@ -4895,6 +4927,38 @@ export interface components {
             reason: components["schemas"]["EndReason"];
             /** @enum {string} */
             t: "ended";
+        };
+        /** @description A room you host, joined or are invited to (`GET /watch/rooms`). */
+        RoomSummary: {
+            /** @description Only for people already admitted (host and members); `null` for an invitation. */
+            code?: string | null;
+            /**
+             * Format: int64
+             * @description Server ms since nobody is connected; `null` while someone is.
+             */
+            empty_since_ms?: number | null;
+            /** Format: int64 */
+            file_id: number;
+            host_name: string;
+            id: string;
+            /**
+             * Format: int64
+             * @description When your invitation expires (server ms), for `invited`.
+             */
+            invite_expires_at_ms?: number | null;
+            /** Format: int64 */
+            item_id: number;
+            /** @description People in the room, then people who dropped off and may come back. */
+            members: components["schemas"]["RoomPerson"][];
+            /**
+             * Format: double
+             * @description Where the title is now, in seconds.
+             */
+            position_s: number;
+            relation: components["schemas"]["RoomRelation"];
+            state: components["schemas"]["PlayState"];
+            /** @description What it plays ("Dark · S1:E2 · Lies"). */
+            title: string;
         };
         /**
          * @description The room as sent to clients (`state{room}`). Target position: `position_s + (server_now −
@@ -8162,6 +8226,8 @@ export interface operations {
             query?: {
                 /** @description `all` (default), `movie` or `show`. */
                 type?: string | null;
+                /** @description `all` (default), `library` or `iptv` (#434): only titles with a copy from that source. */
+                source?: string | null;
                 /** @description `next` of the previous page (rows only). */
                 cursor?: string | null;
             };
@@ -8194,6 +8260,8 @@ export interface operations {
             query?: {
                 /** @description `all` (default), `movie` or `show`. */
                 type?: string | null;
+                /** @description `all` (default), `library` or `iptv` (#434): only titles with a copy from that source. */
+                source?: string | null;
                 /** @description `next` of the previous page (rows only). */
                 cursor?: string | null;
             };
@@ -8544,6 +8612,11 @@ export interface operations {
             query?: {
                 /** @description `all` (default), `movie` or `show`. */
                 type?: string | null;
+                /**
+                 * @description `all` (default), `library` or `iptv` (#434): only titles with a copy from that source, which
+                 *     is the copy they play and show.
+                 */
+                source?: string | null;
                 /** @description `next` of the previous page. */
                 cursor?: string | null;
             };
@@ -8589,7 +8662,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description poster | backdrop | profile | logo (PNG, transparency kept) */
+                /** @description poster | backdrop | profile | still | logo (PNG, transparency kept) */
                 kind: string;
             };
             cookie?: never;
@@ -11614,6 +11687,25 @@ export interface operations {
             };
         };
     };
+    list_rooms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoomSummary"][];
+                };
+            };
+        };
+    };
     create_room: {
         parameters: {
             query?: never;
@@ -11652,7 +11744,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too many rooms (2 per host, 50 per server) */
+            /** @description Too many rooms (2 with people in them per host, 50 per server) */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -11747,6 +11839,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RoomInfo"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    end_room: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only the host can end the room */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             404: {

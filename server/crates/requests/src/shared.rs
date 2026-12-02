@@ -59,6 +59,9 @@ pub(crate) struct Shared {
     pub notifier: Notifier,
     pub cfg: TrackerConfig,
     pub(crate) downloads: tokio::sync::Mutex<crate::downloads::DlCache>,
+    /// Held from the duplicate check to the insert of a new request, so two presses at once
+    /// (two devices, a double tap) can't both pass the check and file the title twice (#420).
+    pub(crate) create_lock: tokio::sync::Mutex<()>,
 }
 
 impl Shared {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { focusBadge, formatLength, homeStops, metaParts, myListRefOf, posterBadge, progressOf, type FeedTitle } from "../src/lib/feed";
+import { pageY, TV_METRICS } from "../src/lib/rowGeometry";
 
 const movie: FeedTitle = {
   key: "lib:1", source: "library", item_id: 1, kind: "movie", title: "Northbound Nine", year: 2026, genres: ["Action", "Thriller"],
@@ -62,5 +63,17 @@ describe("stops", () => {
     ] };
     expect(homeStops(feed).map((s) => s.kind)).toEqual(["row", "row"]);
     expect(homeStops(feed, { billboard: true, tiles: true }).map((s) => s.kind)).toEqual(["billboard", "tiles", "row", "row"]);
+  });
+
+  test("no billboard (no title with a picture big enough, #436): the page starts with the tiles", () => {
+    const feed = { billboard: [], tiles: [{ slug: "action", label: "Action", style: "wide" }], rows: [
+      { id: "a", kind: "continue", title: "A", items: [movie] },
+    ] };
+    const kinds = homeStops(feed, { billboard: true, tiles: true }).map((s) => s.kind);
+    expect(kinds).toEqual(["tiles", "row"]);
+    // the first stop sits at its own anchor under the top bar, as when Up comes back to it
+    expect(pageY(kinds, 0, TV_METRICS)).toBe(TV_METRICS.anchor.tiles);
+    // nor tiles: the first row
+    expect(homeStops({ ...feed, tiles: [] }, { billboard: true, tiles: true }).map((s) => s.kind)).toEqual(["row"]);
   });
 });

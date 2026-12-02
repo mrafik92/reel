@@ -1,7 +1,7 @@
 # Design: streaming-style TV interface (#349)
 
 > **Status (2026-12-02).** The owner approved the mockups on 2026-12-01 ("looks good"). The top navigation
-> (§3.1, #353) and the My Reel tab (§3.8, #358) are built, and behind `?next=1` the TV row engine (#354, §3.4 and
+> (§3.1, #353) and the My Reel tab (§3.8, #358) are built, and so are, as the default since #415 (`?next=0` brings back the previous Home), the TV row engine (#354, §3.4 and
 > §4), the focus card (#355, §3.5 and the hover card in §5), the billboard (#171, §3.2), the category tiles and page (#356, §3.3 and §3.6), the Shows and Movies tabs (#357, §3.7), the server feed (§7.2, #175, which the new Home reads), the categories API (§7.3, #351) and badges with the Top 10 (§7.4, #352); the rest isn't yet. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
 > still open.
 
@@ -41,7 +41,7 @@ keep their layouts and only get the new top navigation.
 | Continue watching / Next up (#135), My List (#139) | In review (PRs #334, #340) | Rows of the feed |
 | Artwork | Posters, backdrops, trailers (#302). Logo art and taglines are in the API (#350) but no page shows them | §7.1, #350 |
 | Genres | Library genres in `browse.rs` lanes; IPTV genres from the provider and TMDB (#239) | Merged categories (§7.3, #351) |
-| Title details | A page change (`Item`, `VodMovie`, `VodSeries`) | Pop-over, unchanged plan (#173) |
+| Title details | A page change (`Item`, `VodMovie`, `VodSeries`) | Pop-over, unchanged plan (#173); on TV a two-column card (§3.9, #424) |
 
 ## 3. Screens (TV, 1920×1080)
 
@@ -63,6 +63,8 @@ mockup disagree, the mockup wins.
 - **Keys.** Left / Right move along profile, search and tabs. OK opens the focused tab; moving focus alone
   doesn't navigate, because a page load per passed tab is too slow on a TV. Down returns to the page.
 - On a category page the tabs give way to the category name (§3.6).
+- On Shows and Movies (and their category pages and browsers) the **source switch** sits between My Reel and
+  the logo (§3.7, #434). Right from My Reel enters it; each segment is a stop.
 - Height `--topbar-h` (4.25 rem), side gutter `--gutter` (3 rem), pill height 2.3 rem.
 
 ### 3.2 Home billboard (#171)
@@ -71,15 +73,20 @@ mockup disagree, the mockup wins.
 
 - A rounded card (radius 1.1 rem) from gutter to gutter, 30 rem tall, directly under the navigation. The
   category tiles and the first row's title show below it.
-- **Artwork:** the backdrop, full-bleed, with a bottom and left scrim for the text.
+- **Artwork:** the backdrop, full-bleed, with a bottom and left scrim for the text. The best one known: the library
+  copy's image, then TMDB's (#416, ARCHITECTURE A135). A title with only the IPTV provider's picture is not
+  featured (#436, A142); with no title to feature there is no billboard and the page starts with the tiles.
 - **Bottom-left:** the title's logo art (at most 46% of the card's width, 9 rem tall), or the title in text
   when there is no logo. Under it one metadata line: `Movie · Drama · 2025 · 2h 8m · [PG-13]`
   (`Show · Drama · 2022 · 3 Seasons · [TV-MA]` for series).
 - **Bottom-right:** up to three badge chips (§7.4): "Recently added", "#2 in Movies", "Because you watched …".
-- **Rotation:** up to five featured titles, advancing every 10 s while the billboard isn't focused, with pager
-  dots top-right. Titles come from the feed (§7.2).
+- **Rotation (#442):** up to five featured titles, a new one every 6 s, with pager dots top-right; the dot of
+  the title on screen is a small bar that fills until the next one (a scaled bar, transform only; no fill
+  with reduced motion). A key press on the billboard holds it about one interval and the bar stops; resting
+  there with focus does not. Titles come from the feed (§7.2).
 - **Focused:** a white outline, and Play / More info / My List buttons appear under the metadata line.
-  Left / Right move between the buttons, OK activates. Rotation pauses.
+  Left / Right move between the buttons, OK activates. Left from Play and Right from My List go to the
+  previous and next title (#442).
 
 ![Home, billboard focused](349-streaming-tv-ui/tv-home-billboard-focus.jpg)
 
@@ -92,11 +99,14 @@ mockup disagree, the mockup wins.
 
 - A row of rounded dark tiles, 10.4 × 5.6 rem, radius 0.9 rem, from `GET /categories` (§7.3): genres with
   enough titles across the library and IPTV, plus Quick watch, Top rated and New on Reel.
-- **Lettering.** Each label is set in one of eight CSS styles (wide caps, condensed heavy, extended, stacked,
+- **Lettering.** Each label is set in one of nine CSS styles (wide caps, condensed heavy, extended, stacked,
   script, two-line, italic, serif, mono). The server sends a style key per tile; the client owns the CSS.
   The styles use the Inter variable font already in the bundle plus system faces and `transform: scaleX()`.
   No tile images and no font downloads. The script style falls back to an italic serif where the device has
   no script face.
+- **Fit (#435).** A label never runs past its tile: when it is too wide for one line, a label of several words
+  goes on two ("SCIENCE / FICTION", "ACTION & / ADVENTURE") and a single word takes a smaller size step. The
+  widths are estimated from the letters in `lettering` (`lib/tiles.ts`), not measured on the page.
 - **Focus:** white outline. Like every horizontal list on TV, the focused tile sits in the first slot and the
   row slides under it.
 - OK opens the category page.
@@ -153,10 +163,72 @@ tile (one press Down from the billboard on TV) and by New on Reel's "See all" (s
 rows' "See all" opens the category page of the type, because merged genre names don't match the browsers'
 genre filters.
 
+![Source switch in the top bar](349-streaming-tv-ui/tv-source-switch.jpg)
+
+**Source switch (#434, A143).** A three-segment pill, **All · My library · IPTV**, in the top bar between My
+Reel and the logo, for people with both a library and IPTV titles of the tab's kind. It filters the whole
+page (`source=library|iptv` on the feed and categories): billboard, tiles, rows, Top 10 and Continue watching,
+and a title in both plays the chosen copy. One choice per tab, stored with the browsers' own (`/shows/all`),
+which show it too; All there means the browser's default and All picked there returns to the tab.
+
+- **Keys.** Up from the page reaches the current tab; Right past My Reel onto the switch; Left / Right move
+  between segments and Left from All returns to My Reel. OK selects; moving across loads nothing. Down
+  returns to the page, to the first stop when the source changed.
+- **Look.** Segments 2 rem high in a dark pill with a thin border; the chosen one is white with dark text;
+  key focus adds the white ring of the tabs. As built the pill is a little smaller than drawn so it fits a
+  1920 bar beside My Reel's count.
+- **Fit.** The pill's width is measured against the room between the tabs and the logo (on load, resize and
+  when a category's name replaces the tabs). Where it doesn't fit it becomes one "All ▾" button with a
+  menu, so the bar never wraps and the tabs stay centred.
+- **Phone.** Full-width segments above the billboard (and above a category page's rows).
+- **Empty.** A source with nothing of the kind, or a category with nothing from it, says so and offers
+  "Show all".
+
 ### 3.8 My Reel (#358)
 
 One personal tab with rows for My List (#139), Continue watching (#135), Requests and Downloads. Each row ends
 in "See all", which opens the existing page.
+
+### 3.9 Title card on TV (#424)
+
+The title sheet scrolled as one column, so moving down to the buttons pushed the picture off screen. On TV
+the title is a two-column card instead: **picture left, information right** (the owner's pick, mockup B).
+Desktop and phones keep the sheet. As built (A141):
+
+![A film as it opens](349-streaming-tv-ui/tv-title-film.jpg)
+
+![A series after Right, Down, Down](349-streaming-tv-ui/tv-title-series.jpg)
+
+- **The card:** 72.5 × 40.8 rem (1740 × 980 px, about 90 % × 91 % of the screen), centred over the dimmed
+  page. The same card is used for the pop-over (#173) and for a title route opened directly on TV (then over
+  the title's own art, covering the top bar). Sizes live in `TITLE_CARD` (`lib/titleCard.ts`) and reach the
+  CSS as variables on the card, so the two never disagree.
+- **Left column (29.2 rem, 700 px), never moves:** the picture, 16:9 across the column and fading into the
+  card (its width step from `coverArtWidth`, A140, measured once on mount); a chip with the source
+  (*Library* / *IPTV*) and the kind; the title in text, at most two lines, 2.5 / 2 / 1.6 rem by length; the
+  metadata line (library titles add genres); the rating chips on one line (the ones that fit); **Play** or
+  **Resume** across the column; then every other action as a labelled button in rows of three (From the
+  beginning, Watch together, Trailer, Mark watched, My List, Report a problem, Add to library, See downloads,
+  as the title has them). Icons show
+  only on toggles (My List, Mark watched). With many actions the information starts higher over the
+  picture's faded part instead of scrolling; the title with the most actions fits at 1920×1080.
+- **Right column, full height, the one that moves:** the overview (with the director and writers, `dir="auto"`
+  for Arabic) and the audio / subtitle / version choices; for a series the season chips and the episode list;
+  Cast; then everything the sheet had below: About, File & streams, the IPTV notice and reviews. Nothing was
+  dropped. *More like this* waits for #397.
+- **Movement:** the right column moves by transform (`glide`, 220 ms) so the focused item is fully visible
+  with a 1.6 rem margin, moving as little as possible; its first item brings it back to the very top. The
+  cast strip moves sideways the same way. Positions are measured once per layout (after content changes,
+  a resize or fonts loading), never on a key press. No scroll container, nothing behind the card moves, no
+  blur. A season with more than 30 episodes mounts a window of 40 rows around focus (§8); rows have a fixed
+  height (6.2 rem), so the list is placed without measuring.
+- **Keys:** the card opens on Play. Up / Down move inside a column; Left / Right inside a row of buttons, the
+  season chips or the cast. Right from the end of a left row enters the right column on the item it last
+  focused (the overview the first time); Left from the first item of a right row returns to the left button
+  last focused. A held arrow moves at most one step per 120 ms. OK on an episode plays it, OK on a cast
+  member opens their page. Back closes the card and focus returns to the tile that opened it (A118).
+- **Magic Remote:** the pointer focuses what it rests on without moving the column; the wheel moves it.
+
 
 ## 4. Focus model and motion (TV)
 
@@ -323,7 +395,7 @@ The mockup CSS uses some of these for speed of drawing; production CSS must not.
 | Row step and snap | 30 fps or better on the webOS TV | Transforms only; `will-change` only while moving |
 | Input to movement | Under 100 ms | No request and no layout read on a key press |
 | DOM | At most 3 rows mounted (previous, focused, next), about 10 cards per row | Windowed by the row engine |
-| Images | Posters 342 px wide; focus-card backdrop 780 px; billboard 1280 px; logos up to 500 px | Sized URLs from the image cache; nothing larger is decoded |
+| Images | Posters 342 px wide; focus-card backdrop 780 px; billboard 1920 px (the card is 1776 px on a 1920×1080 TV, #416); title card the step that covers its art as drawn (1920 px for today's 1390 px card, #429); logos up to 500 px | Sized URLs from the image cache; the billboard's step comes from `TV_METRICS` × `devicePixelRatio`, never the original; nothing larger is decoded |
 | Artwork while a key is held | None requested | 150 ms rest before loading |
 | Feed | First response under 300 ms on the server, under 60 KB compressed | Cached per user; rows after the fourth are paged |
 | Home first paint on TV | Under 2 s after the app shell | Billboard and first row from the first feed page |
@@ -344,6 +416,9 @@ STATUS.md.
 Each ticket is one PR with tests, Playwright checks in mock mode (desktop, phone, 1920×1080 with arrow keys),
 the `check:chromium68` guard and its docs. The first PR that changes Home puts the new Home behind the route
 until wave 2 is complete, so `main` is never half old and half new on the TV.
+
+The new Home was built behind `?next=1` and became the default in #415, when the owner asked for it after
+waves 1 to 3. `?next=0` keeps the previous Home reachable until wave 4 (#360); its code goes after that.
 
 From the older browse epic (#176): #171 (billboard), #173 (pop-over) and #175 (feed) are now sub-issues of
 #349 and are described here. #172 (preview card) is delivered by #281, #301 and #355. #135 and #139 are in
@@ -390,5 +465,7 @@ cd ../docs/design/349-streaming-tv-ui/mockup && bun build.ts   # writes ./out/*.
 | `tv-home-row-focus.jpg` | 1920×1080 | Home, a row takes the screen, landscape focus card |
 | `tv-category.jpg`, `tv-category-show.jpg` | 1920×1080 | Category pages |
 | `tv-nav-states.jpg` | 1920×1080 | Every navigation state |
+| `tv-source-switch.jpg` | 1920×1080 | The source switch in the top bar of Shows (§3.7, #434), the mockup the owner picked. Drawn for #434, not by `build.ts` |
+| `tv-title-film.jpg`, `tv-title-series.jpg` | 1920×1080 | Title card on TV (§3.9, #424): a film as it opens, a series in its episode list. Drawn for #424, not by `build.ts` |
 | `desktop-home.jpg`, `desktop-category.jpg` | 1440 wide | Desktop, with the hover card |
 | `phone-home.jpg`, `phone-category.jpg` | 390 wide | Phone |

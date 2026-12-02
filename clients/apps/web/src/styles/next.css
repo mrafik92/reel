@@ -1,5 +1,5 @@
 /* ==========================================================================
-   The streaming-style Home of epic #349 (behind `?next=1`). Chromium 68 safe: no flex gap, no
+   The streaming-style Home of epic #349 (the default since #415; `?next=0` is the previous Home). Chromium 68 safe: no flex gap, no
    aspect-ratio, no inset, no clamp(). On TV only transform and opacity animate.
    ========================================================================== */
 
@@ -470,7 +470,7 @@ html.tv .nexthome--tv {
   height: 100%;
   object-fit: cover;
   opacity: 0;
-  transition: opacity 400ms var(--ease);
+  transition: opacity 250ms var(--ease);
 }
 .bb__art.is-on {
   opacity: 1;
@@ -642,23 +642,95 @@ html[data-input="key"] .bbbtn:focus {
   font-size: 1.05rem;
   color: var(--warn);
 }
+/* Pager dots (#442): the title on screen is a small progress bar that fills until the next one. The
+   fill is a scaled bar (one transform transition, set by Billboard.tsx), never a width animation. */
 .bb__dots {
   position: absolute;
   top: 1.5rem;
   right: 1.8rem;
   display: flex;
 }
-.bb__dots i {
+.bb__dot {
+  display: block;
+  margin: -0.5rem 0;
+  padding: 0.5rem 0.175rem;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.bb__pip {
+  position: relative;
   display: block;
   width: 0.4rem;
   height: 0.4rem;
-  margin-left: 0.35rem;
   border-radius: 0.2rem;
   background: rgba(var(--ink-rgb), 0.4);
+  overflow: hidden;
 }
-.bb__dots i.on {
-  width: 1.2rem;
+.bb__dot.on .bb__pip {
+  width: 1.6rem;
+}
+.bb__fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
   background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bb__fill {
+    transition: none !important;
+  }
+}
+html[data-input="key"] .bb__dot:focus {
+  outline: none;
+}
+html[data-input="key"] .bb__dot:focus .bb__pip {
+  box-shadow: 0 0 0 0.12rem var(--bg), 0 0 0 0.26rem var(--focus);
+}
+/* Desktop: previous / next at the card's edges while the pointer is over it. */
+.bb__step {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-top: -1.3rem;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+  font-size: 1.3rem;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms var(--ease);
+}
+.bb__step--prev {
+  left: 0.8rem;
+}
+.bb__step--next {
+  right: 0.8rem;
+}
+@media (hover: hover) {
+  html:not(.tv) .bb:hover .bb__step {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  html:not(.tv) .bb__step:hover {
+    background: rgba(0, 0, 0, 0.72);
+  }
+  html:not(.tv) .bb__dot:hover .bb__pip {
+    background: rgba(var(--ink-rgb), 0.7);
+  }
+}
+html.tv .bb__step {
+  display: none;
 }
 
 /* TV: a stop of the row engine, gutter to gutter under the top bar. */
@@ -691,7 +763,7 @@ html[data-input="key"] .bbbtn:focus {
 
 /* Phones (#359, design doc §6): a tall card; the logo art, the metadata line and up to two chips centred
    at the bottom, then Play and My List across its width. No More info (a tap on the art opens the title)
-   and no dots (a sideways swipe changes the title). */
+   and no arrows (a sideways swipe changes the title). */
 @media (max-width: 760px) {
   html:not(.tv) .nexthome__rows > .bb {
     height: 118vw;
@@ -759,8 +831,15 @@ html[data-input="key"] .bbbtn:focus {
   }
   html:not(.tv) .nexthome__rows > .bb .bbbtn--info,
   html:not(.tv) .nexthome__rows > .bb .bbbtn small,
-  html:not(.tv) .nexthome__rows > .bb .bb__dots {
+  html:not(.tv) .nexthome__rows > .bb .bb__step {
     display: none;
+  }
+  /* The dots show which title is on and how long it stays (#442); too small to tap, so a swipe changes
+     the title and a tap on them opens it like the rest of the artwork. */
+  html:not(.tv) .nexthome__rows > .bb .bb__dots {
+    top: 1rem;
+    right: 1rem;
+    pointer-events: none;
   }
   html:not(.tv) .nexthome__rows > .bb .bbbtn--list {
     width: auto;
@@ -900,6 +979,19 @@ html[data-input="key"] .bbbtn:focus {
   text-decoration: none;
   white-space: nowrap;
   overflow: hidden;
+}
+/* A label too wide for the tile is a size step smaller (#435, `lettering` in lib/tiles.ts). */
+.ftile__fit {
+  display: block;
+}
+.ftile__fit--1 {
+  font-size: 0.84em;
+}
+.ftile__fit--2 {
+  font-size: 0.7em;
+}
+.ftile__fit--3 {
+  font-size: 0.58em;
 }
 .ftile__in {
   display: block;
@@ -1085,4 +1177,54 @@ html[data-input="key"] .ftiles .ftile:focus {
   margin-right: 0.55rem;
   border-radius: 0.1rem;
   background: var(--accent);
+}
+
+/* ---------- Source switch on phones, empty source, reloading (#434) ---------- */
+/* Phones have no top bar: the three segments across the top of the Shows and Movies pages. */
+.phonesrc {
+  display: none;
+}
+@media (max-width: 760px) {
+  html:not(.tv) .phonesrc {
+    position: relative;
+    z-index: 2;
+    display: block;
+    padding: 3.6rem var(--gutter) 0.2rem;
+    padding: calc(3.6rem + env(safe-area-inset-top)) var(--gutter) 0.2rem;
+  }
+  html:not(.tv) .phonesrc--cat {
+    padding-top: 0.2rem;
+  }
+  html:not(.tv) .nexthome--src .nexthome__rows,
+  html:not(.tv) .nexthome--src .nexthome__empty {
+    padding-top: 0.9rem;
+  }
+  html:not(.tv) .srcseg--phone {
+    width: 100%;
+  }
+  /* Three equal 44 px targets. */
+  html:not(.tv) .srcseg--phone .srcseg__btn {
+    -webkit-box-flex: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 2.75rem;
+    font-size: 0.92rem;
+  }
+}
+.nexthome__empty {
+  padding: calc(var(--topbar-h) + 3rem) var(--gutter) 4rem;
+}
+@media (max-width: 760px) {
+  html:not(.tv) .nexthome__empty {
+    padding-top: 4.5rem;
+  }
+}
+/* Another source is loading: the old page stays, dimmed, until the new one replaces it. */
+.nexthome__rows,
+.nexthome .tvhome {
+  transition: opacity 150ms var(--ease);
+}
+.nexthome.is-reloading .nexthome__rows,
+.nexthome.is-reloading .tvhome {
+  opacity: 0.5;
 }

@@ -2,7 +2,7 @@ interface ImportMetaEnv {
   readonly VITE_REEL_URL?: string;
   /** "1" to run against built-in fixture data. */
   readonly VITE_MOCK?: string;
-  /** "1" for the streaming-style Home of epic #349 (`?next=1` does the same for one session). */
+  /** "0" builds with the previous Home as the default (`?next=0` does the same for one session, #415). */
   readonly VITE_NEXT?: string;
   /** "tv" for webOS/Tizen builds (forces 10-foot mode). */
   readonly VITE_TARGET?: string;

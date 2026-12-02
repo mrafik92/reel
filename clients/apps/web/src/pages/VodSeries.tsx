@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show, type JSX } from "solid-js";
 import { useLocation, useNavigate } from "@solidjs/router";
-import { Icon, Img, Row, formatRuntime } from "@reel/ui";
+import { Icon, Row, formatRuntime } from "@reel/ui";
 import { vod, type VodEpisode, type VodId, type VodSeason, type VodSeries as Series } from "../api/vod";
 import { itemHref, toPath } from "../lib/links";
 import { ErrorState } from "../components/States";
@@ -13,6 +13,10 @@ import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail"
 import { TrailerModal } from "../components/Trailer";
 import { SeasonPicker, TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
+import { EpisodeStill } from "../components/EpisodeStill";
+import { LibraryRequestButton, SeasonChips, useLibraryRequest } from "../components/AddToLibrary";
+import { TcCast, TcEpisodes, TcSeasons, TcSection, TcText, TvTitleCard } from "../components/TvTitleCard";
+import { TV } from "../lib/mode";
 
 /** An IPTV series: hero, season tabs, and the episode list with progress. */
 export default function VodSeries(): JSX.Element {
@@ -68,11 +72,133 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
   const local = () => s().library_item_id ?? null;
   const reviews = useReviews(() => (s().tmdb_id ? { media: "tv", tmdbId: s().tmdb_id! } : undefined));
   const [trailer, setTrailer] = createSignal(false);
+  const lib = useLibraryRequest(() => ({ media: "tv", tmdbId: s().tmdb_id, title: s().title, year: s().year, libraryItemId: local() }));
   const nEpisodes = () => seasons().reduce((a, x) => a + x.episodes.length, 0);
   const code = (sn: number, en: number) => `S${sn} E${en}`;
   const started = () => seasons().some((x) => x.episodes.some((e) => e.played || live(e)));
   const playEp = (_sn: VodSeason, ep: VodEpisode, fromStart = false) =>
     vodPlayHref("episode", ep.id, { series: s().id, fromStart, t: !fromStart && live(ep) && ep.runtime_s ? ep.progress! * ep.runtime_s : 0 });
+
+  const libPlay = () => (
+    <a class="btn btn--primary btn--lg" href={itemHref({ id: local()!, kind: "show" })} data-autofocus>
+      <Icon name="play" /> <span>Watch from your library</span>
+    </a>
+  );
+  const upPlay = (u: { season: VodSeason; ep: VodEpisode }) => (
+    <a class={local() ? "btn" : "btn btn--primary btn--lg"} href={playEp(u.season, u.ep)} data-autofocus={local() ? undefined : ""}>
+      <Icon name={local() ? "live" : "play"} />
+      <span>
+        {live(u.ep) ? "Resume" : started() ? "Continue" : "Play"}{" "}
+        {code(u.season.season_no, u.ep.episode_no)}
+      </span>
+      <Show when={local()}><small class="btn__aside">on IPTV</small></Show>
+    </a>
+  );
+  const noEpisodes = () => <p class="note"><Icon name="alert" /> Your provider lists no episodes for this series yet.</p>;
+  const others = () => (
+    <>
+      <MyListButton item={{ type: "series", vod_id: s().id }} />
+      {/* Add to library (#420). A series already there opens it with the first button. */}
+      <Show when={!local()}>
+        <LibraryRequestButton r={lib} />
+      </Show>
+      <VersionPicker versions={s().versions} selected={s().id} preferred={s().preferred_version_id} onSelect={(id) => String(id) !== String(s().id) && props.onVersion(id)} />
+      <Show when={s().trailer_youtube_id}>
+        <button type="button" class="btn" onClick={() => setTrailer(true)}>
+          <Icon name="film" /> <span>Trailer</span>
+        </button>
+      </Show>
+    </>
+  );
+  // Which seasons Add asks for, as in Discover's sheet: all of them unless some are unticked.
+  const pickSeasons = () => (
+    <Show when={!local() && lib.state().kind === "add" && lib.pick.seasons().length}>
+      <SeasonChips pick={lib.pick} class="vseasons" />
+    </Show>
+  );
+  const meta = () => (
+    <p class="meta">
+      <Show when={s().year}><span>{s().year}</span></Show>
+      <Show when={seasons().length}>
+        <span>{seasons().length} {seasons().length === 1 ? "season" : "seasons"} · {nEpisodes()} episodes</span>
+      </Show>
+      <Show when={(s().genres ?? []).length}><span>{s().genres!.slice(0, 3).join(" / ")}</span></Show>
+    </p>
+  );
+  const ratings = () => <RatingsStrip data={{ ratings: vodRatings(s(), reviews()) }} />;
+  const alsoLocal = () => (
+    <Show when={local()}>
+      <p class="vlib"><Icon name="check" /> <span><strong>Also in your library.</strong> Open it there to play from your own server.</span></p>
+    </Show>
+  );
+  const overview = () => (
+    <Show when={s().overview}>
+      <p class="detail__overview" dir="auto">{s().overview}</p>
+    </Show>
+  );
+  const seasonOptions = () =>
+    seasons().map((sn) => ({
+      value: sn.season_no,
+      label: /^season \d+$/i.test(sn.name ?? "") || !sn.name ? `Season ${sn.season_no}` : sn.name,
+    }));
+  const trailerModal = () => (
+    <Show when={trailer() && s().trailer_youtube_id}>
+      <TrailerModal youtubeId={s().trailer_youtube_id!} title={s().title} onClose={() => setTrailer(false)} />
+    </Show>
+  );
+
+  // TV: picture left, information right (#424).
+  if (TV) {
+    return (
+      <TvTitleCard
+        backdrop={s().backdrop_url}
+        eyebrow={<VodEyebrow kind="series" categoryId={s().category_id} />}
+        title={s().title}
+        meta={meta()}
+        ratings={ratings()}
+        play={
+          <Show when={local()} fallback={<Show when={up()} fallback={noEpisodes()}>{(u) => upPlay(u())}</Show>}>
+            {libPlay()}
+          </Show>
+        }
+        actions={
+          <>
+            <Show when={local() ? up() : undefined}>{(u) => upPlay(u())}</Show>
+            {others()}
+          </>
+        }
+        overlays={trailerModal()}
+      >
+        <Show when={local() || s().overview}>
+          <TcText class="tcard__overview">
+            {overview()}
+            {alsoLocal()}
+          </TcText>
+        </Show>
+        <Show when={!local() && lib.state().kind === "add" && lib.pick.seasons().length}>
+          <div class="tcard__addseasons" data-tc-line>{pickSeasons()}</div>
+        </Show>
+        <Show when={seasons().length}>
+          <TcSection class="tcard__series">
+            <TcSeasons seasons={seasonOptions()} selected={seasonNo()} onSelect={(v) => setSeasonNo(v)} />
+            <Show when={season()} keyed>
+              {(sn) => (
+                <TcEpisodes
+                  count={sn.episodes.length}
+                  initial={Math.max(0, sn.episodes.findIndex((e) => e.id === up()?.ep.id))}
+                  label={`Season ${sn.season_no} episodes`}
+                  row={(i) => <EpisodeRow season={sn} ep={sn.episodes[i]!} series={s().backdrop_url} href={playEp(sn, sn.episodes[i]!)} next={up()?.ep.id === sn.episodes[i]!.id} />}
+                />
+              )}
+            </Show>
+          </TcSection>
+        </Show>
+        <TcCast cast={s().cast} />
+        <TcText class="tcard__fine"><VodFineprint local={!!local()} /></TcText>
+        <ReviewsSection data={reviews()} compact />
+      </TvTitleCard>
+    );
+  }
 
   const head = (
     <>
@@ -80,30 +206,14 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
         <h1 class="detail__title" dir="auto">{s().title}</h1>
         <div class="actions tsheet__actions" data-nav-group>
           <Show when={local()}>
-            <a class="btn btn--primary btn--lg" href={itemHref({ id: local()!, kind: "show" })} data-autofocus>
-              <Icon name="play" /> <span>Watch from your library</span>
-            </a>
+            {libPlay()}
           </Show>
-          <Show when={up()} fallback={<p class="note"><Icon name="alert" /> Your provider lists no episodes for this series yet.</p>}>
-            {(u) => (
-              <a class={local() ? "btn" : "btn btn--primary btn--lg"} href={playEp(u().season, u().ep)} data-autofocus={local() ? undefined : ""}>
-                <Icon name={local() ? "live" : "play"} />
-                <span>
-                  {live(u().ep) ? "Resume" : started() ? "Continue" : "Play"}{" "}
-                  {code(u().season.season_no, u().ep.episode_no)}
-                </span>
-                <Show when={local()}><small class="btn__aside">on IPTV</small></Show>
-              </a>
-            )}
+          <Show when={up()} fallback={noEpisodes()}>
+            {(u) => upPlay(u())}
           </Show>
-          <MyListButton item={{ type: "series", vod_id: s().id }} />
-          <VersionPicker versions={s().versions} selected={s().id} preferred={s().preferred_version_id} onSelect={(id) => String(id) !== String(s().id) && props.onVersion(id)} />
-          <Show when={s().trailer_youtube_id}>
-            <button type="button" class="btn" onClick={() => setTrailer(true)}>
-              <Icon name="film" /> <span>Trailer</span>
-            </button>
-          </Show>
+          {others()}
         </div>
+        {pickSeasons()}
     </>
   );
 
@@ -111,20 +221,10 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
     <TitleSheet backdrop={s().backdrop_url} head={head}>
       <section class="tinfo" data-nav-anchor>
         <div class="tinfo__main">
-        <p class="meta">
-          <Show when={s().year}><span>{s().year}</span></Show>
-          <Show when={seasons().length}>
-            <span>{seasons().length} {seasons().length === 1 ? "season" : "seasons"} · {nEpisodes()} episodes</span>
-          </Show>
-          <Show when={(s().genres ?? []).length}><span>{s().genres!.slice(0, 3).join(" / ")}</span></Show>
-        </p>
-        <RatingsStrip data={{ ratings: vodRatings(s(), reviews()) }} />
-        <Show when={local()}>
-          <p class="vlib"><Icon name="check" /> <span><strong>Also in your library.</strong> Open it there to play from your own server.</span></p>
-        </Show>
-        <Show when={s().overview}>
-          <p class="detail__overview" dir="auto">{s().overview}</p>
-        </Show>
+        {meta()}
+        {ratings()}
+        {alsoLocal()}
+        {overview()}
 
         <VodFineprint local={!!local()} />
         </div>
@@ -135,10 +235,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
           <header class="tepisodes__head">
             <h2 class="section-title">Episodes</h2>
             <SeasonPicker
-              seasons={seasons().map((sn) => ({
-                value: sn.season_no,
-                label: /^season \d+$/i.test(sn.name ?? "") || !sn.name ? `Season ${sn.season_no}` : sn.name,
-              }))}
+              seasons={seasonOptions()}
               selected={seasonNo()}
               onSelect={(v) => setSeasonNo(v)}
             />
@@ -147,7 +244,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
             {(sn) => (
               <div class="eplist" data-nav-group role="list" aria-label={`Season ${sn.season_no} episodes`}>
                 <For each={sn.episodes}>
-                  {(ep) => <EpisodeRow season={sn} ep={ep} href={playEp(sn, ep)} next={up()?.ep.id === ep.id} />}
+                  {(ep) => <EpisodeRow season={sn} ep={ep} series={s().backdrop_url} href={playEp(sn, ep)} next={up()?.ep.id === ep.id} />}
                 </For>
               </div>
             )}
@@ -163,14 +260,12 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
 
       <ReviewsSection data={reviews()} />
 
-      <Show when={trailer() && s().trailer_youtube_id}>
-        <TrailerModal youtubeId={s().trailer_youtube_id!} title={s().title} onClose={() => setTrailer(false)} />
-      </Show>
+      {trailerModal()}
     </TitleSheet>
   );
 }
 
-function EpisodeRow(props: { season: VodSeason; ep: VodEpisode; href: string; next: boolean }): JSX.Element {
+function EpisodeRow(props: { season: VodSeason; ep: VodEpisode; href: string; next: boolean; series?: string | null }): JSX.Element {
   const e = () => props.ep;
   const p = () => (live(e()) ? e().progress! : 0);
   // Providers often name episodes "Episode 4" / "الحلقة 4": show the number once, not twice.
@@ -188,12 +283,7 @@ function EpisodeRow(props: { season: VodSeason; ep: VodEpisode; href: string; ne
       aria-label={`Episode ${e().episode_no}${generic() ? "" : ": " + e().title}${e().played ? ", watched" : p() ? `, ${left()} minutes left` : ""}`}
     >
       <span class="eprow__index" aria-hidden="true">{e().episode_no}</span>
-      <div class="eprow__still">
-        <Img src={e().still_url} width={342} alt="" fallback={<span class="eprow__nostill" />} />
-        <span class="eprow__play" aria-hidden="true"><Icon name="play" /></span>
-        <Show when={e().played}><span class="card__played"><Icon name="check" /></span></Show>
-        <Show when={p()}><div class="card__progress"><i style={{ width: `${p() * 100}%` }} /></div></Show>
-      </div>
+      <EpisodeStill src={e().still_url} series={props.series} played={!!e().played} progress={p()} />
       <div class="eprow__body">
         <p class="eprow__line">
           <span class="eprow__title" dir="auto">{generic() ? `Episode ${e().episode_no}` : e().title}</span>

@@ -647,10 +647,26 @@ async fn room_limits_and_rate_limits() {
     let e = env().await;
     let (bob, _) = user(&e, "bob", vec![1]).await;
     let (carl, _) = user(&e, "carl", vec![1]).await;
-    // 2 rooms per host
+    // 2 rooms with people in them per host
     let room = create(&e, &e.admin, json!({ "file_id": 1 })).await;
-    create(&e, &e.admin, json!({ "file_id": 1 })).await;
-    let (s, _) = api(
+    let mut first = connect(
+        &e,
+        room["room"]["id"].as_str().unwrap(),
+        room["ticket"].as_str().unwrap(),
+    )
+    .await
+    .unwrap();
+    msg(&mut first, "hello").await;
+    let other = create(&e, &e.admin, json!({ "file_id": 1 })).await;
+    let mut second = connect(
+        &e,
+        other["room"]["id"].as_str().unwrap(),
+        other["ticket"].as_str().unwrap(),
+    )
+    .await
+    .unwrap();
+    msg(&mut second, "hello").await;
+    let (s, v) = api(
         &e,
         &e.admin,
         "POST",
@@ -659,15 +675,19 @@ async fn room_limits_and_rate_limits() {
     )
     .await;
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    // the message says what to do
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Rooms page"),
+        "{v}"
+    );
     let id = room["room"]["id"].as_str().unwrap();
     let code = room["room"]["code"].as_str().unwrap();
 
     // 8 members: 4 sockets of the admin, 4 of bob; carl's join is refused
-    let mut open = vec![
-        connect(&e, id, room["ticket"].as_str().unwrap())
-            .await
-            .unwrap(),
-    ];
+    let mut open = vec![first];
     for _ in 0..3 {
         let t = ticket(&e, &e.admin, id).await;
         open.push(connect(&e, id, &t).await.unwrap());
@@ -678,7 +698,7 @@ async fn room_limits_and_rate_limits() {
         let t = ticket(&e, &bob, id).await;
         open.push(connect(&e, id, &t).await.unwrap());
     }
-    for ws in &mut open {
+    for ws in open.iter_mut().skip(1) {
         msg(ws, "hello").await;
     }
     let (s, _) = join_code(&e, &carl, code).await;
@@ -698,7 +718,9 @@ async fn room_limits_and_rate_limits() {
     tokio::time::sleep(Duration::from_millis(400)).await;
     let (_, r) = api(&e, &e.admin, "GET", &format!("/watch/rooms/{id}"), None).await;
     assert_eq!(r["room"]["rev"].as_u64().unwrap() - rev0, 10);
+    // dropped without leaving: both rooms wait for their people (and still count on the server)
     drop(open);
+    drop(second);
 
     // code attempts: 10 a minute per user (the full room above was one), then 429
     for _ in 0..8 {
@@ -710,28 +732,217 @@ async fn room_limits_and_rate_limits() {
     let (s, _) = join_code(&e, &carl, code).await;
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
 
-    // 50 rooms on the server
-    let mut made = 2;
-    for n in 0.. {
+    // 50 rooms on the server (one each: a host's second empty room would replace the first)
+    for (made, n) in (2..).zip(0..) {
         let (t, _) = user(&e, &format!("host{n}"), vec![1]).await;
-        for _ in 0..2 {
-            let (s, v) = api(
+        let (s, v) = api(
+            &e,
+            &t,
+            "POST",
+            "/watch/rooms",
+            Some(json!({ "file_id": 1 })),
+        )
+        .await;
+        if made == 50 {
+            assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{v}");
+            assert_eq!(e.state.watch.room_count(), 50);
+            return;
+        }
+        assert_eq!(s, StatusCode::OK, "{v}");
+    }
+}
+
+/// `f` becomes true within 2 s.
+async fn eventually(what: &str, mut f: impl FnMut() -> bool) {
+    for _ in 0..40 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("not within 2 s: {what}");
+}
+
+/// The socket closes (any close frame or end of stream) within 5 s, with no `ended` before it.
+async fn closes_quietly(ws: &mut Ws) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match ws.next().await {
+                Some(Ok(Message::Text(t))) => {
+                    let v: Value = serde_json::from_str(t.as_str()).unwrap();
+                    assert_ne!(v["t"], "ended", "{v}");
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await
+    .expect("socket still open");
+}
+
+#[tokio::test]
+async fn a_room_everyone_left_ends_at_once_and_never_blocks_the_host() {
+    let e = env().await;
+    // start, leave, start again, five times in a row: never "2 rooms" (#418)
+    for round in 0..5 {
+        let room = create(&e, &e.admin, json!({ "file_id": 1 })).await;
+        let id = room["room"]["id"].as_str().unwrap().to_string();
+        let mut ws = connect(&e, &id, room["ticket"].as_str().unwrap())
+            .await
+            .unwrap();
+        msg(&mut ws, "hello").await;
+        if round % 2 == 0 {
+            // closing the player: `leave`, then the socket closes
+            send(&mut ws, json!({"t": "leave"})).await;
+            closes_quietly(&mut ws).await;
+        } else {
+            // Leave room: on every device
+            let (s, _) = api(
                 &e,
-                &t,
-                "POST",
-                "/watch/rooms",
-                Some(json!({ "file_id": 1 })),
+                &e.admin,
+                "DELETE",
+                &format!("/watch/rooms/{id}/me"),
+                None,
             )
             .await;
-            if made == 50 {
-                assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{v}");
-                assert_eq!(e.state.watch.room_count(), 50);
-                return;
-            }
-            assert_eq!(s, StatusCode::OK, "{v}");
-            made += 1;
+            assert_eq!(s, StatusCode::NO_CONTENT);
+            closes_quietly(&mut ws).await;
         }
+        eventually("the room ends", || e.state.watch.room_count() == 0).await;
+        let (s, _) = api(&e, &e.admin, "GET", &format!("/watch/rooms/{id}"), None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
     }
+    let ends: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM audit_log WHERE action = 'watch_room_end'")
+            .fetch_one(&e.db)
+            .await
+            .unwrap();
+    assert_eq!(ends, 5);
+}
+
+#[tokio::test]
+async fn a_room_waits_for_people_who_dropped_off() {
+    let e = env().await;
+    let (bob, _) = user(&e, "bob", vec![1]).await;
+    let room = create(&e, &e.admin, json!({ "file_id": 1 })).await;
+    let id = room["room"]["id"].as_str().unwrap();
+    let mut a = connect(&e, id, room["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
+    msg(&mut a, "hello").await;
+    // the host's connection drops (reload, network, TV asleep): the room stays …
+    a.close(None).await.unwrap();
+    drop(a);
+    eventually("the member is gone", || e.state.watch.room_count() == 1).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(e.state.watch.room_count(), 1);
+    // … and the host comes back with a fresh ticket
+    let t = ticket(&e, &e.admin, id).await;
+    let mut a = connect(&e, id, &t).await.unwrap();
+    msg(&mut a, "hello").await;
+
+    // bob drops off, then the host leaves on purpose: the room waits for bob
+    let (_, j) = join_code(&e, &bob, room["room"]["code"].as_str().unwrap()).await;
+    let mut b = connect(&e, id, j["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
+    msg(&mut b, "hello").await;
+    drop(b);
+    send(&mut a, json!({"t": "leave"})).await;
+    closes_quietly(&mut a).await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(e.state.watch.room_count(), 1);
+    let t = ticket(&e, &bob, id).await;
+    let mut b = connect(&e, id, &t).await.unwrap();
+    let hello = msg(&mut b, "hello").await;
+    // bob is the only one there, so bob hosts now
+    assert_eq!(hello["room"]["host"], hello["you"]);
+    // and bob leaving on purpose ends it
+    send(&mut b, json!({"t": "leave"})).await;
+    closes_quietly(&mut b).await;
+    eventually("the room ends", || e.state.watch.room_count() == 0).await;
+}
+
+#[tokio::test]
+async fn starting_a_room_ends_the_hosts_own_empty_rooms() {
+    let e = env().await;
+    let (bob, _) = user(&e, "bob", vec![1]).await;
+    // a room nobody connected to yet (Copy link, then nothing)
+    let empty = create(&e, &e.admin, json!({ "file_id": 1 })).await;
+    let empty_id = empty["room"]["id"].as_str().unwrap();
+    // bob's empty room isn't the admin's to end
+    let bobs = create(&e, &bob, json!({ "file_id": 1 })).await;
+    let bobs_id = bobs["room"]["id"].as_str().unwrap();
+    // a room with people in it, and one whose host dropped off
+    let busy = create(&e, &e.admin, json!({ "file_id": 1 })).await;
+    let busy_id = busy["room"]["id"].as_str().unwrap();
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "GET",
+        &format!("/watch/rooms/{empty_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "the empty room was replaced");
+    let mut on = connect(&e, busy_id, busy["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
+    msg(&mut on, "hello").await;
+    let away = create(&e, &e.admin, json!({ "file_id": 1 })).await;
+    let away_id = away["room"]["id"].as_str().unwrap();
+    let mut gone = connect(&e, away_id, away["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
+    msg(&mut gone, "hello").await;
+    drop(gone);
+    eventually("the host dropped off", || e.state.watch.room_count() == 3).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // the dropped room is empty: it doesn't count, and the new room ends it
+    let third = create(&e, &e.admin, json!({ "file_id": 1 })).await;
+    let third_id = third["room"]["id"].as_str().unwrap();
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "GET",
+        &format!("/watch/rooms/{away_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = api(&e, &bob, "GET", &format!("/watch/rooms/{bobs_id}"), None).await;
+    assert_eq!(s, StatusCode::OK, "someone else's empty room stays");
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "GET",
+        &format!("/watch/rooms/{busy_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    // two rooms with people in them: the limit applies
+    let mut on3 = connect(&e, third_id, third["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
+    msg(&mut on3, "hello").await;
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "POST",
+        "/watch/rooms",
+        Some(json!({ "file_id": 1 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    let replaced: Vec<String> = sqlx::query_scalar(
+        "SELECT target FROM audit_log WHERE action = 'watch_room_end' ORDER BY id",
+    )
+    .fetch_all(&e.db)
+    .await
+    .unwrap();
+    assert_eq!(replaced, [empty_id, away_id]);
 }
 
 #[tokio::test]
@@ -805,5 +1016,210 @@ async fn invites_reach_only_the_invited_user() {
     .await;
     assert_eq!((s, v["invited"].clone()), (StatusCode::OK, json!([1])));
     let inv = wait_for(&mut ev_admin, "type", "watch_invite").await;
+    assert_eq!(inv["from"], "bob");
+}
+
+#[tokio::test]
+async fn the_rooms_list_shows_only_your_rooms_and_the_host_ends_one() {
+    let e = env().await;
+    let (bob, bob_id) = user(&e, "bob", vec![1, 2]).await;
+    let (carol, carol_id) = user(&e, "carol", vec![1]).await;
+    let (dave, _) = user(&e, "dave", vec![1]).await;
+    // the admin's room: the admin connected, bob joined by code (player still opening), carol invited
+    let a = create(&e, &e.admin, json!({ "file_id": 1, "invite": [carol_id] })).await;
+    let a_id = a["room"]["id"].as_str().unwrap().to_string();
+    let a_code = a["room"]["code"].as_str().unwrap().to_string();
+    let mut host = connect(&e, &a_id, a["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
+    msg(&mut host, "hello").await;
+    let (s, _) = join_code(&e, &bob, &a_code).await;
+    assert_eq!(s, StatusCode::OK);
+    // bob's own room on an episode
+    let b = create(&e, &bob, json!({ "file_id": 2 })).await;
+    let b_id = b["room"]["id"].as_str().unwrap().to_string();
+
+    let list = |t: String| {
+        let e = &e;
+        async move {
+            let (s, v) = api(e, &t, "GET", "/watch/rooms", None).await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+            v.as_array().unwrap().clone()
+        }
+    };
+    let mine = list(e.admin.clone()).await;
+    assert_eq!(mine.len(), 1);
+    let r = &mine[0];
+    assert_eq!(r["relation"], "host");
+    assert_eq!(r["code"], a_code.as_str());
+    assert_eq!(r["title"], "The Matrix");
+    assert_eq!(r["host_name"], "admin");
+    assert_eq!(r["state"], "paused");
+    assert!(r["empty_since_ms"].is_null());
+    // the admin is in it; bob is on the way (not connected yet)
+    assert_eq!(
+        r["members"],
+        json!([
+            {"user_id": 1, "name": "admin", "online": true},
+            {"user_id": bob_id, "name": "bob", "online": false}
+        ])
+    );
+    // bob: his room first, then the one he joined
+    let bobs = list(bob.clone()).await;
+    let rel: Vec<(&str, &str)> = bobs
+        .iter()
+        .map(|r| (r["id"].as_str().unwrap(), r["relation"].as_str().unwrap()))
+        .collect();
+    assert_eq!(rel, [(b_id.as_str(), "host"), (a_id.as_str(), "member")]);
+    assert_eq!(bobs[0]["title"], "Dark · S1:E1 · Secrets");
+    assert!(bobs[0]["empty_since_ms"].is_i64());
+    // carol: an invitation, without the code
+    let cs = list(carol.clone()).await;
+    assert_eq!(cs.len(), 1);
+    assert_eq!(cs[0]["relation"], "invited");
+    assert!(cs[0]["code"].is_null());
+    assert!(cs[0]["invite_expires_at_ms"].is_i64());
+    // dave has no relation to any room: nothing
+    assert!(list(dave.clone()).await.is_empty());
+    // carol loses the film: the invitation disappears from her list
+    sqlx::query("DELETE FROM library_access WHERE user_id = ?")
+        .bind(carol_id)
+        .execute(&e.db)
+        .await
+        .unwrap();
+    assert!(list(carol.clone()).await.is_empty());
+
+    // only the host ends a room; members hear `ended{closed}`
+    let (s, _) = api(&e, &bob, "DELETE", &format!("/watch/rooms/{a_id}"), None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = api(&e, &dave, "DELETE", &format!("/watch/rooms/{a_id}"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "DELETE",
+        &format!("/watch/rooms/{a_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(ended(&mut host).await, "closed");
+    assert!(list(e.admin.clone()).await.is_empty());
+    let rel: Vec<String> = list(bob.clone())
+        .await
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(rel, std::slice::from_ref(&b_id));
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "DELETE",
+        &format!("/watch/rooms/{a_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let why: Vec<String> = sqlx::query_scalar(
+        "SELECT json_extract(detail, '$.why') FROM audit_log WHERE action = 'watch_room_end' AND target = ?",
+    )
+    .bind(&a_id)
+    .fetch_all(&e.db)
+    .await
+    .unwrap();
+    assert_eq!(why, ["ended_by_host"]);
+}
+
+/// The names in `GET /watch/invitable?file_id=` as `token` sees it.
+async fn invitable_names(e: &Env, token: &str, file: i64) -> Vec<String> {
+    let (s, list) = api(
+        e,
+        token,
+        "GET",
+        &format!("/watch/invitable?file_id={file}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn the_invite_list_uses_the_same_access_rule_as_opening_the_title() {
+    let e = env().await;
+    // per library (Films), All libraries (no `library_access` rows, A134), Series only, none
+    let (bob, _) = user(&e, "bob", vec![1]).await;
+    let all = e
+        .state
+        .auth
+        .create_user(NewUser {
+            username: "carol".into(),
+            password: PW.into(),
+            role: Role::User,
+            limits: Limits::default(),
+            library_ids: vec![],
+            all_libraries: true,
+        })
+        .await
+        .unwrap();
+    let carol = e
+        .state
+        .auth
+        .login("carol", PW, device("carol's phone"))
+        .await
+        .unwrap()
+        .token;
+    user(&e, "dave", vec![2]).await;
+    let (erin, _) = user(&e, "erin", vec![]).await;
+    let off = e
+        .state
+        .auth
+        .create_user(NewUser {
+            username: "fred".into(),
+            password: PW.into(),
+            role: Role::User,
+            limits: Limits::default(),
+            library_ids: vec![],
+            all_libraries: true,
+        })
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET disabled = 1 WHERE id = ?")
+        .bind(off.id)
+        .execute(&e.db)
+        .await
+        .unwrap();
+
+    // the film (Films): admin, bob and carol can open it; dave, erin and the disabled fred can't
+    assert_eq!(invitable_names(&e, &e.admin, 1).await, ["bob", "carol"]);
+    assert_eq!(invitable_names(&e, &bob, 1).await, ["admin", "carol"]);
+    assert_eq!(invitable_names(&e, &carol, 1).await, ["admin", "bob"]);
+    // episode 4 (Series): carol and dave, not bob
+    assert_eq!(invitable_names(&e, &carol, 2).await, ["admin", "dave"]);
+    // no access, no list
+    let (s, _) = api(&e, &erin, "GET", "/watch/invitable?file_id=1", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // online people first: carol has Reel open
+    let mut ev = events(&e, &carol).await;
+    let (_, list) = api(&e, &bob, "GET", "/watch/invitable?file_id=1", None).await;
+    assert_eq!(list[0]["name"], "carol");
+    assert_eq!(list[0]["online"], true);
+    assert_eq!(list[1]["online"], false);
+    assert!(list[0]["last_seen"].as_i64().is_some());
+
+    // and the list matches who can really be invited: carol gets the invite
+    let room = create(
+        &e,
+        &bob,
+        json!({ "file_id": 1, "invite": [all.id, off.id, 1] }),
+    )
+    .await;
+    assert_eq!(room["invited"], json!([all.id, 1]));
+    let inv = wait_for(&mut ev, "type", "watch_invite").await;
     assert_eq!(inv["from"], "bob");
 }

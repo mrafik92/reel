@@ -273,6 +273,9 @@ pub struct FeedQuery {
     /// `all` (default), `movie` or `show`.
     #[serde(rename = "type")]
     pub kind: Option<String>,
+    /// `all` (default), `library` or `iptv` (#434): only titles with a copy from that source, which
+    /// is the copy they play and show.
+    pub source: Option<String>,
     /// `next` of the previous page.
     pub cursor: Option<String>,
 }
@@ -305,6 +308,29 @@ impl FeedType {
     }
 }
 
+/// Which copies a feed may use (#434): the Shows and Movies tabs' All · My library · IPTV switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum SourceFilter {
+    All,
+    /// Only titles with a library copy the user can see, shown and played from it.
+    Library,
+    /// Only titles with an IPTV copy the user may open, shown and played from it.
+    Iptv,
+}
+
+impl SourceFilter {
+    pub(crate) fn parse(s: Option<&str>) -> ApiResult<Self> {
+        match s.unwrap_or("all") {
+            "" | "all" => Ok(SourceFilter::All),
+            "library" => Ok(SourceFilter::Library),
+            "iptv" => Ok(SourceFilter::Iptv),
+            o => Err(ApiError::BadRequest(format!(
+                "unknown source '{o}' (all | library | iptv)"
+            ))),
+        }
+    }
+}
+
 // ───────────────────────── cache ─────────────────────────
 
 #[derive(Default)]
@@ -317,7 +343,8 @@ struct CatalogSlot {
 
 #[derive(Default)]
 struct Plans {
-    map: HashMap<(i64, FeedType), (Instant, Arc<Plan>)>,
+    /// Keyed by everything a plan is built from: user, type and source.
+    map: HashMap<(i64, FeedType, SourceFilter), (Instant, Arc<Plan>)>,
     /// Bumped by [`FeedCache::invalidate`], so a plan built from older state isn't stored.
     generation: HashMap<i64, u64>,
 }
@@ -373,8 +400,14 @@ impl FeedCache {
         Ok(cat)
     }
 
-    async fn plan(&self, st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Arc<Plan>> {
-        let key = (u.id(), ft);
+    async fn plan(
+        &self,
+        st: &AppState,
+        u: &AuthUser,
+        ft: FeedType,
+        src: SourceFilter,
+    ) -> ApiResult<Arc<Plan>> {
+        let key = (u.id(), ft, src);
         let generation = {
             let p = self.plans.lock().unwrap_or_else(|e| e.into_inner());
             if let Some((at, plan)) = p.map.get(&key)
@@ -384,7 +417,7 @@ impl FeedCache {
             }
             p.generation.get(&u.id()).copied().unwrap_or(0)
         };
-        let plan = Arc::new(build_plan(st, u, ft).await?);
+        let plan = Arc::new(build_plan(st, u, ft, src).await?);
         let mut p = self.plans.lock().unwrap_or_else(|e| e.into_inner());
         if p.generation.get(&u.id()).copied().unwrap_or(0) == generation {
             if p.map.len() >= 1000 {
@@ -436,17 +469,31 @@ impl FeedCache {
 
 // ───────────────────────── plan ─────────────────────────
 
-/// What the user may see of a catalog entry.
+/// What the user may see of a catalog entry, and which copies the feed's source filter keeps.
 struct Access {
     /// Visible libraries (`None` = all).
     libraries: Option<HashSet<i64>>,
     /// IPTV VOD access.
     vod: bool,
     kind: Option<TitleKind>,
+    /// The feed's source (#434). A copy it leaves out counts as absent everywhere: visibility,
+    /// rows, ranks, hydration and what Play starts.
+    source: SourceFilter,
 }
 
 impl Access {
-    fn item(&self, t: &CatTitle) -> Option<i64> {
+    /// The library copies are in this feed.
+    fn library_on(&self) -> bool {
+        self.source != SourceFilter::Iptv
+    }
+
+    /// The IPTV copies are in this feed and the user may open them.
+    fn vod_on(&self) -> bool {
+        self.vod && self.source != SourceFilter::Library
+    }
+
+    /// The user's library copy, whatever the source filter.
+    fn any_item(&self, t: &CatTitle) -> Option<i64> {
         t.lib
             .iter()
             .find(|c| {
@@ -457,8 +504,19 @@ impl Access {
             .map(|c| c.item_id)
     }
 
+    fn item(&self, t: &CatTitle) -> Option<i64> {
+        self.any_item(t).filter(|_| self.library_on())
+    }
+
     fn vod(&self, t: &CatTitle) -> Option<i64> {
-        t.vod.filter(|_| self.vod)
+        t.vod.filter(|_| self.vod_on())
+    }
+
+    /// [`Self::sees`] from any source the user can open: a title watched on one source still names
+    /// a "Because you watched" row of the other, and a category page exists for them.
+    fn sees_any_source(&self, t: &CatTitle) -> bool {
+        self.kind.is_none_or(|k| k == t.kind)
+            && (self.any_item(t).is_some() || t.vod.is_some() && self.vod)
     }
 
     fn sees(&self, t: &CatTitle) -> bool {
@@ -527,7 +585,12 @@ pub(crate) fn genre_slug(name: &str) -> String {
         .join("-")
 }
 
-async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan> {
+async fn build_plan(
+    st: &AppState,
+    u: &AuthUser,
+    ft: FeedType,
+    src: SourceFilter,
+) -> ApiResult<Plan> {
     let started = Instant::now();
     let cat = st.feed.catalog(&st.db).await?;
     let visible = st.visible(&u.user).await?;
@@ -536,6 +599,7 @@ async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan
         libraries: visible.map(|v| v.into_iter().collect()),
         vod: u.user.can_vod(),
         kind: ft.kind(),
+        source: src,
     };
     let sees = |i: u32| access.sees(&cat.titles[i as usize]);
 
@@ -576,7 +640,7 @@ async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan
             .iter()
             .filter(|(i, s)| {
                 let t = &cat.titles[**i as usize];
-                s.finished && t.tmdb_id.is_some() && sees(**i)
+                s.finished && t.tmdb_id.is_some() && access.sees_any_source(t)
             })
             .map(|(i, s)| (*i, *s))
             .collect();
@@ -768,14 +832,16 @@ async fn build_plan(st: &AppState, u: &AuthUser, ft: FeedType) -> ApiResult<Plan
     let tiles = categories::tiles(&cat, &visible_ids, &affinity);
     let watched: HashSet<u32> = visible_ids.iter().copied().filter(|&i| played(i)).collect();
 
-    // Billboard: fresh and well rated, with artwork; not something already started.
+    // Billboard: fresh and well rated, with artwork that can fill the card (a library or TMDB
+    // backdrop, #436); not something already started. Fewer candidates mean a shorter billboard,
+    // none means no billboard.
     let fresh_after = now_s() - 30 * 86_400;
     let mut pool: Vec<u32> = visible_ids
         .iter()
         .copied()
         .filter(|&i| {
             let t = &cat.titles[i as usize];
-            t.backdrop && t.poster && !seen.contains_key(&i) && !cont.iter().any(|c| c.0 == i)
+            t.wide_backdrop && t.poster && !seen.contains_key(&i) && !cont.iter().any(|c| c.0 == i)
         })
         .collect();
     let rank = |i: u32| {
@@ -852,7 +918,14 @@ async fn continuation(
     vis: &Option<String>,
 ) -> ApiResult<Vec<(u32, Cont)>> {
     let mut all: Vec<(i64, u32, Cont)> = Vec::new();
-    for (item, at) in library_continuation_at(st, u, vis, None).await? {
+    // With a source filter only that source's progress counts: a title in both plays the copy of
+    // the chosen source (#434).
+    let library = if access.library_on() {
+        library_continuation_at(st, u, vis, None).await?
+    } else {
+        Vec::new()
+    };
+    for (item, at) in library {
         let top = item.series.as_ref().map_or(item.id, |s| s.id);
         let Some(idx) = cat.by_item(top) else {
             continue;
@@ -880,7 +953,7 @@ async fn continuation(
             },
         ));
     }
-    if access.vod {
+    if access.vod_on() {
         for row in continuation_rows(st, u.id(), None).await? {
             if row.get::<i64, _>("recent") != 0 {
                 continue;
@@ -1200,15 +1273,55 @@ fn short_overview(s: &str) -> String {
     )
 }
 
+/// Width of the billboard's backdrop in the feed: the step for a 1920×1080 TV, whose card is about
+/// 1780 px wide (#416). The web client picks its own step from the card's drawn width.
+const BILLBOARD_W: u32 = 1920;
+/// Width of every other backdrop in the feed (the TV focus card, 32 rem = 768 px).
+const CARD_BACKDROP_W: u32 = 780;
+
 /// Which backdrop a title has, so the billboard can ask for a wider one.
-enum Backdrop {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Backdrop {
     Library(i64),
     Vod(TitleKind, i64),
     Tmdb(String),
 }
 
+/// The best backdrop known for a title (#416): the library copy's image, then TMDB's, and the
+/// provider's picture only when nothing else is known. TMDB backdrops come in any width from the
+/// image cache; the provider's are often small and are served as they are. Used by the feed (rows,
+/// billboard, category rows) and the IPTV title pages (#429), so a title shows the same picture.
+///
+/// `library`: the library copy, when it has an image. `tmdb`: TMDB backdrop paths, best first
+/// (the IPTV copy's TMDB details, then `title_artwork`). `provider`: the IPTV copy, when the
+/// provider has a picture.
+pub(crate) fn pick_backdrop(
+    library: Option<i64>,
+    tmdb: &[Option<&str>],
+    provider: Option<(TitleKind, i64)>,
+) -> Option<Backdrop> {
+    if let Some(id) = library {
+        return Some(Backdrop::Library(id));
+    }
+    let path = tmdb
+        .iter()
+        .flatten()
+        .map(|p| p.trim())
+        .find(|p| !p.is_empty());
+    if let Some(p) = path {
+        return Some(Backdrop::Tmdb(p.to_string()));
+    }
+    provider.map(|(kind, id)| Backdrop::Vod(kind, id))
+}
+
 impl Backdrop {
-    fn url(&self, sg: &reel_auth::UrlSigner, w: u32) -> String {
+    /// Big enough for the billboard (#436): the library's image or TMDB's, which come in any
+    /// width from the image cache. The provider's pictures are served as they are, often small.
+    pub(crate) fn fills_billboard(&self) -> bool {
+        !matches!(self, Backdrop::Vod(..))
+    }
+
+    pub(crate) fn url(&self, sg: &reel_auth::UrlSigner, w: u32) -> String {
         match self {
             Backdrop::Library(id) => image_url(sg, "backdrop", *id, w),
             Backdrop::Vod(TitleKind::Movie, id) => vod_image(sg, "movie_backdrop", *id),
@@ -1339,14 +1452,17 @@ async fn hydrate(st: &AppState, u: &AuthUser, plan: &Plan, want: &[u32]) -> ApiR
             }
             _ => None,
         };
-        let backdrop = match (item.zip(lc), vod_id.zip(vc)) {
-            (Some((id, c)), _) if c.backdrop => Some(Backdrop::Library(id)),
-            (_, Some((id, c))) if c.backdrop => Some(Backdrop::Vod(t.kind, id)),
-            (_, Some((_, c))) if c.tmdb_backdrop.is_some() => {
-                c.tmdb_backdrop.clone().map(Backdrop::Tmdb)
-            }
-            _ => art.backdrop_path.clone().map(Backdrop::Tmdb),
-        };
+        let backdrop = pick_backdrop(
+            item.zip(lc).filter(|(_, c)| c.backdrop).map(|(id, _)| id),
+            &[
+                vc.and_then(|c| c.tmdb_backdrop.as_deref()),
+                art.backdrop_path.as_deref(),
+            ],
+            vod_id
+                .zip(vc)
+                .filter(|(_, c)| c.backdrop)
+                .map(|(id, _)| (t.kind, id)),
+        );
         let overview = lc
             .and_then(|c| c.overview.as_deref())
             .or_else(|| vc.and_then(|c| c.overview.as_deref()))
@@ -1406,7 +1522,7 @@ async fn hydrate(st: &AppState, u: &AuthUser, plan: &Plan, want: &[u32]) -> ApiR
             overview,
             tagline,
             poster_url,
-            backdrop_url: backdrop.as_ref().map(|b| b.url(&sg, 780)),
+            backdrop_url: backdrop.as_ref().map(|b| b.url(&sg, CARD_BACKDROP_W)),
             logo_url,
             progress,
             remaining_s,
@@ -1466,9 +1582,12 @@ async fn page(st: &AppState, u: &AuthUser, plan: &Plan, offset: usize) -> ApiRes
         plan.billboard
             .iter()
             .filter_map(|i| titles.get(i))
+            // What this user sees of the title may still be only the provider's picture (a
+            // library copy in a library they can't open): never stretch that across the card.
+            .filter(|(_, b)| b.as_ref().is_some_and(Backdrop::fills_billboard))
             .map(|(t, b)| {
                 let mut t = t.clone();
-                t.backdrop_url = b.as_ref().map(|b| b.url(&sg, 1280));
+                t.backdrop_url = b.as_ref().map(|b| b.url(&sg, BILLBOARD_W));
                 t
             })
             .collect()
@@ -1515,8 +1634,9 @@ pub async fn home_feed(
     Query(q): Query<FeedQuery>,
 ) -> ApiResult<Response> {
     let ft = FeedType::parse(q.kind.as_deref())?;
+    let src = SourceFilter::parse(q.source.as_deref())?;
     let offset = parse_cursor(q.cursor.as_deref())?;
-    let plan = st.feed.plan(&st, &u, ft).await?;
+    let plan = st.feed.plan(&st, &u, ft, src).await?;
     let feed = page(&st, &u, &plan, offset).await?;
     let mut res = Json(feed).into_response();
     res.extensions_mut().insert(crate::CompressJson);
@@ -1536,6 +1656,53 @@ mod tests {
         assert!(s.ends_with("word…"), "{s}");
         let one = "x".repeat(400);
         assert_eq!(short_overview(&one).chars().count(), OVERVIEW_CHARS);
+    }
+
+    #[test]
+    fn backdrop_prefers_library_then_tmdb_then_the_provider() {
+        let (m, tv) = (TitleKind::Movie, TitleKind::Series);
+        let tmdb = |p: &str| Some(Backdrop::Tmdb(p.into()));
+        // a library copy's own image wins over everything
+        assert_eq!(
+            pick_backdrop(Some(1), &[Some("/vt.jpg"), Some("/a.jpg")], Some((m, 10))),
+            Some(Backdrop::Library(1))
+        );
+        // IPTV with a provider picture and TMDB's: TMDB's (details first, then title_artwork)
+        assert_eq!(
+            pick_backdrop(None, &[Some("/vt.jpg"), Some("/a.jpg")], Some((m, 10))),
+            tmdb("/vt.jpg")
+        );
+        assert_eq!(
+            pick_backdrop(None, &[None, Some("/a.jpg")], Some((m, 10))),
+            tmdb("/a.jpg")
+        );
+        assert_eq!(
+            pick_backdrop(None, &[Some("/vt.jpg")], None),
+            tmdb("/vt.jpg")
+        );
+        // a blank path counts as none
+        assert_eq!(
+            pick_backdrop(None, &[Some("  "), Some("/a.jpg")], Some((m, 10))),
+            tmdb("/a.jpg")
+        );
+        // the provider's picture only when TMDB knows none
+        assert_eq!(
+            pick_backdrop(None, &[None, None], Some((tv, 20))),
+            Some(Backdrop::Vod(tv, 20))
+        );
+        assert_eq!(
+            pick_backdrop(None, &[Some(" ")], Some((m, 10))),
+            Some(Backdrop::Vod(m, 10))
+        );
+        assert_eq!(pick_backdrop(None, &[None, None], None), None);
+        assert_eq!(pick_backdrop(None, &[], None), None);
+    }
+
+    #[test]
+    fn only_library_and_tmdb_backdrops_fill_the_billboard() {
+        assert!(Backdrop::Library(1).fills_billboard());
+        assert!(Backdrop::Tmdb("/a.jpg".into()).fills_billboard());
+        assert!(!Backdrop::Vod(TitleKind::Series, 20).fills_billboard());
     }
 
     #[test]
@@ -1559,5 +1726,21 @@ mod tests {
         assert_eq!(FeedType::parse(None).unwrap(), FeedType::All);
         assert_eq!(FeedType::parse(Some("series")).unwrap(), FeedType::Show);
         assert!(FeedType::parse(Some("music")).is_err());
+    }
+
+    #[test]
+    fn sources() {
+        assert_eq!(SourceFilter::parse(None).unwrap(), SourceFilter::All);
+        assert_eq!(SourceFilter::parse(Some("")).unwrap(), SourceFilter::All);
+        assert_eq!(
+            SourceFilter::parse(Some("library")).unwrap(),
+            SourceFilter::Library
+        );
+        assert_eq!(
+            SourceFilter::parse(Some("iptv")).unwrap(),
+            SourceFilter::Iptv
+        );
+        assert!(SourceFilter::parse(Some("both")).is_err());
+        assert!(SourceFilter::parse(Some("IPTV")).is_err());
     }
 }

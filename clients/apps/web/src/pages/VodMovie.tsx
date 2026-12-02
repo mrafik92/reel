@@ -1,7 +1,7 @@
 import { createResource, createSignal, For, Show, type JSX } from "solid-js";
 import { Icon, Row, formatRemaining, formatRuntime } from "@reel/ui";
 import { vod, type VodId, type VodMovie as Movie } from "../api/vod";
-import { itemHref, playHref } from "../lib/links";
+import { playHref } from "../lib/links";
 import { ErrorState } from "../components/States";
 import { RatingsStrip, ReviewsSection, useReviews } from "../components/Reviews";
 import { vodRatings } from "../lib/vodRatings";
@@ -13,6 +13,9 @@ import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail"
 import { TrailerModal } from "../components/Trailer";
 import { TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
+import { LibraryRequestButton, useLibraryRequest } from "../components/AddToLibrary";
+import { TcCast, TcText, TvTitleCard } from "../components/TvTitleCard";
+import { TV } from "../lib/mode";
 
 /** An IPTV film: modeled on the library detail page, played through the provider. */
 export default function VodMovie(): JSX.Element {
@@ -43,6 +46,109 @@ function MovieBody(props: { m: Movie }): JSX.Element {
   const local = () => m().library_item_id ?? null;
   const reviews = useReviews(() => (m().tmdb_id ? { media: "movie", tmdbId: m().tmdb_id! } : undefined));
   const [trailer, setTrailer] = createSignal(false);
+  const lib = useLibraryRequest(() => ({ media: "movie", tmdbId: m().tmdb_id, title: m().title, year: m().year, libraryItemId: local() }));
+
+  const play = () => (
+    <a class="btn btn--primary btn--lg" href={vodPlayHref("movie", version(), { t: resumeAt() })} data-autofocus>
+      <Icon name="play" />
+      <span>{progress() ? "Resume" : "Play"}</span>
+      <Show when={progress() && runtime()}>
+        <small class="btn__aside">{formatRemaining(runtime()!, progress())}</small>
+      </Show>
+    </a>
+  );
+  const fromStart = () => (
+    <Show when={progress()}>
+      <a class="btn" href={vodPlayHref("movie", version(), { fromStart: true })}>
+        <Icon name="restart" /> <span>From the beginning</span>
+      </a>
+    </Show>
+  );
+  const playLocal = () => (
+    <a class="btn btn--primary btn--lg" href={playHref({ id: local()! })} data-autofocus>
+      <Icon name="play" /> <span>Play</span> <small class="btn__aside">from your library</small>
+    </a>
+  );
+  const playIptv = () => (
+    <a class="btn" href={vodPlayHref("movie", version(), { t: resumeAt() })}>
+      <Icon name="live" /> <span>{progress() ? "Resume on IPTV" : "Play from IPTV"}</span>
+    </a>
+  );
+  const others = () => (
+    <>
+      <MyListButton item={{ type: "movie", vod_id: m().id }} />
+      {/* Add to library (#420); for a film already there, In library opens its library page. */}
+      <LibraryRequestButton r={lib} />
+      <VersionPicker versions={m().versions} selected={version()} preferred={m().preferred_version_id} onSelect={setVersion} />
+      <Show when={m().trailer_youtube_id}>
+        <button type="button" class="btn" onClick={() => setTrailer(true)}>
+          <Icon name="film" /> <span>Trailer</span>
+        </button>
+      </Show>
+    </>
+  );
+  const meta = () => (
+    <p class="meta">
+      <Show when={m().year}><span>{m().year}</span></Show>
+      <Show when={runtime()}><span>{formatRuntime(runtime())}</span></Show>
+      <Show when={(m().genres ?? []).length}><span>{m().genres!.slice(0, 3).join(" / ")}</span></Show>
+      <Show when={chosen()?.container ?? m().container}>{(c) => <span class="badge">{c().toUpperCase()}</span>}</Show>
+      <Show when={m().played}><span class="meta__watched"><Icon name="check" /> Watched</span></Show>
+    </p>
+  );
+  const ratings = () => <RatingsStrip data={{ ratings: vodRatings(m(), reviews()) }} />;
+  const alsoLocal = () => (
+    <Show when={local()}>
+      <p class="vlib"><Icon name="check" /> <span><strong>Also in your library.</strong> Plays from your own server in full quality.</span></p>
+    </Show>
+  );
+  const overview = () => (
+    <Show when={m().overview}>
+      <p class="detail__overview" dir="auto">{m().overview}</p>
+    </Show>
+  );
+  const credits = () => (
+    <Show when={m().director}>
+      <p class="vcredit">Directed by <strong dir="auto">{m().director}</strong></p>
+    </Show>
+  );
+  const trailerModal = () => (
+    <Show when={trailer() && m().trailer_youtube_id}>
+      <TrailerModal youtubeId={m().trailer_youtube_id!} title={m().title} onClose={() => setTrailer(false)} />
+    </Show>
+  );
+
+  // TV: picture left, information right (#424).
+  if (TV) {
+    return (
+      <TvTitleCard
+        backdrop={m().backdrop_url}
+        eyebrow={<VodEyebrow kind="movie" categoryId={m().category_id} />}
+        title={m().title}
+        meta={meta()}
+        ratings={ratings()}
+        play={local() ? playLocal() : play()}
+        actions={
+          <>
+            <Show when={local()} fallback={fromStart()}>{playIptv()}</Show>
+            {others()}
+          </>
+        }
+        overlays={trailerModal()}
+      >
+        <Show when={local() || m().overview || m().director}>
+          <TcText class="tcard__overview">
+            {overview()}
+            {credits()}
+            {alsoLocal()}
+          </TcText>
+        </Show>
+        <TcCast cast={m().cast} />
+        <TcText class="tcard__fine"><VodFineprint local={!!local()} /></TcText>
+        <ReviewsSection data={reviews()} compact />
+      </TvTitleCard>
+    );
+  }
 
   const head = (
     <>
@@ -53,38 +159,15 @@ function MovieBody(props: { m: Movie }): JSX.Element {
             when={local()}
             fallback={
               <>
-                <a class="btn btn--primary btn--lg" href={vodPlayHref("movie", version(), { t: resumeAt() })} data-autofocus>
-                  <Icon name="play" />
-                  <span>{progress() ? "Resume" : "Play"}</span>
-                  <Show when={progress() && runtime()}>
-                    <small class="btn__aside">{formatRemaining(runtime()!, progress())}</small>
-                  </Show>
-                </a>
-                <Show when={progress()}>
-                  <a class="btn" href={vodPlayHref("movie", version(), { fromStart: true })}>
-                    <Icon name="restart" /> <span>From the beginning</span>
-                  </a>
-                </Show>
+                {play()}
+                {fromStart()}
               </>
             }
           >
-            <a class="btn btn--primary btn--lg" href={playHref({ id: local()! })} data-autofocus>
-              <Icon name="play" /> <span>Play</span> <small class="btn__aside">from your library</small>
-            </a>
-            <a class="btn" href={vodPlayHref("movie", version(), { t: resumeAt() })}>
-              <Icon name="live" /> <span>{progress() ? "Resume on IPTV" : "Play from IPTV"}</span>
-            </a>
-            <a class="btn btn--ghost" href={itemHref({ id: local()!, kind: "movie" })}>
-              <Icon name="info" /> <span>Library details</span>
-            </a>
+            {playLocal()}
+            {playIptv()}
           </Show>
-          <MyListButton item={{ type: "movie", vod_id: m().id }} />
-          <VersionPicker versions={m().versions} selected={version()} preferred={m().preferred_version_id} onSelect={setVersion} />
-          <Show when={m().trailer_youtube_id}>
-            <button type="button" class="btn" onClick={() => setTrailer(true)}>
-              <Icon name="film" /> <span>Trailer</span>
-            </button>
-          </Show>
+          {others()}
         </div>
     </>
   );
@@ -93,23 +176,11 @@ function MovieBody(props: { m: Movie }): JSX.Element {
     <TitleSheet backdrop={m().backdrop_url} head={head}>
       <section class="tinfo" data-nav-anchor>
         <div class="tinfo__main">
-        <p class="meta">
-          <Show when={m().year}><span>{m().year}</span></Show>
-          <Show when={runtime()}><span>{formatRuntime(runtime())}</span></Show>
-          <Show when={(m().genres ?? []).length}><span>{m().genres!.slice(0, 3).join(" / ")}</span></Show>
-          <Show when={chosen()?.container ?? m().container}>{(c) => <span class="badge">{c().toUpperCase()}</span>}</Show>
-          <Show when={m().played}><span class="meta__watched"><Icon name="check" /> Watched</span></Show>
-        </p>
-        <RatingsStrip data={{ ratings: vodRatings(m(), reviews()) }} />
-        <Show when={local()}>
-          <p class="vlib"><Icon name="check" /> <span><strong>Also in your library.</strong> Plays from your own server in full quality.</span></p>
-        </Show>
-        <Show when={m().overview}>
-          <p class="detail__overview" dir="auto">{m().overview}</p>
-        </Show>
-        <Show when={m().director}>
-          <p class="vcredit">Directed by <strong dir="auto">{m().director}</strong></p>
-        </Show>
+        {meta()}
+        {ratings()}
+        {alsoLocal()}
+        {overview()}
+        {credits()}
 
         <VodFineprint local={!!local()} />
         </div>
@@ -123,9 +194,7 @@ function MovieBody(props: { m: Movie }): JSX.Element {
 
       <ReviewsSection data={reviews()} />
 
-      <Show when={trailer() && m().trailer_youtube_id}>
-        <TrailerModal youtubeId={m().trailer_youtube_id!} title={m().title} onClose={() => setTrailer(false)} />
-      </Show>
+      {trailerModal()}
     </TitleSheet>
   );
 }

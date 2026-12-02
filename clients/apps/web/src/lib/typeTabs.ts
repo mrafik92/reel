@@ -2,10 +2,10 @@
  * The Shows and Movies tabs (#357, design doc §3.7, A131): routes and links. Pure, so they are
  * unit-tested; every function returns a router path (no hash-routing `#`, wrap it in `href()` for a link).
  *
- * With the `next` flag (`lib/mode.ts`), `/movies` and `/shows` are Home's structure filtered to one type
- * and today's library and IPTV browsers move to `/movies/all` and `/shows/all`. Category pages opened
- * from a tab keep the type under the tab: `/movies/category/{slug}`. Without the flag `/movies` and
- * `/shows` are the browsers, as before.
+ * `/movies` and `/shows` are Home's structure filtered to one type, and the library and IPTV browsers are
+ * at `/movies/all` and `/shows/all`. Category pages opened from a tab keep the type under the tab:
+ * `/movies/category/{slug}`. With the `next` flag off (`?next=0`, `lib/mode.ts`) `/movies` and `/shows`
+ * are the browsers, as they were before #415.
  */
 import type { FeedType } from "../api/feed";
 
@@ -67,4 +67,16 @@ export function browserRedirect(loc: { pathname: string; search: string }): stri
 /** The pages built like Home (billboard under the top bar): Home always, the two tabs with the flag. */
 export function isStreamTab(pathname: string, next: boolean): boolean {
   return pathname === "/" || (next && /^\/(movies|shows)\/?$/.test(pathname));
+}
+
+/**
+ * Where the top bar shows the source switch (#434): the Shows and Movies tabs, their category pages and
+ * their browsers (`/shows`, `/shows/category/{slug}`, `/shows/all`). Only with the flag: without it
+ * `/movies` is the browser, which has its own switch. Returns the tab, or `null` elsewhere.
+ */
+export function switchTab(pathname: string, next: boolean): { kind: TabKind; browser: boolean } | null {
+  if (!next) return null;
+  const m = /^\/(movies|shows)(?:\/(all|category\/[^/]+))?\/?$/.exec(pathname);
+  if (!m) return null;
+  return { kind: m[1] as TabKind, browser: m[2] === "all" };
 }

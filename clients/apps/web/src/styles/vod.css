@@ -364,6 +364,42 @@ html[data-input="pointer"] .btn--iptv:focus:not(:hover) {
 }
 
 /* ---------- Detail ------------------------------------------------------ */
+/* Add to library (#420): a small ring in the button while the request runs; the percentage is in
+   the text beside it, so the ring's own centre stays empty. */
+.libreq__ring {
+  margin-left: -0.15rem;
+}
+.libreq__ring .ring__center {
+  display: none;
+}
+.libreq__ring .ring__track,
+.libreq__ring.ring--pending .ring__track {
+  fill: none;
+  stroke: currentColor;
+  stroke-opacity: 0.3;
+}
+.btn:focus .libreq__ring {
+  color: var(--accent);
+}
+.libreq--retry .icon {
+  color: var(--danger);
+}
+.btn:focus.libreq--retry .icon {
+  color: inherit;
+}
+/* The season chips under a series' buttons (Add to library asks for the ticked ones). */
+.vseasons {
+  margin-top: 1rem;
+}
+.vseasons .chip {
+  height: 2.25rem;
+}
+@media (max-width: 760px) {
+  /* Phones wrap the IPTV buttons onto a second row: keep the rows apart. */
+  .vdetail .tsheet__actions > * {
+    margin-bottom: 0.6rem;
+  }
+}
 .veyebrow {
   display: flex;
   flex-wrap: wrap;
@@ -477,18 +513,24 @@ html[data-input="pointer"] .btn--iptv:focus:not(:hover) {
   overflow: hidden;
   background: var(--bg-2);
 }
-.eprow__still > .img {
+/* The still, or in its place the series' picture (#444): both fill the box. */
+.eprow__still .img {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
 }
+/* Neither picture: a plain tile with the play mark, not an empty box. */
 .eprow__nostill {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   height: 100%;
   background: var(--bg-2);
+  color: var(--ink-3);
+  font-size: 1.15rem;
 }
 .eprow__still .card__played {
   top: 0.25rem;

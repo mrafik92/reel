@@ -112,7 +112,8 @@ Members report `buffering` when their player stalls and `ready` when it can play
 - **Speed** (0.5×–2×) is per member and off in a room: the player menu hides it.
 - **Audio, subtitles and quality** stay per member.
 - **Leaving the player** leaves the room. "Leave room" in the Room panel does the same without closing the
-  player.
+  player. Both say so on the socket (`leave`, §4.3), so a room everyone left ends at once (§4.4, #418).
+  A reload or a closed tab can't be told apart in the browser, so those only drop the socket.
 
 ## 4. Server
 
@@ -131,12 +132,14 @@ whose title you can't open, answers 404.
 | Route | Does |
 |---|---|
 | `POST /watch/rooms` `{file_id, item_id?, position_s?, invite: [user_id], wait_for_buffering?}` | Creates a room (paused at `position_s`, default 0; waiting on by default); the caller is host. `item_id` picks the episode of a multi-episode file. Returns `RoomJoined`: `room`, `members`, `activity`, `title`, `ticket`, `expires_in_s`, `invited` |
+| `GET /watch/rooms` | The Rooms page (#417, ARCHITECTURE A137): the rooms you host, are in, or hold a live invite to, host first, then member, then invited. Each: `id`, `title`, `file_id`, `item_id`, `code` (not for `invited`), `host_name`, `relation` (`host`, `member`, `invited`), `state`, `position_s`, `members` `[{user_id, name, online}]` (connected first, then people who may come back), `empty_since_ms`, `invite_expires_at_ms`. Nothing about other rooms |
 | `GET /watch/rooms/{id}` | `RoomInfo`: `room`, `members`, `activity`, `title` |
 | `POST /watch/rooms/join` `{code}` or `{room_id}` | Joins after the access checks (§6): by code (case and dashes ignored), or by id with an invite that hasn't expired. Returns `RoomJoined`. 403 removed by the host, 409 full, 429 too many code attempts |
 | `POST /watch/rooms/{id}/invite` `{user_ids}` | Any member invites more people (20 at most per call). Returns `{invited}`: people without access to the title, unknown or disabled accounts, and people the host removed are skipped (the host's invite lets a removed person back in) |
 | `POST /watch/rooms/{id}/kick` `{user_id}` | Host only (403 otherwise; 400 for yourself). Every connection of that user gets `ended{kicked}`; they can't join again unless the host invites them. 204 |
 | `PATCH /watch/rooms/{id}` `{wait_for_buffering}` | Host only. Returns the `Room` |
 | `DELETE /watch/rooms/{id}/me` | Leave on every device; the sockets close (no `ended`). 204 |
+| `DELETE /watch/rooms/{id}` | Host only (403 for a member, 404 for anyone else): ends the room for everyone, every socket gets `ended{closed}`. Audited as `watch_room_end`, `why: ended_by_host`. 204 |
 | `GET /watch/invitable?file_id=` | Everyone who can open that title (D6), online first: `[{user_id, name, online, last_seen}]` (`online`: has a Reel socket open; `last_seen`: unix seconds). 404 when the caller can't open it |
 | `POST /watch/rooms/{id}/ticket` | Ticket for the room socket (`{ticket, expires_in_s}`) |
 
@@ -159,6 +162,7 @@ socket; unknown or malformed frames are ignored):
 | `{"t":"next"}` | The room moves to the next episode (same show, next by season and episode). Ignored when there is none or the sender can't open it; members who can't open it get `ended{access}` |
 | `{"t":"play_without"}` | Ends a wait; the waited-for members catch up by themselves |
 | `{"t":"status","pos":<s>,"buffering":<bool>,"ready":<bool>}` | Every 2 s or on change. `ready`: the player can play. A member counts as ready for a wait when `ready` and not `buffering` and `pos` is within 3 s of the room's position |
+| `{"t":"leave"}` | This connection leaves on purpose (Leave room, closing the player); the server closes the socket without `ended`. Never dropped by the frame limit. A socket that closes without it counts as dropped (§4.4) (#418) |
 
 Server → client:
 
@@ -169,7 +173,7 @@ Server → client:
 | `{"t":"state","room":<Room>}` | On every change of the room; ignore one with a lower `rev` than the last applied |
 | `{"t":"members","members":[<Member>]}` | When anyone's status, position or device changes, at most once a second |
 | `{"t":"activity","entry":<Activity>}` | Each action, join, leave or removal |
-| `{"t":"ended","reason":"kicked"\|"closed"\|"access"\|"restart"}` | The room ended for this member; the socket closes after it. `closed`: nobody was in the room for 5 min; `access`: lost access to the title, account disabled or session revoked (checked every `ws_recheck_secs`); `restart`: the server is stopping |
+| `{"t":"ended","reason":"kicked"\|"closed"\|"access"\|"restart"}` | The room ended for this member; the socket closes after it. `closed`: everyone left, the people who dropped off didn't come back within 5 min, or the host started another room while this one was empty; `access`: lost access to the title, account disabled or session revoked (checked every `ws_recheck_secs`); `restart`: the server is stopping |
 
 - `Room` = `{"id","code","host":"<member_id>","file_id","item_id","state":"playing"|"paused"|"waiting","waiting_for":["<member_id>"],"position_s","at_server_ms","rev","wait_for_buffering"}`.
   Target: `position_s + (server_now − at_server_ms)/1000` while `playing`, else `position_s`. `host` is empty
@@ -207,9 +211,15 @@ per-room access check at connect time, and a room socket that dies only affects 
 
 - Rooms live in memory. A server restart ends them; the players keep playing alone and show "The room
   ended".
-- A room ends 5 min after its last member leaves. When the host leaves, the member who joined earliest
-  becomes host.
-- At most 8 members per room, 2 rooms per user (as host), 50 rooms per server.
+- **When a room ends (#418, ARCHITECTURE A136).** A room nobody is connected to ends **at once** when everyone
+  left on purpose (`leave` on the socket, or `DELETE /watch/rooms/{id}/me`). It waits **5 min** only for people
+  who may come back: a member whose socket closed without `leave` (network loss, a reload, a closed tab, the TV
+  asleep) and someone admitted who hasn't connected yet (the host of a new room, a person who just joined by
+  code or invite). Leaving on purpose takes a person off that list, even if another of their devices dropped
+  earlier. When the host leaves, the member who joined earliest becomes host.
+- At most 8 members per room, 50 rooms per server, and 2 rooms **with people in them** per host. Empty rooms
+  never count, and creating a room first ends the host's own empty rooms (audited as `watch_room_end`,
+  `why: replaced`). The 429 says what to do: leave or end one of those rooms on the Rooms page (§5.3), then start.
 - Room id: 128-bit random. Code: 6 characters from an alphabet without look-alikes (`K7Q-4MD`), valid while
   the room lives. Join attempts by code: 10 a minute per user, then 429.
 - Commands: 10 a second per member, then dropped.
@@ -303,14 +313,24 @@ Production CSS keeps to Chromium 68 (A7): no flex `gap` or `inset` as in the moc
 
 - *Watch together* on the title page is one of the round actions next to Play (the title sheet's style, A118),
   not a wide button. In the player it is an icon in the control row until a room starts, then **Room**.
-- The start sheet shows the code as `– – –` until *Copy link* makes the room (Start makes it otherwise): rooms
-  count against the host's limit of two until they close, so opening the sheet doesn't make one.
+- The start sheet shows the code as `– – –` until *Copy link* makes the room (Start makes it otherwise), so
+  opening the sheet doesn't make one. Start reuses the room *Copy link* made for the same title, so the link
+  already sent stays good.
 - The waiting card says how far behind a member is ("Buffering · 12 s behind"); the protocol has no buffering
   percentage.
 - The Room panel lists the last four actions (eight on a phone held upright), so *Leave room* stays in view.
 - Toasts are for what others did; your own actions appear in the activity list.
 
-**As built on TV (#389, ARCHITECTURE A128).** *Join with code* is in the account menu on every form factor; on TV
+**Rooms page (#417, ARCHITECTURE A137).** `/watch`, from **My Reel → Watch together** (shown when you have a room
+or an invitation) and from the start sheet's "already hosting 2 rooms" error (*See your rooms*). One row per
+room in My Reel's list style: avatars, the title, your relation ("You host · K7Q-4MD", "Sam's room · P3W-9TX",
+"Omar invited you"), who is in it (away people marked) and playing or paused, or how long it has been empty.
+Buttons: **Join** (invited) or **Rejoin**, **Leave** (not for an invitation), and the host's **End room**, which
+asks *End for everyone?* on the first press. Empty: "No rooms open" with how to start one. It refreshes every
+10 s while the page is visible. On TV every button is an arrow-key stop, focus moves to the next room when one
+goes, and Back leaves the page; on a phone the buttons go under the text. `/watch/K7Q-4MD` still joins by code.
+
+**As built on TV (#389, ARCHITECTURE A128).** *Join with code* is in the account menu on every form factor, and on a phone also in the bottom bar's More sheet (#432: the phone has the account menu only on Home); on TV
 the code is typed on a key grid of the code alphabet. The start sheet's code button shows the code instead of
 copying a link. The legend's ● Room sits in the player's top bar next to the pill, as in the mockup.
 
@@ -323,9 +343,14 @@ copying a link. The legend's ● Room sits in the player's top bar next to the p
   by name in that member's player ("Reel is busy converting other videos, try again shortly") and the room
   carries on.
 - **What others see:** the invite list shows display names of everyone who can open that title (D6), and
-  whether they're online (have an `/events` socket) or when they were last seen. Members see each other's
-  device names (the session's device name) and positions. Nothing more about other users.
-- **Audit:** room created, joined, kicked and ended go to the audit log.
+  whether they're online (have any Reel socket open: every client keeps `/events` open on every page
+  while signed in, the player included) or when they were last seen. "Everyone who can open that title" is the
+  same rule as opening it (`AuthService::sees_library`, so *All libraries* accounts are in it, #419), and an
+  open list asks again every 15 s, so someone who opens Reel meanwhile turns online. Members see each other's
+  device names (the session's device name) and positions. The Rooms list (A137) shows only rooms you host, are
+  in, or are invited to; an invitation shows who is in the room but not its code. Nothing more about other users.
+- **Audit:** room created, joined, kicked and ended (including the host's End room, `why: ended_by_host`) go to the
+  audit log.
 - No public exposure (D5): a room link is `https://<server>/watch/K7Q-4MD`, which opens the sign-in page for
   anyone not signed in.
 

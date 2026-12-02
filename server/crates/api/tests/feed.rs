@@ -340,6 +340,171 @@ async fn library_and_iptv_titles_show_once() {
     assert!(home["continue_watching"].is_array() && home["rows"].is_array());
 }
 
+/// #416: an IPTV title shows TMDB's backdrop when one is known; the provider's picture only when
+/// it is the only one. Library images stay first.
+#[tokio::test]
+async fn backdrops_prefer_tmdb_over_the_provider() {
+    let e = env(None).await;
+    sqlx::raw_sql(
+        "INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, year, tmdb_id, genres,
+            poster, backdrop, added_at) VALUES
+            (70, 1, 700, 'Heat', 'heat', 1995, 949, 'Crime', 'http://i/h', 'http://i/hb', unixepoch() - 1),
+            (71, 1, 701, 'Ronin', 'ronin', 1998, 8195, 'Crime', 'http://i/r', 'http://i/rb', unixepoch() - 2),
+            (72, 1, 702, 'Thief', 'thief', 1981, NULL, 'Crime', 'http://i/t', 'http://i/tb', unixepoch() - 3);
+         UPDATE vod_movies SET backdrop = 'http://i/mb' WHERE id = 10;
+         INSERT INTO vod_tmdb_ratings (kind, tmdb_id, score, details_json, fetched_at) VALUES
+            ('movie', 949, 7.9, '{\"backdrop\": \"/heat-details.jpg\"}', unixepoch());
+         INSERT INTO title_artwork (kind, tmdb_id, backdrop_path, fetched_at) VALUES
+            ('movie', 949, '/heat-art.jpg', unixepoch()),
+            ('movie', 8195, '/ronin-art.jpg', unixepoch()),
+            ('movie', 603, '/matrix-art.jpg', unixepoch());",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    // (the billboard's copy of a title comes first, at its own width, so widths aren't checked here)
+    let pages = all_pages(&e.admin, "type=all").await;
+    let art = |title: &str| {
+        find(&pages, title).unwrap_or_else(|| panic!("{title} listed"))["backdrop_url"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let heat = art("Heat");
+    assert!(
+        heat.contains("/images/tmdb/backdrop?path=%2Fheat-details.jpg&w="),
+        "{heat}"
+    );
+    let ronin = art("Ronin");
+    assert!(
+        ronin.contains("/images/tmdb/backdrop?path=%2Fronin-art.jpg&w="),
+        "{ronin}"
+    );
+    let thief = art("Thief");
+    assert!(thief.contains("/vod/images/movie_backdrop/72"), "{thief}");
+    // in the library and on IPTV: the library's image
+    let matrix = art("The Matrix");
+    assert!(matrix.contains("/api/v1/images/backdrop/1?w="), "{matrix}");
+}
+
+/// #429: a title whose only backdrop is in `title_artwork` can be featured on the billboard, with
+/// that backdrop; without one it can't.
+#[tokio::test]
+async fn billboard_features_titles_with_only_an_artwork_backdrop() {
+    let e = env(None).await;
+    sqlx::raw_sql(
+        "INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, year, tmdb_id, genres,
+            poster, added_at) VALUES
+            (70, 1, 700, 'Heat', 'heat', 1995, 949, 'Crime', 'http://i/h', unixepoch() - 1);
+         INSERT INTO title_artwork (kind, tmdb_id, backdrop_path, fetched_at) VALUES
+            ('movie', 949, '/heat-art.jpg', unixepoch()),
+            ('movie', 501, '/drama0-art.jpg', unixepoch()),
+            ('movie', 502, '', unixepoch());",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    let (s, first) = get(&e.admin, "/api/v1/home/feed").await;
+    assert_eq!(s, 200, "{first}");
+    let billboard = first["billboard"].as_array().unwrap();
+    let names: Vec<&str> = billboard
+        .iter()
+        .map(|t| t["title"].as_str().unwrap())
+        .collect();
+    // the pool is small here, so every candidate is featured
+    for (title, path) in [("Heat", "heat-art"), ("Drama 0", "drama0-art")] {
+        let t = billboard
+            .iter()
+            .find(|t| t["title"] == title)
+            .unwrap_or_else(|| panic!("{title} featured: {names:?}"));
+        let url = t["backdrop_url"].as_str().unwrap();
+        assert!(
+            url.contains(&format!("/images/tmdb/backdrop?path=%2F{path}.jpg&w=1920")),
+            "{url}"
+        );
+    }
+    // a blank artwork path is no backdrop, and titles without one aren't featured
+    for title in ["Drama 1", "Drama 2", "Amélie"] {
+        assert!(!names.contains(&title), "{title} featured: {names:?}");
+    }
+}
+
+/// #436: a title whose only picture is the provider's (often a few hundred pixels wide) is never
+/// featured; rows still show it. With no other candidate there is no billboard at all.
+#[tokio::test]
+async fn billboard_never_features_a_provider_only_picture() {
+    let e = env(None).await;
+    sqlx::raw_sql(
+        "INSERT INTO vod_series (id, source_id, series_id, title, title_norm, year, tmdb_id, genres,
+            poster, backdrop, rating, added_at) VALUES
+            (80, 1, 800, 'Small Picture', 'small picture', 2025, 4242, 'Drama', 'http://i/sp',
+             'http://i/spb', 9.5, unixepoch() - 1);
+         INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, year, tmdb_id, genres,
+            poster, backdrop, rating, added_at) VALUES
+            (81, 1, 801, 'Tiny Backdrop', 'tiny backdrop', 2025, NULL, 'Drama', 'http://i/tb',
+             'http://i/tbb', 9.4, unixepoch() - 2),
+            (82, 1, 802, 'Blank Details', 'blank details', 2025, 5151, 'Drama', 'http://i/bd',
+             'http://i/bdb', 9.3, unixepoch() - 3),
+            (83, 1, 803, 'Wide Picture', 'wide picture', 2025, 6161, 'Drama', 'http://i/wp',
+             'http://i/wpb', 9.2, unixepoch() - 4);
+         INSERT INTO vod_tmdb_ratings (kind, tmdb_id, score, details_json, fetched_at) VALUES
+            ('movie', 5151, 9.3, '{\"backdrop\": \" \"}', unixepoch()),
+            ('movie', 6161, 9.2, '{\"backdrop\": \"/wide.jpg\"}', unixepoch());",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    let provider_only = ["Small Picture", "Tiny Backdrop", "Blank Details"];
+    for q in ["type=all", "type=movie", "type=show"] {
+        let (s, first) = get(&e.admin, &format!("/api/v1/home/feed?{q}")).await;
+        assert_eq!(s, 200, "{first}");
+        for t in first["billboard"].as_array().unwrap() {
+            assert!(
+                !provider_only.contains(&t["title"].as_str().unwrap()),
+                "{q}: {} featured",
+                t["title"]
+            );
+            let url = t["backdrop_url"].as_str().unwrap();
+            assert!(!url.contains("/vod/images/"), "{q}: {url}");
+        }
+    }
+    // the small pool here features every candidate: TMDB's backdrop qualifies
+    let (_, first) = get(&e.admin, "/api/v1/home/feed?type=movie").await;
+    let names: Vec<&str> = first["billboard"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["title"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Wide Picture"), "{names:?}");
+    // rows keep the provider's pictures
+    let pages = all_pages(&e.admin, "type=all").await;
+    let small = rows(&pages)
+        .iter()
+        .flat_map(|r| r["items"].as_array().unwrap().clone())
+        .find(|t| t["title"] == "Small Picture")
+        .expect("Small Picture in a row");
+    assert!(
+        small["backdrop_url"]
+            .as_str()
+            .unwrap()
+            .contains("/vod/images/series_backdrop/80"),
+        "{small}"
+    );
+
+    // An IPTV-only account where every title has only the provider's picture: no billboard,
+    // and the rows are still there.
+    sqlx::query("DELETE FROM vod_tmdb_ratings WHERE tmdb_id = 6161")
+        .execute(&e.db)
+        .await
+        .unwrap();
+    let iptv = user(&e, "iptv-only", vec![], true).await;
+    let (s, first) = get(&iptv, "/api/v1/home/feed").await;
+    assert_eq!(s, 200, "{first}");
+    assert_eq!(first["billboard"], json!([]), "{}", first["billboard"]);
+    assert!(!first["rows"].as_array().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn rows_and_paging() {
     let e = env(None).await;
@@ -380,7 +545,7 @@ async fn rows_and_paging() {
     assert!(!billboard.is_empty() && billboard.len() <= 5);
     for t in billboard {
         assert!(
-            t["backdrop_url"].as_str().unwrap().contains("w=1280"),
+            t["backdrop_url"].as_str().unwrap().contains("w=1920"),
             "{t}"
         );
         assert_ne!(t["title"], "The Matrix", "started titles aren't featured");
@@ -1020,6 +1185,264 @@ async fn rating_and_new_episode_badges() {
     e.state.feed.invalidate(1);
     let pages = all_pages(&e.admin, "type=all").await;
     assert!(!badge_labels(&find(&pages, "Dark").unwrap()).contains(&"New episodes".to_string()));
+}
+
+// ───────────────────────── source filter (#434) ─────────────────────────
+
+fn sources_of(pages: &[Value]) -> Vec<String> {
+    titles(pages)
+        .iter()
+        .map(|t| t["source"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// `source=library` keeps titles with a library copy and shows and plays that copy; `source=iptv`
+/// the IPTV copy. A title in both appears under both; `all` is unchanged.
+#[tokio::test]
+async fn source_filter_keeps_one_source_and_plays_its_copy() {
+    let e = env(None).await;
+    // A TMDB backdrop lets the IPTV copy of Dark (the only IPTV show with one) on the billboard.
+    sqlx::query(
+        "INSERT INTO title_artwork (kind, tmdb_id, backdrop_path, fetched_at) \
+         VALUES ('series', 70523, '/dark.jpg', unixepoch())",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    for ty in ["all", "movie", "show"] {
+        // library: every title is a library copy, without the IPTV one
+        let lib = all_pages(&e.admin, &format!("type={ty}&source=library")).await;
+        assert!(!titles(&lib).is_empty(), "{ty}");
+        for t in titles(&lib) {
+            assert_eq!(t["source"], "library", "{ty}: {t}");
+            assert!(
+                t.get("vod_id").is_none() && t.get("alt_play").is_none(),
+                "{t}"
+            );
+            if let Some(p) = t.get("play") {
+                assert_eq!(p["source"], "library", "{t}");
+            }
+        }
+        // iptv: every title is an IPTV copy, without the library one
+        let iptv = all_pages(&e.admin, &format!("type={ty}&source=iptv")).await;
+        assert!(!titles(&iptv).is_empty(), "{ty}");
+        for t in titles(&iptv) {
+            assert_eq!(t["source"], "iptv", "{ty}: {t}");
+            assert!(
+                t.get("item_id").is_none() && t.get("alt_play").is_none(),
+                "{t}"
+            );
+            if let Some(p) = t.get("play") {
+                assert_eq!(p["source"], "iptv", "{t}");
+            }
+        }
+    }
+    let lib = all_pages(&e.admin, "type=movie&source=library").await;
+    let iptv = all_pages(&e.admin, "type=movie&source=iptv").await;
+    // The Matrix is in both: the library copy here…
+    let m = find(&lib, "The Matrix").expect("library Matrix");
+    assert_eq!(m["play"], json!({"source": "library", "id": 1}));
+    assert!(
+        m["poster_url"]
+            .as_str()
+            .unwrap()
+            .contains("/api/v1/images/poster/1")
+    );
+    assert_eq!(m["overview"], "A hacker learns the truth.");
+    // …and the IPTV copy there, with the provider's poster and text
+    let m = find(&iptv, "The Matrix").expect("IPTV Matrix");
+    assert_eq!(
+        m["play"],
+        json!({"source": "iptv", "id": 10, "vod_kind": "movie"})
+    );
+    assert!(
+        m["poster_url"]
+            .as_str()
+            .unwrap()
+            .contains("/vod/images/movie_poster/10")
+    );
+    assert_eq!(m["overview"], "Provider text.");
+    assert!(
+        m.get("content_rating").is_none(),
+        "the library's rating stays out"
+    );
+    // one source's titles only
+    assert!(find(&lib, "Amélie").is_none() && find(&lib, "Drama 7").is_some());
+    assert!(find(&iptv, "Drama 7").is_none() && find(&iptv, "Amélie").is_some());
+    // all: unchanged
+    let all = all_pages(&e.admin, "type=movie&source=all").await;
+    assert_eq!(find(&all, "The Matrix").unwrap()["source"], "both");
+    assert_eq!(
+        all,
+        all_pages(&e.admin, "type=movie").await,
+        "all is the default"
+    );
+    // a show in both, IPTV side: no IPTV episode listed yet, so no play target
+    let shows = all_pages(&e.admin, "type=show&source=iptv").await;
+    let dark = find(&shows, "Dark").expect("IPTV Dark");
+    assert_eq!(
+        (dark["vod_id"].clone(), dark.get("play")),
+        (json!(20), None)
+    );
+
+    // anything else is a 400, on every endpoint
+    for uri in [
+        "/api/v1/home/feed?source=both",
+        "/api/v1/categories?source=Library",
+        "/api/v1/categories/drama/rows?source=vod",
+    ] {
+        assert_eq!(get(&e.admin, uri).await.0, 400, "{uri}");
+    }
+}
+
+/// Continue watching follows the source: a title started on both plays the chosen source's copy,
+/// and progress on the other source doesn't count.
+#[tokio::test]
+async fn source_filter_continue_watching() {
+    let e = env(None).await;
+    // The Matrix: started in the library (newest) and on IPTV (older)
+    sqlx::raw_sql(
+        "INSERT INTO watch_state (user_id, item_id, position_s, played, last_played_at)            VALUES (1, 1, 100, 0, unixepoch() - 10);
+         INSERT INTO vod_watch (user_id, kind, item_id, position_s, duration_s, played, last_played_at)            VALUES (1, 'movie', 10, 900, 8160, 0, unixepoch() - 1000),
+                  (1, 'movie', 11, 600, 7200, 0, unixepoch() - 2000);",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    let names = |pages: &[Value]| -> Vec<String> {
+        row(&rows(pages), "continue")
+            .map(|r| {
+                r["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|t| t["title"].as_str().unwrap().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let all = all_pages(&e.admin, "type=movie").await;
+    assert_eq!(names(&all), ["The Matrix", "Amélie"]);
+    let first = |pages: &[Value]| row(&rows(pages), "continue").unwrap()["items"][0].clone();
+    assert_eq!(first(&all)["play"]["source"], "library", "newest progress");
+
+    let lib = all_pages(&e.admin, "type=movie&source=library").await;
+    assert_eq!(names(&lib), ["The Matrix"]);
+    assert_eq!(
+        first(&lib)["play"],
+        json!({"source": "library", "id": 1, "position_s": 100.0})
+    );
+
+    let iptv = all_pages(&e.admin, "type=movie&source=iptv").await;
+    assert_eq!(names(&iptv), ["The Matrix", "Amélie"]);
+    assert_eq!(
+        first(&iptv)["play"],
+        json!({"source": "iptv", "id": 10, "vod_kind": "movie", "position_s": 900.0})
+    );
+    // the billboard never features a title the user started, whatever the source
+    for pages in [&lib, &iptv] {
+        assert!(
+            pages[0]["billboard"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|t| t["title"] != "The Matrix")
+        );
+    }
+}
+
+/// Tiles count the filtered titles (12 for a genre tile), and category pages keep to the source.
+#[tokio::test]
+async fn source_filter_categories() {
+    let e = env(None).await;
+    seed_categories(&e).await;
+    // Science Fiction: 18 titles in all, 9 with a library copy, 11 with an IPTV copy
+    let (s, all) = get(&e.admin, "/api/v1/categories?type=all").await;
+    assert_eq!(s, 200);
+    assert!(slugs(&all).contains(&"science-fiction".to_string()));
+    let (_, lib) = get(&e.admin, "/api/v1/categories?source=library").await;
+    let (_, iptv) = get(&e.admin, "/api/v1/categories?source=iptv").await;
+    assert!(
+        !slugs(&lib).contains(&"science-fiction".to_string()),
+        "{lib}"
+    );
+    assert!(
+        !slugs(&iptv).contains(&"science-fiction".to_string()),
+        "{iptv}"
+    );
+    // westerns are IPTV only
+    assert!(!slugs(&lib).contains(&"western".to_string()));
+    assert!(slugs(&iptv).contains(&"western".to_string()));
+    // the feed's tiles are the same
+    let (_, feed) = get(&e.admin, "/api/v1/home/feed?source=iptv").await;
+    assert_eq!(feed["tiles"], iptv);
+
+    for (src, want) in [("library", "library"), ("iptv", "iptv")] {
+        let (s, page) = get(
+            &e.admin,
+            &format!("/api/v1/categories/science-fiction/rows?source={src}"),
+        )
+        .await;
+        assert_eq!(s, 200, "{page}");
+        let items: Vec<&Value> = page["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|r| r["items"].as_array().unwrap())
+            .collect();
+        assert!(!items.is_empty(), "{src}");
+        assert!(items.iter().all(|t| t["source"] == want), "{src}: {page}");
+    }
+    // a category with nothing from the source is an empty page, not an error…
+    let (s, page) = get(&e.admin, "/api/v1/categories/western/rows?source=library").await;
+    assert_eq!(s, 200, "{page}");
+    assert_eq!(page["label"], "Western");
+    assert_eq!(page["rows"], json!([]));
+    assert!(page.get("next").is_none());
+    // …but one the user can't see at all stays a 404
+    let kim = user(&e, "kim", vec![1, 2], false).await;
+    assert_eq!(
+        get(&kim, "/api/v1/categories/western/rows?source=library")
+            .await
+            .0,
+        404
+    );
+}
+
+/// A user with one source asking for the other gets nothing, not an error.
+#[tokio::test]
+async fn source_filter_for_users_with_one_source() {
+    let e = env(None).await;
+    seed_categories(&e).await;
+    let empty = |pages: &[Value]| pages.len() == 1 && titles(pages).is_empty();
+    // libraries, no IPTV access
+    let kim = user(&e, "kim", vec![1, 2], false).await;
+    let iptv = all_pages(&kim, "type=all&source=iptv").await;
+    assert!(empty(&iptv), "{iptv:?}");
+    assert_eq!(iptv[0]["tiles"], json!([]));
+    assert_eq!(
+        get(&kim, "/api/v1/categories?source=iptv").await.1,
+        json!([])
+    );
+    let (s, page) = get(&kim, "/api/v1/categories/science-fiction/rows?source=iptv").await;
+    assert_eq!((s, page["rows"].clone()), (StatusCode::OK, json!([])));
+    // library: what they had before
+    assert_eq!(
+        all_pages(&kim, "type=all&source=library").await,
+        all_pages(&kim, "type=all").await
+    );
+    // IPTV, no libraries
+    let ivy = user(&e, "ivy", vec![], true).await;
+    let lib = all_pages(&ivy, "type=all&source=library").await;
+    assert!(empty(&lib), "{lib:?}");
+    assert_eq!(
+        get(&ivy, "/api/v1/categories?source=library").await.1,
+        json!([])
+    );
+    let iptv = all_pages(&ivy, "type=all&source=iptv").await;
+    assert!(sources_of(&iptv).iter().all(|s| s == "iptv"));
+    assert!(find(&iptv, "The Matrix").is_some());
+    assert!(find(&iptv, "Drama 3").is_none());
 }
 
 /// Budget check against a large catalog (the ticket: first page under 300 ms and 60 KB gzipped

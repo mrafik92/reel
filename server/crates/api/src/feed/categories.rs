@@ -19,6 +19,7 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::{
     Access, FeedRow, FeedRowKind, FeedTile, FeedType, MIN_GENRE_ROW, PAGE_ROWS, PlanRow,
+    SourceFilter,
     catalog::{CatTitle, Catalog},
     genre_slug, hydrate, now_s, parse_cursor, rows_out, take_row,
 };
@@ -221,6 +222,14 @@ fn pair_name(a: &str, b: &str) -> String {
         .unwrap_or_else(|| format!("{a} & {b}"))
 }
 
+/// The user has a title in category `c` from any source (#434).
+fn exists_for(cat: &Catalog, access: &Access, c: Category) -> bool {
+    let new_after = now_s() - NEW_DAYS * 86_400;
+    cat.titles
+        .iter()
+        .any(|t| access.sees_any_source(t) && contains(c, t, new_after))
+}
+
 /// The rows of a category page for one user: every row has 6 to 20 titles, and a title is in at
 /// most two rows of the page.
 fn rows(
@@ -400,6 +409,8 @@ pub struct CategoriesQuery {
     /// `all` (default), `movie` or `show`.
     #[serde(rename = "type")]
     pub kind: Option<String>,
+    /// `all` (default), `library` or `iptv` (#434): only titles with a copy from that source.
+    pub source: Option<String>,
     /// `next` of the previous page (rows only).
     pub cursor: Option<String>,
 }
@@ -430,7 +441,8 @@ pub async fn categories(
     Query(q): Query<CategoriesQuery>,
 ) -> ApiResult<Json<Vec<FeedTile>>> {
     let ft = FeedType::parse(q.kind.as_deref())?;
-    let plan = st.feed.plan(&st, &u, ft).await?;
+    let src = SourceFilter::parse(q.source.as_deref())?;
+    let plan = st.feed.plan(&st, &u, ft, src).await?;
     Ok(Json(plan.tiles.clone()))
 }
 
@@ -449,8 +461,9 @@ pub async fn category_rows(
     Query(q): Query<CategoriesQuery>,
 ) -> ApiResult<Response> {
     let ft = FeedType::parse(q.kind.as_deref())?;
+    let src = SourceFilter::parse(q.source.as_deref())?;
     let offset = parse_cursor(q.cursor.as_deref())?;
-    let plan = st.feed.plan(&st, &u, ft).await?;
+    let plan = st.feed.plan(&st, &u, ft, src).await?;
     let (c, label) = resolve(&plan.cat, &slug).ok_or(ApiError::NotFound)?;
     let day = (now_s() / 86_400) as u64;
     let seed = day ^ (u.id() as u64).rotate_left(23) ^ slug.len() as u64;
@@ -462,7 +475,9 @@ pub async fn category_rows(
         |i| plan.watched.contains(&i),
         seed,
     );
-    if all.is_empty() {
+    // A category the user has titles in, but none from the chosen source (#434), is an empty
+    // page: the client offers the way back to All. One they can't see at all stays a 404.
+    if all.is_empty() && (src == SourceFilter::All || !exists_for(&plan.cat, &plan.access, c)) {
         return Err(ApiError::NotFound);
     }
     let end = (offset + PAGE_ROWS).min(all.len());

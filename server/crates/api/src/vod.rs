@@ -507,6 +507,34 @@ async fn artwork_backdrop(st: &AppState, kind: &str, card: &VodCard) -> ApiResul
     )
 }
 
+/// Width of a title page's backdrop in the API. The web app asks for the step that fits the title
+/// card as it is drawn (`lib/artWidth.ts`), so this is only the default.
+const DETAIL_BACKDROP_W: u32 = 780;
+
+/// A title page's backdrop (#429): the same choice as the feed's ([`crate::feed::pick_backdrop`]),
+/// so the page shows the picture the title had on Home. The library copy's image first (when the
+/// title is also in a library this user sees), then TMDB's, then the provider's.
+async fn title_backdrop(
+    st: &AppState,
+    sg: &reel_auth::UrlSigner,
+    card: &VodCard,
+    tmdb: &[Option<&str>],
+    provider: Option<(TitleKind, i64)>,
+) -> ApiResult<Option<String>> {
+    let library = match card.library_item_id {
+        Some(item) => {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT id FROM media_items WHERE id = ? AND backdrop IS NOT NULL",
+            )
+            .bind(item)
+            .fetch_optional(&st.db)
+            .await?
+        }
+        None => None,
+    };
+    Ok(crate::feed::pick_backdrop(library, tmdb, provider).map(|b| b.url(sg, DETAIL_BACKDROP_W)))
+}
+
 /// Link cards to the same title in the user's local library (by TMDB id).
 async fn attach_library(st: &AppState, u: &AuthUser, cards: &mut [VodCard]) -> ApiResult<()> {
     if cards.iter().all(|c| c.tmdb_id.is_none()) {
@@ -943,9 +971,7 @@ pub async fn vod_movie(
     .await?;
     let sg = st.signer(&u);
     let mut overview: Option<String> = row.get("overview");
-    let mut backdrop = row
-        .get::<Option<String>, _>("backdrop")
-        .map(|_| vod_image(&sg, "movie_backdrop", id));
+    let provider_backdrop = row.get::<Option<String>, _>("backdrop").is_some();
     let mut runtime: Option<i64> = row.get("runtime_s");
     let mut cast: Vec<CastMember> = cast_names(row.get("cast_json"))
         .into_iter()
@@ -957,6 +983,7 @@ pub async fn vod_movie(
         })
         .collect();
     let tmdb = detail_metadata(&st, "movie", &mut card).await?;
+    let mut tmdb_backdrop = None;
     if let Some(tmdb) = tmdb {
         if !tmdb.cast.is_empty() {
             cast = tmdb_cast(&sg, &tmdb);
@@ -964,11 +991,18 @@ pub async fn vod_movie(
         overview = overview
             .filter(|text| !text.trim().is_empty())
             .or(tmdb.overview);
-        backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &tmdb.backdrop, 780));
+        tmdb_backdrop = tmdb.backdrop;
         runtime = runtime.or(tmdb.runtime_s);
     }
     let art_backdrop = artwork_backdrop(&st, "movie", &card).await?;
-    backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &art_backdrop, 780));
+    let backdrop = title_backdrop(
+        &st,
+        &sg,
+        &card,
+        &[tmdb_backdrop.as_deref(), art_backdrop.as_deref()],
+        provider_backdrop.then_some((TitleKind::Movie, id)),
+    )
+    .await?;
     let (versions, preferred_version_id) = versions(&st, u.id(), "movie", id).await?;
     Ok(Json(VodMovieDetail {
         card,
@@ -985,7 +1019,45 @@ pub async fn vod_movie(
     }))
 }
 
-/// A VOD series with seasons and episodes (loaded from the provider on first view).
+/// Width of a TMDB episode still in the API (the episode rows draw it at about 342 px).
+const STILL_W: u32 = 342;
+
+/// How long a series page waits for TMDB's episode details it doesn't have yet (#444). Runs
+/// next to the show's own TMDB lookup ([`vod_ratings::DETAIL_WAIT`]), so it adds no time of its
+/// own unless that one is cached; a longer fetch is kept for the next visit.
+const EPISODES_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// TMDB's episodes of a series matched to TMDB, after bringing the listed seasons up to date
+/// (`reel_metadata::tmdb_episodes`). Empty without a TMDB id; TMDB failures are only logged.
+async fn tmdb_episodes(
+    st: &AppState,
+    tmdb_id: Option<i64>,
+    seasons: &[i64],
+) -> HashMap<(i64, i64), reel_metadata::tmdb_episodes::TmdbEpisode> {
+    let Some(tmdb_id) = tmdb_id.filter(|t| *t > 0) else {
+        return HashMap::new();
+    };
+    if let Err(e) = reel_metadata::tmdb_episodes::refresh(
+        &st.db,
+        st.tmdb.as_ref(),
+        tmdb_id,
+        seasons,
+        EPISODES_WAIT,
+    )
+    .await
+    {
+        tracing::debug!(error = %e, tmdb_id, "TMDB episodes unavailable");
+    }
+    reel_metadata::tmdb_episodes::load(&st.db, tmdb_id)
+        .await
+        .unwrap_or_else(|e| {
+            tracing::debug!(error = %e, tmdb_id, "TMDB episodes could not be read");
+            HashMap::new()
+        })
+}
+
+/// A VOD series with seasons and episodes (loaded from the provider on first view). Episodes
+/// of a series matched to TMDB carry TMDB's name, description, length and still (#444).
 #[utoipa::path(get, path = "/vod/series/{id}", params(("id" = i64, Path, description = "VOD series id")), responses((status = 200, body = VodSeriesDetail), (status = 404, body = ErrorBody)))]
 pub async fn vod_series_detail(
     State(st): State<AppState>,
@@ -1008,9 +1080,7 @@ pub async fn vod_series_detail(
         .await?;
     let sg = st.signer(&u);
     let mut overview: Option<String> = row.get("overview");
-    let mut backdrop = row
-        .get::<Option<String>, _>("backdrop")
-        .map(|_| vod_image(&sg, "series_backdrop", id));
+    let provider_backdrop = row.get::<Option<String>, _>("backdrop").is_some();
     let mut cast: Vec<CastMember> = cast_names(row.get("cast_json"))
         .into_iter()
         .map(|name| CastMember {
@@ -1020,7 +1090,20 @@ pub async fn vod_series_detail(
             person_tmdb_id: None,
         })
         .collect();
-    let tmdb = detail_metadata(&st, "series", &mut card).await?;
+    // TMDB's details of the show and of its episodes, at once: neither waits for the other.
+    let listed_seasons: Vec<i64> =
+        sqlx::query_scalar("SELECT DISTINCT season_no FROM vod_episodes WHERE series_pk = ?")
+            .bind(id)
+            .fetch_all(&st.db)
+            .await?;
+    let show_tmdb_id = card.tmdb_id;
+    let (tmdb, filled) = tokio::join!(
+        detail_metadata(&st, "series", &mut card),
+        tmdb_episodes(&st, show_tmdb_id, &listed_seasons)
+    );
+    let tmdb = tmdb?;
+    let tmdb_eps = filled;
+    let mut tmdb_backdrop = None;
     if let Some(tmdb) = tmdb {
         if !tmdb.cast.is_empty() {
             cast = tmdb_cast(&sg, &tmdb);
@@ -1028,10 +1111,17 @@ pub async fn vod_series_detail(
         overview = overview
             .filter(|text| !text.trim().is_empty())
             .or(tmdb.overview);
-        backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &tmdb.backdrop, 780));
+        tmdb_backdrop = tmdb.backdrop;
     }
     let art_backdrop = artwork_backdrop(&st, "series", &card).await?;
-    backdrop = backdrop.or_else(|| tmdb_image(&sg, "backdrop", &art_backdrop, 780));
+    let backdrop = title_backdrop(
+        &st,
+        &sg,
+        &card,
+        &[tmdb_backdrop.as_deref(), art_backdrop.as_deref()],
+        provider_backdrop.then_some((TitleKind::Series, id)),
+    )
+    .await?;
     let seasons_meta: Vec<(i64, i64, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT rowid, season_no, name, poster FROM vod_seasons WHERE series_pk = ?",
     )
@@ -1053,26 +1143,42 @@ pub async fn vod_series_detail(
     let mut by_season: std::collections::BTreeMap<i64, Vec<VodEpisode>> = Default::default();
     for r in &eps {
         let eid: i64 = r.get("id");
+        let season_no: i64 = r.get("season_no");
+        let episode_no: i64 = r.get("episode_no");
         let pos: Option<f64> = r.get("position_s");
         let dur: Option<f64> = r.get::<Option<f64>, _>("dur").filter(|d| *d > 0.0);
-        by_season
-            .entry(r.get("season_no"))
-            .or_default()
-            .push(VodEpisode {
-                id: eid,
-                episode_no: r.get("episode_no"),
-                title: r.get("title"),
-                overview: r.get("overview"),
-                still_url: r
-                    .get::<Option<String>, _>("still")
-                    .map(|_| vod_image(&sg, "episode_still", eid)),
-                runtime_s: r.get("runtime_s"),
-                progress: match (pos, dur) {
-                    (Some(p), Some(d)) if p > 0.0 => Some((p / d).clamp(0.0, 1.0)),
-                    _ => None,
-                },
-                played: Some(r.get::<i64, _>("played") != 0),
-            });
+        // #444: TMDB's episode (matched by season and number) before the provider's values
+        let t = tmdb_eps
+            .get(&(season_no, episode_no))
+            .filter(|_| episode_no > 0);
+        let provider_title: String = r.get("title");
+        let provider_overview: Option<String> = r
+            .get::<Option<String>, _>("overview")
+            .filter(|o| !o.trim().is_empty());
+        by_season.entry(season_no).or_default().push(VodEpisode {
+            id: eid,
+            episode_no,
+            title: reel_core::episode_title::display(
+                t.and_then(|t| t.name.as_deref()),
+                &provider_title,
+                episode_no,
+            ),
+            overview: provider_overview.or_else(|| t.and_then(|t| t.overview.clone())),
+            still_url: tmdb_image(&sg, "still", &t.and_then(|t| t.still_path.clone()), STILL_W)
+                .or_else(|| {
+                    r.get::<Option<String>, _>("still")
+                        .map(|_| vod_image(&sg, "episode_still", eid))
+                }),
+            runtime_s: r
+                .get::<Option<i64>, _>("runtime_s")
+                .filter(|s| *s > 0)
+                .or_else(|| t.and_then(|t| t.runtime_s)),
+            progress: match (pos, dur) {
+                (Some(p), Some(d)) if p > 0.0 => Some((p / d).clamp(0.0, 1.0)),
+                _ => None,
+            },
+            played: Some(r.get::<i64, _>("played") != 0),
+        });
     }
     let seasons = by_season
         .into_iter()

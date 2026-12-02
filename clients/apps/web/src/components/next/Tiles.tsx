@@ -8,19 +8,23 @@ import { lettering, tilesTrackX, tileX } from "../../lib/tiles";
 /**
  * A category tile's label in its lettering style (#356, design doc §3.3): CSS only, the bundled Inter
  * plus system faces, no images and no font downloads. Sizes are in em of the tile, so a smaller tile
- * (phones) scales its lettering with one font size.
+ * (phones) scales its lettering with one font size. A label too wide for the tile is set on two lines
+ * or a size step smaller (#435, `lettering`); the step is on an outer span because each style sets its
+ * own size on `.ftile__in`.
  */
 export function TileFace(props: { tile: FeedTile }): JSX.Element {
   const l = lettering(props.tile);
   return (
-    <span class="ftile__in" aria-hidden="true">
-      <Show when={l.small && l.smallFirst}>
-        <small>{l.small}</small>
-      </Show>
-      <span class="ftile__main">{l.main}</span>
-      <Show when={l.small && !l.smallFirst}>
-        <small>{l.small}</small>
-      </Show>
+    <span class={l.step ? `ftile__fit ftile__fit--${l.step}` : "ftile__fit"} aria-hidden="true">
+      <span class="ftile__in">
+        <Show when={l.small && l.smallFirst}>
+          <small>{l.small}</small>
+        </Show>
+        <For each={l.lines}>{(line) => <span class="ftile__main">{line}</span>}</For>
+        <Show when={l.small && !l.smallFirst}>
+          <small>{l.small}</small>
+        </Show>
+      </span>
     </span>
   );
 }

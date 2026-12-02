@@ -6,7 +6,7 @@
  * taglines. Rows follow the approved mockups; every badge kind of design doc §7.4 appears somewhere, and
  * some titles are IPTV only.
  */
-import type { FeedApi, FeedType, WireCategoryPage, WireFeed, WireFeedPlay, WireFeedRow, WireFeedTile, WireFeedTitle } from "../feed";
+import type { FeedApi, FeedSource, FeedType, WireCategoryPage, WireFeed, WireFeedPlay, WireFeedRow, WireFeedTile, WireFeedTitle } from "../feed";
 import { ApiError } from "../http";
 import { buildDb, type Rec } from "./fixtures";
 import { vodDb } from "./vod";
@@ -201,6 +201,24 @@ function buildCatalog(): Catalog {
   return { titles, byName };
 }
 
+/**
+ * The catalog as one source shows it (#434), as on the server: only titles with a copy from it, shown
+ * and played from that copy. A title in both keeps the library's sample art either way (the mock IPTV
+ * copy has no picture of its own here); an IPTV series in both has no episode to start, so OK opens it.
+ */
+function bySource(cat: Catalog, source: FeedSource): Catalog {
+  if (source === "all") return cat;
+  const titles: MockTitle[] = [];
+  for (const t of cat.titles) {
+    if (source === "library" && t.source === "iptv") continue;
+    if (source === "iptv" && t.source === "library") continue;
+    if (t.source !== "both") titles.push(t);
+    else if (source === "library") titles.push({ ...t, source: "library", vod_id: null, alt_play: null });
+    else titles.push({ ...t, source: "iptv", item_id: null, content_rating: null, play: t.alt_play ?? null, alt_play: null });
+  }
+  return { titles, byName: new Map(titles.map((t) => [t.title, t])) };
+}
+
 const ORDER = ["rank", "new", "because", "top_rated", "rating", "new_episodes"];
 
 /**
@@ -233,9 +251,9 @@ interface MockState {
   myList: string[];
 }
 
-function state(): MockState {
-  const cat = buildCatalog();
-  const now = Math.max(...cat.titles.map((t) => t.added_at));
+function state(source: FeedSource): MockState {
+  const cat = bySource(buildCatalog(), source);
+  const now = Math.max(0, ...cat.titles.map((t) => t.added_at));
   const badges = new Map<string, WireFeedTitle["badges"]>();
   const add = (name: string, b: WireFeedTitle["badges"][number]) => {
     const t = cat.byName.get(name);
@@ -284,9 +302,13 @@ function continueRow(st: MockState, type: FeedType): MockTitle[] {
     if (!t || !ofType(type)(t)) return;
     const len = t.kind === "show" ? 48 * 60 : t.runtime_s ?? 6000;
     const position = Math.round(len * progress);
-    const play: WireFeedPlay = t.kind === "show"
-      ? { ...(t.play ?? { source: "library", id: t.item_id ?? 0 }), position_s: position, season_no: 1 + (i % 2), episode_no: 3 + i }
-      : { ...(t.play ?? { source: "library", id: t.item_id ?? 0 }), position_s: position };
+    const base: WireFeedPlay | null = t.play ?? (t.item_id != null ? { source: "library", id: t.item_id } : null);
+    // An IPTV series with no episode listed has nothing to resume: OK opens it.
+    const play: WireFeedPlay | null = !base
+      ? null
+      : t.kind === "show"
+        ? { ...base, position_s: position, season_no: 1 + (i % 2), episode_no: 3 + i }
+        : { ...base, position_s: position };
     out.push({ ...present(st, t), progress, remaining_s: len - position, play });
   });
   return out;
@@ -342,8 +364,18 @@ function tiles(st: MockState, type: FeedType): WireFeedTile[] {
   const out = genres.slice(0, 3).map((g) => tile(genreSlug(g), g));
   // A collection needs a row's worth of titles of this type, as on the server: Shows has no Quick watch.
   for (const [slug, label] of COLLECTIONS) if (rankedIn(st, type, collection(st, slug)).length >= MIN_ROW) out.push(tile(slug, label));
-  for (const g of genres.slice(3)) out.push(tile(genreSlug(g), g === "Science Fiction" ? "Sci-Fi" : g === "Thriller" ? "Thrillers" : g));
-  return out;
+  for (const g of genres.slice(3)) out.push(tile(genreSlug(g), g));
+  return typeof location !== "undefined" && new URLSearchParams(location.search).get("mocktiles") === "long" ? longTiles() : out;
+}
+
+/**
+ * `?mocktiles=long` (#435): the longest real labels in every lettering style, to check that none is
+ * clipped. The slugs are made up, so these tiles don't open a category.
+ */
+const LONG_LABELS = ["Science Fiction", "Action & Adventure", "Documentary", "War & Politics"];
+function longTiles(): WireFeedTile[] {
+  const styles = ["wide", "cond", "ext", "stack", "script", "two", "italic", "serif", "mono"];
+  return LONG_LABELS.flatMap((label) => styles.map((style) => ({ slug: `${genreSlug(label)}-${style}`, label, style })));
 }
 
 /** Which titles a computed collection (Quick watch, Top rated, New on Reel) holds. */
@@ -397,16 +429,26 @@ function page<T>(all: T[], cursor?: string | null): { items: T[]; next: string |
 }
 
 export function mockFeedApi(): FeedApi {
-  let st: MockState | undefined;
-  const get = () => (st ??= state());
+  const states = new Map<FeedSource, MockState>();
+  const get = (source: FeedSource = "all") => {
+    let st = states.get(source);
+    if (!st) {
+      st = state(source);
+      states.set(source, st);
+    }
+    return st;
+  };
   return {
-    async home(type, cursor) {
+    async home(type, cursor, source) {
       await latency();
-      const s = get();
+      const s = get(source);
       const rows = homeRows(s, type);
       const p = page(rows, cursor);
       const first = !cursor;
-      const billboard = first
+      // `?mockbillboard=0`: no title has a picture big enough for the billboard (#436), so the
+      // feed sends none and the page starts with the tiles.
+      const noBillboard = typeof location !== "undefined" && new URLSearchParams(location.search).get("mockbillboard") === "0";
+      const billboard = first && !noBillboard
         ? ["The Lantern Coast", "Northbound Nine", "Harbour Lights", "Field Notes", "Meridian"]
             .map((n) => s.cat.byName.get(n))
             .filter((t): t is MockTitle => !!t && ofType(type)(t))
@@ -422,13 +464,18 @@ export function mockFeedApi(): FeedApi {
       };
       return feed;
     },
-    async categories(type) {
+    async categories(type, source) {
       await latency();
-      return tiles(get(), type);
+      return tiles(get(source), type);
     },
-    async categoryRows(slug, type, cursor): Promise<WireCategoryPage> {
+    async categoryRows(slug, type, cursor, source): Promise<WireCategoryPage> {
       await latency();
-      const c = categoryPage(get(), slug, type);
+      const c = categoryPage(get(source), slug, type);
+      // A category with titles, but none from the chosen source, is an empty page, as on the server.
+      if (source && source !== "all" && (!c || !c.rows.length)) {
+        const any = categoryPage(get(), slug, type);
+        if (any && any.rows.length) return { slug, label: any.label, style: styleOf(slug), rows: [], next: null };
+      }
       if (!c || !c.rows.length) throw new ApiError(404, "category not found");
       const p = page(c.rows, cursor);
       return { slug, label: c.label, style: styleOf(slug), rows: p.items, next: p.next };
