@@ -403,6 +403,23 @@ describe("status reports (design §3.4)", () => {
     expect(server.of("status").pop()).toMatchObject({ ready: true, buffering: false, pos: 900 });
   });
 
+  test("a seek that lands while the data is still loading is ready once buffering ends, paused (#388)", async () => {
+    const { t, server, player, state } = await joinedPlaying();
+    await player.load("x");
+    player.realistic = true;
+    player.seekDelayMs = 1000;
+    await t.advance(300);
+    server.sent = [];
+    // Someone seeks while the room plays: the server waits for everyone at 900 s. This player
+    // pauses and seeks; its one `timeupdate` comes while it is still loading, and then only
+    // `buffering: false` (a paused `<video>` raises no further `timeupdate`).
+    state({ state: "waiting", waiting_for: ["m1", "m2"], position_s: 900, rev: 2 });
+    await t.advance(10);
+    expect(player.calls).toContain("seek:900.00");
+    await t.advance(1500);
+    expect(server.of("status").pop()).toMatchObject({ ready: true, buffering: false, pos: 900 });
+  });
+
   test("a blip under 250 ms is never reported as buffering", async () => {
     const { t, server, player } = await joinedPlaying();
     player.ev.emit("buffering", true);

@@ -286,6 +286,18 @@ export default function SettingsPlayback(): JSX.Element {
               />
             </div>
           </Panel>
+
+          <Panel title="Watch together" icon="users">
+            <div class="prefs__toggles">
+              <Toggle
+                label="Mute invites"
+                hint="People can still invite you, but no invite card pops up. Join with the room code or link they send you instead."
+                checked={!!cur().mute_watch_invites}
+                disabled={off()}
+                onChange={(v) => change({ mute_watch_invites: v })}
+              />
+            </div>
+          </Panel>
         </div>
 
         <aside class="prefs__side" aria-label="What this means">

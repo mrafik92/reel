@@ -676,8 +676,21 @@ export class RoomSync {
     } else {
       this.clearStall();
       this.lastAt = this.t.now();
+      this.seekLandedPaused();
     }
     this.statusChanged();
+  }
+
+  /**
+   * A paused player's seek can report its new spot while the data is still loading, and then never
+   * again (a paused `<video>` raises no more `timeupdate`): once the loading ends, it has landed if
+   * it is at the seek's target (#388).
+   */
+  private seekLandedPaused(): void {
+    const s = this.seekInFlight;
+    if (!s || this.localPlaying || !this.hasPos) return;
+    const pos = this.localPos();
+    if (pos !== undefined && Math.abs(pos - s.to) < 0.5) this.seekInFlight = undefined;
   }
 
   private clearStall(): void {

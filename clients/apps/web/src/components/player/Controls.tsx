@@ -1,4 +1,4 @@
-import { createMemo, createSignal, onCleanup, Show, type JSX } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { formatClock, Icon, mediaUrl, type IconName } from "@reel/ui";
 import { TV } from "../../lib/mode";
 import { volumeIcon } from "../../lib/playerChrome";
@@ -54,6 +54,8 @@ export function Scrubber(props: {
   thumbAt?: (t: number) => TrickplayFrame | undefined;
   api?: (a: ScrubberApi) => void;
   label?: string;
+  /** Small dots over the bar, e.g. where the other members of a watch-together room are (#388). */
+  marks?: { at: number; color: string; label: string }[];
 }): JSX.Element {
   let bar!: HTMLDivElement;
   let tip: HTMLDivElement | undefined;
@@ -205,6 +207,9 @@ export function Scrubber(props: {
           </Show>
           <i class="pscrub__fill" style={{ width: `${pct(shown())}%` }} />
         </div>
+        <For each={props.marks ?? []}>
+          {(m) => <i class="pscrub__mark" style={{ left: `${pct(m.at)}%`, "background-color": m.color }} title={m.label} />}
+        </For>
         <span class="pscrub__thumb" style={{ left: `${pct(shown())}%` }} />
         <Show when={tipTime() != null}>
           <div ref={tip} class="pscrub__tip" classList={{ "has-frame": showFrame() }} style={{ left: `${tipLeft()}px` }} aria-hidden="true">

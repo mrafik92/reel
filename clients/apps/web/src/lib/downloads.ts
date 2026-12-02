@@ -1,10 +1,11 @@
 import { createMemo, createRoot, createSignal } from "solid-js";
 import { createDownloadProgressStore, getServerUrl, onServerUrlChange, type DownloadProgress, type ProgressEventSource } from "@reel/ui";
 import { ReelEvents, type RequestProgressEvent, type ReelEvent } from "@reel/sdk";
-import { api, backend, getToken, invalidate, type DiscoverCard, type DownloadItem, type DownloadsEvent, type ProgressDto, type RequestDto } from "../api";
+import { api, backend, getToken, invalidate, type DiscoverCard, type DownloadItem, type DownloadsEvent, type ProgressDto, type RequestDto, type WatchInviteEvent } from "../api";
 import { MOCK } from "./mode";
 import { groupDownloads, manualImportInfo } from "./downloadGroups";
 import { onResume } from "./connection";
+import { noteWatchInvite } from "./watchInvites";
 
 /**
  * App-wide download progress (SPEC §7.1). One store keyed by tmdb_id, fed by
@@ -143,6 +144,11 @@ export const queueSummary = createRoot(() =>
 );
 
 function dispatch(e: ReelEvent): void {
+  // Watch together (#376): an invite for this user.
+  if ((e as unknown as WatchInviteEvent).type === "watch_invite") {
+    noteWatchInvite(e as unknown as WatchInviteEvent);
+    return;
+  }
   if ((e as unknown as DownloadsEvent).type === "downloads") {
     lastPush = Date.now();
     setQueueItems((e as unknown as DownloadsEvent).items);

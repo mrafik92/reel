@@ -13,6 +13,7 @@ import type { DownloadItem } from "../types";
 import { enrichSummaries, genreCounts, lanes, libraryRecs, matches, searchAll, sortRecs } from "./browse";
 import { searchVod, vodIdsFor } from "./vod";
 import { mockAdaptive, mockQuality, mockSelected, mockUserCap } from "./select";
+import { createMockWatch } from "./watch";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const latency = () => sleep(120 + Math.random() * 220);
@@ -278,8 +279,18 @@ export function createMockApi(): MockApi {
   };
 
   let detectSkips = true;
+  // Watch together (#376): the REST half; the room itself is `MockRoom` (lib/watch.ts).
+  const watch = createMockWatch({
+    inviteTitle: () => {
+      const film = libFilms.find((r) => r.summary.kind === "movie");
+      return film ? { fileId: film.summary.id * 10 + 1, itemId: film.summary.id, title: film.summary.title } : undefined;
+    },
+    titleOf: (itemId) => db.byId.get(itemId)?.summary.title ?? "Untitled",
+    emit: (e) => handlers.forEach((h) => h(e)),
+  });
   const api: MockApi = {
     mock: true,
+    ...watch,
     events: {
       on(_type, h) {
         handlers.add(h);

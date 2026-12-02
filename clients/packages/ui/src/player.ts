@@ -131,6 +131,9 @@ function wireVideoEvents(v: HTMLVideoElement, ev: Emitter, onMediaError?: () => 
   v.addEventListener("ended", () => ev.emit("ended", undefined));
   v.addEventListener("waiting", () => ev.emit("buffering", true));
   v.addEventListener("playing", () => ev.emit("buffering", false));
+  // A stall that ends while paused (a watch-together room paused this player mid-seek, #388) raises
+  // no `playing`: `canplay` says the data is there again.
+  v.addEventListener("canplay", () => ev.emit("buffering", false));
   v.addEventListener("loadedmetadata", () => ev.emit("ready", { durationSec: v.duration || 0 }));
   v.addEventListener("progress", () => {
     const b = v.buffered;

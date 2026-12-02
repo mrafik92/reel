@@ -41,6 +41,13 @@ import { CastSheet } from "../components/casting/CastSheet";
 import { CastRemote } from "../components/casting/CastRemote";
 import { getServerUrl } from "@reel/ui";
 import { FullscreenHost, leaveFullscreen, playerFullscreen } from "../lib/fullscreen";
+import {
+  activeRoom, consumeAutoplay, dismissRoomEnded, leaveRoom, onRoomTitle, roomEnded, roomSnapshot, roomToast, setRoomPosition,
+  type ActiveRoom,
+} from "../lib/watch";
+import { endedText, formatRoomCode } from "../lib/watchText";
+import { RoomBody, RoomPanel, RoomPill, RoomToastView, WaitingCard, copyRoomLink, scrubberMarks } from "../components/watch/Room";
+import { WatchStartSheet } from "../components/watch/WatchStartSheet";
 
 /** How long the session Safari first gave an AirPlay TV outlives the switch to the TV's own (#381). */
 const AIRPLAY_HANDOVER_MS = 30_000;
@@ -54,6 +61,14 @@ export default function Player(): JSX.Element {
   // Full screen lives on this wrapper, which outlives the episode swap below (#247).
   let host: HTMLDivElement | undefined;
   onCleanup(() => leaveFullscreen(document));
+  // Watch together (#388): the room moved to the next episode, so open it here (the player below
+  // is keyed on the item and starts at the room's position). Leaving the player leaves the room.
+  const navigate = useNavigate();
+  const offTitle = onRoomTitle((r) => navigate(toPath(href(`/play/${r.item_id}?file=${r.file_id}`)), { replace: true }));
+  onCleanup(() => {
+    offTitle();
+    leaveRoom();
+  });
   return (
     <div class="player" ref={host}>
       <FullscreenHost.Provider value={() => host}>
@@ -127,6 +142,15 @@ export interface PlaySource {
 
 export function PlayerView(props: { item: ItemDetail; source?: PlaySource; startup?: StartupTiming }): JSX.Element {
   const navigate = useNavigate();
+  /**
+   * Watch together (#388): the room this player follows. Library titles only (D3): IPTV on-demand
+   * (`source`) never joins one. In a room the viewer's play, pause, seeks, skips and next go through
+   * `RoomSync`, which drives this player's adapter; audio, subtitles and quality stay this player's.
+   */
+  const room = (): ActiveRoom | undefined => (props.source ? undefined : activeRoom());
+  const rsnap = () => (room() ? roomSnapshot() : undefined);
+  const [roomPanel, setRoomPanel] = createSignal(false);
+  const [startSheet, setStartSheet] = createSignal(false);
   const [search, setSearch] = useSearchParams<{ file?: string; start?: string; t?: string; audio?: string; sub?: string; cast?: string }>();
   const file: MediaFile | undefined =
     props.item.files.find((f) => String(f.id) === search.file) ?? props.item.files[0];
@@ -238,7 +262,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     setVisible(true);
     if (hideTimer) clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
-      if (playing() && !picker() && scrub() == null && !info() && !quick() && !castSheet() && !speedSheet() && !qualitySheet()) setVisible(false);
+      if (playing() && !picker() && scrub() == null && !info() && !quick() && !castSheet() && !speedSheet() && !qualitySheet() && !roomPanel() && !startSheet()) setVisible(false);
     }, HIDE_AFTER);
   };
 
@@ -289,11 +313,15 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       void start(pos());
       return;
     }
-    adapter?.play().catch(() => undefined);
+    const r = room();
+    if (r) r.sync.play();
+    else adapter?.play().catch(() => undefined);
   };
   const userPause = () => {
     held = true;
-    adapter?.pause();
+    const r = room();
+    if (r) r.sync.pause();
+    else adapter?.pause();
   };
   const endSession = (keepalive = false) => {
     const s = session();
@@ -329,6 +357,9 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     initialTiming = false;
     const trace = timing;
     trace?.mark("decide");
+    // In a room every (re)start opens where the room is now; `RoomSync` then keeps it there.
+    const r0 = room();
+    if (r0) at = r0.sync.targetPosition() ?? at;
     setError(undefined);
     // The clock shows the start point until the first timeupdate (slow starts, remote seek).
     setPos(at);
@@ -450,8 +481,17 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       const variants = isAdaptive(d)
         ? { start: d.start_variant ?? undefined, estimateBps: est ? est * 1000 : undefined, select: select ?? undefined }
         : undefined;
-      await a.load(mediaUrl(d.url)!, { startPositionSec: at || undefined, autoplay: !held, textTracks, variants });
-      if (held) {
+      const r = room();
+      const loading = a.load(mediaUrl(d.url)!, {
+        startPositionSec: at || undefined,
+        autoplay: r ? r.sync.snapshot.room?.state === "playing" : !held,
+        textTracks,
+        variants,
+      });
+      // The room follows this adapter from the start, so it sees the load's `ready`.
+      attachRoom();
+      await loading;
+      if (held && !r) {
         setPlaying(false);
         setBuffering(false);
         setRecovering(undefined);
@@ -494,7 +534,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         // Stale resume point past the real end (file replaced, bad progress) → start over.
         if (first && t.durationSec && isFinite(t.durationSec)) {
           first = false;
-          if (startAt > 0 && startAt >= t.durationSec - 5) {
+          if (startAt > 0 && startAt >= t.durationSec - 5 && !room()) {
             a.seek(0);
             a.play().catch(() => undefined);
           }
@@ -987,7 +1027,10 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   const seekTo = (t: number) => {
     if (adapter) {
       stalls.settle();
-      adapter.seek(t);
+      const r = room();
+      // A seek in a room is for everyone: it goes through the room, which moves this player too.
+      if (r) r.sync.seek(t);
+      else adapter.seek(t);
       setPos(t);
     }
     poke();
@@ -1047,8 +1090,66 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   );
   const playNext = () => {
     const n = nextEp();
-    if (n) navigate(toPath(playHref(n, { fromStart: !n.progress })), { replace: true });
+    const r = room();
+    // In a room the next episode is for everyone; the room's new state opens it here (`onRoomTitle`).
+    if (r) r.sync.next();
+    else if (n) navigate(toPath(playHref(n, { fromStart: !n.progress })), { replace: true });
   };
+
+  // ---- watch together (#388) -------------------------------------------------------------------
+  /** The room and adapter `RoomSync` follows now: each new session's adapter is attached again. */
+  let attached: { room: ActiveRoom; adapter: PlayerAdapter } | undefined;
+  function attachRoom(): void {
+    const r = room();
+    if (!r || !adapter || !file || cast()) return;
+    if (attached && attached.room === r && attached.adapter === adapter) return;
+    r.sync.attach(adapter, Number(file.id));
+    attached = { room: r, adapter };
+  }
+  createEffect(() => {
+    const r = room();
+    if (!r) {
+      attached = undefined;
+      return;
+    }
+    // A room plays at 1× for everyone (design doc §3.5): the speed menu is hidden in one.
+    if (speed() !== 1) {
+      setSpeed(1);
+      if (video) video.defaultPlaybackRate = 1;
+    }
+    attachRoom();
+  });
+  // Another title than the room's (opened by hand): that's leaving the room.
+  if (!props.source && activeRoom() && file) {
+    const r = activeRoom()!;
+    const roomFile = r.sync.snapshot.room?.file_id ?? r.fileId;
+    if (roomFile !== Number(file.id)) leaveRoom();
+  }
+  // The host pressed Start: the room was made paused, so play it once it's open here.
+  createEffect(() => {
+    const r = room();
+    const sn = rsnap();
+    if (!r || !sn || sn.connection !== "open" || !session() || !r.autoplay) return;
+    if (consumeAutoplay(r) && sn.room?.state === "paused") r.sync.play();
+  });
+  // The room ended for this player (removed, lost access, server restart): it keeps playing alone.
+  createEffect(() => {
+    const e = roomEnded();
+    if (!e || props.source) return;
+    toast(endedText(e.reason, e.nextEpisode), e.reason === "closed" || e.reason === "restart" ? "info" : "error", 8000);
+    dismissRoomEnded();
+    setRoomPanel(false);
+  });
+  const waiting = () => rsnap()?.room?.state === "waiting" && !cast();
+  const leaveFromPanel = () => {
+    setRoomPanel(false);
+    leaveRoom();
+    toast("You left the room. You keep watching on your own.");
+    if (playBtn) focusElement(playBtn, { smooth: false });
+  };
+  /** Phones held upright: the picture on top and the room under it (design doc §5.3). */
+  const upright = createUprightPhone();
+  const split = () => !!room() && upright();
 
   // ---- skip intro / credits (#23): the cue shows the controls; on TV the remote lands on it ----
   let skipBtn: HTMLButtonElement | undefined;
@@ -1084,7 +1185,12 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       void api.setPlayed(props.item.id, true).catch(() => undefined);
       playNext();
     } else {
-      seekTo(marker.end_s);
+      const r = room();
+      // A skip in a room is a seek the others see as "skipped the intro".
+      if (r && adapter) {
+        r.sync.skip(marker.end_s, marker.kind === "credits" ? "credits" : "intro");
+        setPos(marker.end_s);
+      } else seekTo(marker.end_s);
       if (playBtn) focusElement(playBtn, { smooth: false });
     }
   };
@@ -1229,6 +1335,9 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     });
     focusElement(playBtn, { smooth: false });
     poke();
+    // Watch together: the room reads the playhead straight from the element (AVPlay doesn't drive it).
+    setRoomPosition(() => (adapter && !nativePlane() ? video.currentTime : undefined));
+    onCleanup(() => setRoomPosition(undefined));
     // Volume survives sessions on this device; the element reports changes from anywhere.
     applyVolume(volume(), false);
     const onVol = () => {
@@ -1237,6 +1346,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     };
     // A new source resets the rate: keep the chosen speed.
     const onRate = () => {
+      // In a room `RoomSync` owns the rate (1, or its 0.95 / 1.05 correction).
+      if (room()) return;
       if (htmlVideo() && video.playbackRate !== speed()) {
         video.defaultPlaybackRate = speed();
         video.playbackRate = speed();
@@ -1258,7 +1369,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     }, TICK_MS);
 
     const onKey = (e: KeyboardEvent) => {
-      if (picker() || castSheet() || speedSheet() || qualitySheet()) return;
+      if (picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet()) return;
       const k = e.key;
       const c = cast();
       if (c) {
@@ -1364,7 +1475,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       return true;
     });
     const offBack = onBack(() => {
-      if (picker() || castSheet() || speedSheet() || qualitySheet()) return false;
+      if (picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet()) return false;
       // Back peels one layer at a time: seek preview → info → controls → leave.
       if (scrubApi?.cancel()) {
         poke();
@@ -1457,10 +1568,13 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         "is-paused": !playing(),
         "is-native-plane": nativePlane(),
         "is-seekmode": scrub() != null,
+        "is-room": !!room(),
+        "is-room-split": split(),
+        "is-waiting": waiting(),
       }}
       onMouseMove={poke}
       onMouseLeave={() => {
-        if (!playing() || picker() || castSheet() || speedSheet() || qualitySheet()) return;
+        if (!playing() || picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet()) return;
         if (hideTimer) clearTimeout(hideTimer);
         hideTimer = setTimeout(() => playing() && scrub() == null && setVisible(false), 700);
       }}
@@ -1480,6 +1594,13 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       />
 
       <Osd osd={osd()} />
+      {/* Watch together (#388): one toast per action, at the top, for 3 s; the waiting card. */}
+      <Show when={room() && roomToast()} keyed>
+        {(t) => <RoomToastView toast={t} />}
+      </Show>
+      <Show when={waiting() && rsnap()}>
+        {(sn) => <WaitingCard snap={sn()} onPlayWithout={() => room()?.sync.playWithout()} />}
+      </Show>
       <Show when={ripple()} keyed>
         {(r) => (
           <div class="pripple" classList={{ "pripple--back": r.total < 0 }} aria-hidden="true">
@@ -1584,11 +1705,14 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
           <CtlButton icon="back" label="Back" onClick={exit} />
           <div class="pc__titles">
             <h1 class="pc__title">{heading().title}</h1>
-            <Show when={heading().line}>
-              <p class="pc__line">{heading().line}</p>
+            <Show when={heading().line || room()}>
+              <p class="pc__line">{[heading().line, room() ? "Watching together" : ""].filter(Boolean).join(" · ")}</p>
             </Show>
           </div>
           <div class="pc__meta">
+            <Show when={rsnap()}>
+              {(sn) => <RoomPill snap={sn()} onClick={() => setRoomPanel(true)} />}
+            </Show>
             <Show when={endsAt()}>
               <span class="pc__ends">Ends at {endsAt()}</span>
             </Show>
@@ -1605,8 +1729,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                 {modeLabel()}
               </button>
             </Show>
-            {/* Phones have no room for it in the bottom row. */}
-            <Show when={!TV}>
+            {/* Phones have no room for it in the bottom row. Casting in a room is #390. */}
+            <Show when={!TV && !room()}>
               <CtlButton
                 class="pc__cast pc__cast--top"
                 icon={airplaying() ? "airplay" : "cast"}
@@ -1641,6 +1765,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
           <Scrubber
             position={pos()}
             duration={dur()}
+            marks={scrubberMarks(rsnap())}
             buffered={bufferedEnd()}
             onSeek={seekTo}
             thumbAt={(time) => frameAt(trickplay.latest, time)}
@@ -1694,7 +1819,14 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                   onClick={() => session() && setQualitySheet(true)}
                 />
               </Show>
-              <Show when={htmlVideo()}>
+              <Show when={room()}>
+                <CtlButton class="pc__room" icon="users" label="Watch together: the room" text="Room" active={roomPanel()} onClick={() => setRoomPanel(true)} />
+              </Show>
+              <Show when={!room() && !props.source && !cast() && file}>
+                <CtlButton class="pc__together" icon="users" label="Watch together" onClick={() => setStartSheet(true)} />
+              </Show>
+              {/* A room plays at 1× for everyone (§3.5). */}
+              <Show when={htmlVideo() && !room()}>
                 <CtlButton
                   class="pc__speed"
                   icon="speed"
@@ -1705,7 +1837,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                   onClick={() => setSpeedSheet(true)}
                 />
               </Show>
-              <Show when={!TV}>
+              <Show when={!TV && !room()}>
                 <CtlButton
                   class="pc__cast"
                   icon={airplaying() ? "airplay" : "cast"}
@@ -1727,6 +1859,47 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
           </div>
         </div>
       </div>
+
+      <Show when={roomPanel() && room() && rsnap()}>
+        <RoomPanel
+          room={room()!}
+          snap={rsnap()!}
+          fileId={Number(file!.id)}
+          onLeave={leaveFromPanel}
+          onClose={() => {
+            setRoomPanel(false);
+            poke();
+          }}
+        />
+      </Show>
+
+      <Show when={startSheet()}>
+        <WatchStartSheet
+          itemId={Number(props.item.id)}
+          positionS={pos()}
+          onStarted={() => setStartSheet(false)}
+          onClose={() => {
+            setStartSheet(false);
+            poke();
+          }}
+        />
+      </Show>
+
+      {/* Phones held upright in a room: the room's people and activity under the picture. */}
+      <Show when={split() && room() && rsnap()}>
+        <section class="wt-phone" aria-label="Watch together" data-nav-group>
+          <div class="wt-phone__head">
+            <div class="wt-phone__titles">
+              <h2 class="wt-phone__title">{heading().title}</h2>
+              <p class="wt-phone__line">Watching together · {rsnap()!.members.length === 1 ? "1 person" : `${rsnap()!.members.length} people`}</p>
+            </div>
+            <button type="button" class="btn wt-phone__code" aria-label="Copy the room link" onClick={() => void copyRoomLink(room()!.code)}>
+              <Icon name="copy" /> <span>{formatRoomCode(room()!.code)}</span>
+            </button>
+          </div>
+          <RoomBody room={room()!} snap={rsnap()!} fileId={Number(file!.id)} bare onLeave={leaveFromPanel} />
+        </section>
+      </Show>
 
       <Show when={qualitySheet()}>
         <Sheet
@@ -2006,4 +2179,16 @@ function StreamInfo(props: {
       <p class="stream-info__hint"><span class="keycap">i</span> or <span class="keycap">Back</span> to close</p>
     </aside>
   );
+}
+
+/** A phone held upright (never on TV): the room layout puts the picture on top (#388). */
+function createUprightPhone(): () => boolean {
+  if (TV || typeof window.matchMedia !== "function") return () => false;
+  const mq = window.matchMedia("(max-width: 760px) and (orientation: portrait)");
+  const [v, setV] = createSignal(mq.matches);
+  const on = () => setV(mq.matches);
+  // `addListener`: MediaQueryList is an EventTarget only from Chromium 79 / Safari 14.
+  mq.addListener(on);
+  onCleanup(() => mq.removeListener(on));
+  return v;
 }
