@@ -367,7 +367,11 @@ async fn rows_and_paging() {
         .map(|r| r["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["continue", "my-list", "new", "genre-drama"]);
-    assert_eq!(first["tiles"], json!([]));
+    // tiles (#351): only New on Reel has enough titles in this small catalog
+    assert_eq!(
+        first["tiles"],
+        json!([{"slug": "new", "label": "New on Reel", "style": "two"}])
+    );
     let billboard = first["billboard"].as_array().unwrap();
     assert!(!billboard.is_empty() && billboard.len() <= 5);
     for t in billboard {
@@ -624,6 +628,216 @@ async fn feed_is_gzipped() {
     assert!(res.headers().get(header::CONTENT_ENCODING).is_none());
 }
 
+/// Science fiction: 7 library films (genre "Science Fiction", 1970s–2020s, 95 min) and 9 IPTV
+/// films tagged "Sci-Fi", six of them also "Action"; 12 IPTV westerns (rated 8.5, 200 votes).
+async fn seed_categories(e: &Env) {
+    for n in 0..7i64 {
+        sqlx::query(
+            "INSERT INTO media_items (id, library_id, kind, title, year, rating, runtime_s, poster, \
+             added_at) VALUES (?, 1, 'movie', ?, ?, 7.0, 5700, '/p.jpg', unixepoch() - 86400 * 90)",
+        )
+        .bind(100 + n)
+        .bind(format!("Space {n}"))
+        .bind(1975 + n * 8)
+        .execute(&e.db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO item_genres VALUES (?, 1)")
+            .bind(100 + n)
+            .execute(&e.db)
+            .await
+            .unwrap();
+    }
+    for n in 0..9i64 {
+        sqlx::query(
+            "INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, year, genres, \
+             poster, rating, added_at) VALUES (?, 1, ?, ?, ?, 2001, ?, 'http://i/x', 6.5, \
+             unixepoch() - 86400 * 90)",
+        )
+        .bind(300 + n)
+        .bind(3000 + n)
+        .bind(format!("Orbit {n}"))
+        .bind(format!("orbit {n}"))
+        .bind(if n < 6 { "Sci-Fi, Action" } else { "Sci-Fi" })
+        .execute(&e.db)
+        .await
+        .unwrap();
+    }
+    for n in 0..12i64 {
+        sqlx::query(
+            "INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, year, genres, \
+             poster, rating, added_at, tmdb_id) VALUES (?, 1, ?, ?, ?, 1960, 'Western', 'http://i/w', \
+             8.5, unixepoch() - 86400 * 90, ?)",
+        )
+        .bind(400 + n)
+        .bind(4000 + n)
+        .bind(format!("Dust {n}"))
+        .bind(format!("dust {n}"))
+        .bind(7000 + n)
+        .execute(&e.db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO vod_tmdb_ratings (kind, tmdb_id, score, vote_count, fetched_at) \
+             VALUES ('movie', ?, 8.5, 200, unixepoch())",
+        )
+        .bind(7000 + n)
+        .execute(&e.db)
+        .await
+        .unwrap();
+    }
+}
+
+fn slugs(v: &Value) -> Vec<String> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["slug"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn category_tiles_merge_genres_and_follow_what_you_watch() {
+    let e = env(None).await;
+    seed_categories(&e).await;
+    let (s, tiles) = get(&e.admin, "/api/v1/categories").await;
+    assert_eq!(s, 200, "{tiles}");
+    // Science Fiction: 7 + 9 + The Matrix + Dark; Western 12; the collections after the first three genres
+    assert_eq!(
+        slugs(&tiles),
+        [
+            "science-fiction",
+            "western",
+            "quick-watch",
+            "top-rated",
+            "new"
+        ]
+    );
+    assert_eq!(
+        tiles[0],
+        json!({"slug": "science-fiction", "label": "Science Fiction", "style": "italic"})
+    );
+    // the feed carries the same tiles
+    let (_, feed) = get(&e.admin, "/api/v1/home/feed").await;
+    assert_eq!(feed["tiles"], tiles);
+    // watching a western puts westerns first
+    sqlx::query(
+        "INSERT INTO vod_watch (user_id, kind, item_id, position_s, played, last_played_at) \
+         VALUES (1, 'movie', 400, 0, 1, unixepoch())",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    e.state.feed.invalidate(1);
+    let (_, tiles) = get(&e.admin, "/api/v1/categories").await;
+    assert_eq!(slugs(&tiles)[..2], ["western", "science-fiction"]);
+    // shows only: no genre has enough series
+    let (_, tiles) = get(&e.admin, "/api/v1/categories?type=show").await;
+    assert!(!slugs(&tiles).contains(&"science-fiction".to_string()));
+}
+
+#[tokio::test]
+async fn category_rows_have_6_to_20_titles_and_repeat_a_title_at_most_twice() {
+    let e = env(None).await;
+    seed_categories(&e).await;
+    let mut rows_seen: Vec<Value> = vec![];
+    let mut cursor: Option<String> = None;
+    loop {
+        let uri = match &cursor {
+            Some(c) => format!("/api/v1/categories/science-fiction/rows?cursor={c}"),
+            None => "/api/v1/categories/science-fiction/rows".into(),
+        };
+        let (s, page) = get(&e.admin, &uri).await;
+        assert_eq!(s, 200, "{page}");
+        assert_eq!(page["label"], "Science Fiction");
+        assert_eq!(page["style"], "italic");
+        rows_seen.extend(page["rows"].as_array().unwrap().clone());
+        cursor = page["next"].as_str().map(str::to_string);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    let ids: Vec<&str> = rows_seen
+        .iter()
+        .map(|r| r["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids[..2], ["films", "pair-action"], "{ids:?}");
+    assert_eq!(rows_seen[0]["title"], "Sci-fi films");
+    assert_eq!(rows_seen[1]["title"], "Sci-fi action");
+    assert!(
+        ids.contains(&"new")
+            || ids.contains(&"top-rated")
+            || ids.iter().any(|i| i.starts_with("decade-"))
+    );
+    let mut count: std::collections::HashMap<String, usize> = Default::default();
+    for r in &rows_seen {
+        assert_eq!(r["kind"], "category");
+        let n = r["items"].as_array().unwrap().len();
+        assert!((6..=20).contains(&n), "{}: {n} titles", r["id"]);
+        for t in r["items"].as_array().unwrap() {
+            *count.entry(t["key"].to_string()).or_default() += 1;
+        }
+    }
+    assert!(count.values().all(|n| *n <= 2), "{count:?}");
+    // library and IPTV titles together, merged by name
+    let films = rows_seen[0]["items"].as_array().unwrap();
+    assert!(films.iter().any(|t| t["source"] == "library"));
+    assert!(films.iter().any(|t| t["source"] == "iptv"));
+
+    // collections and unknown slugs
+    let (s, quick) = get(&e.admin, "/api/v1/categories/quick-watch/rows").await;
+    assert_eq!(s, 200, "{quick}");
+    for r in quick["rows"].as_array().unwrap() {
+        for t in r["items"].as_array().unwrap() {
+            assert_eq!(t["kind"], "movie");
+            assert!(t["runtime_s"].as_i64().unwrap() <= 6000, "{t}");
+        }
+    }
+    let (s, top) = get(&e.admin, "/api/v1/categories/top-rated/rows").await;
+    assert_eq!(s, 200);
+    assert!(
+        top["rows"][0]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|t| t["rating"].as_f64().unwrap() >= 8.0)
+    );
+    assert_eq!(get(&e.admin, "/api/v1/categories/nope/rows").await.0, 404);
+    assert_eq!(
+        get(&e.admin, "/api/v1/categories/western/rows?cursor=x")
+            .await
+            .0,
+        400
+    );
+}
+
+#[tokio::test]
+async fn categories_respect_restricted_users() {
+    let e = env(None).await;
+    seed_categories(&e).await;
+    let kim = user(&e, "kim", vec![1, 2], false).await;
+    let (s, tiles) = get(&kim, "/api/v1/categories").await;
+    assert_eq!(s, 200);
+    // IPTV westerns and sci-fi are out: no genre has 12 library titles
+    assert!(
+        !slugs(&tiles)
+            .iter()
+            .any(|s| s == "western" || s == "science-fiction")
+    );
+    let (s, page) = get(&kim, "/api/v1/categories/science-fiction/rows").await;
+    assert_eq!(s, 200, "{page}");
+    for r in page["rows"].as_array().unwrap() {
+        for t in r["items"].as_array().unwrap() {
+            assert_eq!(t["source"], "library", "{t}");
+        }
+    }
+    assert_eq!(get(&kim, "/api/v1/categories/western/rows").await.0, 404);
+    assert_eq!(
+        get(&app(e.state.clone()), "/api/v1/categories").await.0,
+        401
+    );
+}
+
 /// Budget check against a large catalog (the ticket: first page under 300 ms and 60 KB gzipped
 /// on the server). Run with
 /// `cargo test --release -p reel-api --test feed -- --ignored --nocapture large_catalog`.
@@ -710,30 +924,33 @@ async fn large_catalog_budget() {
         enc.write_all(v).unwrap();
         enc.finish().unwrap().len()
     };
-    for (label, query) in [
-        ("cold", "type=all"),
-        ("warm catalog", "type=movie"),
-        ("cached", "type=movie"),
+    for (label, uri) in [
+        ("feed, cold", "/api/v1/home/feed?type=all"),
+        ("feed, warm catalog", "/api/v1/home/feed?type=movie"),
+        ("feed, cached", "/api/v1/home/feed?type=movie"),
+        ("categories", "/api/v1/categories?type=show"),
+        ("drama rows", "/api/v1/categories/drama/rows"),
+        (
+            "drama rows, page 2",
+            "/api/v1/categories/drama/rows?cursor=4",
+        ),
+        ("new rows", "/api/v1/categories/new/rows"),
     ] {
         let t = Instant::now();
         let res = e
             .admin
             .clone()
-            .oneshot(
-                Request::get(format!("/api/v1/home/feed?{query}"))
-                    .body(Body::empty())
-                    .unwrap(),
-            )
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
             .await
             .unwrap();
         let body = res.into_body().collect().await.unwrap().to_bytes();
         let ms = t.elapsed().as_millis();
         let v: Value = serde_json::from_slice(&body).unwrap();
         println!(
-            "{label}: {ms} ms, {} KB raw, {} KB gzip, {} rows on the page",
+            "{label}: {ms} ms, {} KB raw, {} KB gzip, {} rows",
             body.len() / 1024,
             gz(&body) / 1024,
-            v["rows"].as_array().unwrap().len()
+            v["rows"].as_array().map_or(0, Vec::len)
         );
         assert!(gz(&body) < 60 * 1024);
     }

@@ -1092,6 +1092,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Category tiles in order: the genres you watch most, then the biggest, with Quick watch, Top
+         *     rated and New on Reel after the first three. Library and IPTV genres are merged by name.
+         */
+        get: operations["categories"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/categories/{slug}/rows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The rows of a category page: films, series, pairs with other genres ("Romantic comedies"),
+         *     top rated, new and decades, library and IPTV titles together.
+         */
+        get: operations["category_rows"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/direct/{file_id}": {
         parameters: {
             query?: never;
@@ -2900,6 +2940,15 @@ export interface components {
             /** @description Absolute signed media URL on the cast base (`cast_base_url` or `public_url`, #309; HLS master playlist, or the direct/proxied file). */
             url: string;
         };
+        CategoryPage: {
+            label: string;
+            /** @description Pass as `cursor` for the next rows; absent on the last page. */
+            next?: string | null;
+            /** @description Four rows per page, each with 6 to 20 titles; a title is in at most two rows of a page. */
+            rows: components["schemas"]["FeedRow"][];
+            slug: string;
+            style: string;
+        };
         ChannelMetricsDto: {
             /** @description 0 = primary, n = nth alias. */
             active_candidate: number;
@@ -3453,7 +3502,7 @@ export interface components {
             title: string;
         };
         /** @enum {string} */
-        FeedRowKind: "continue_watching" | "my_list" | "because" | "top10" | "new" | "genre";
+        FeedRowKind: "continue_watching" | "my_list" | "because" | "top10" | "new" | "genre" | "category";
         /** @description Where a row's "See all" card leads. */
         FeedSeeAll: {
             slug: string;
@@ -7651,6 +7700,81 @@ export interface operations {
                 };
             };
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    categories: {
+        parameters: {
+            query?: {
+                /** @description `all` (default), `movie` or `show`. */
+                type?: string | null;
+                /** @description `next` of the previous page (rows only). */
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedTile"][];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    category_rows: {
+        parameters: {
+            query?: {
+                /** @description `all` (default), `movie` or `show`. */
+                type?: string | null;
+                /** @description `next` of the previous page (rows only). */
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                /** @description Tile slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryPage"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
