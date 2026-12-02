@@ -1,7 +1,8 @@
-import { createResource, createSignal, Show, type JSX } from "solid-js";
+import { createResource, createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { useNavigate } from "@solidjs/router";
-import { Backdrop, Icon, formatClock, formatRuntime, overlayMount } from "@reel/ui";
+import { Backdrop, Icon, focusElement, formatClock, formatRuntime, onBack, overlayMount } from "@reel/ui";
+import { TV } from "../../lib/mode";
 import { api, ApiError, type WatchInviteEvent } from "../../api";
 import { dismissWatchInvite, watchInvites } from "../../lib/watchInvites";
 import { joinRoom } from "../../lib/watch";
@@ -54,9 +55,26 @@ function InviteCard(props: { invite: WatchInviteEvent }): JSX.Element {
       setBusy(false);
     }
   };
+  // TV (#389): the card takes the remote, on Join; Back or Not now dismisses it, and focus goes back
+  // to where it was. On desktop and phones it waits in the corner without taking focus.
+  let joinBtn: HTMLButtonElement | undefined;
+  if (TV) {
+    onMount(() => {
+      const returnTo = document.activeElement as HTMLElement | null;
+      requestAnimationFrame(() => joinBtn && focusElement(joinBtn, { smooth: false }));
+      const off = onBack(() => {
+        dismissWatchInvite(inv.room_id);
+        return true;
+      });
+      onCleanup(() => {
+        off();
+        if (returnTo && returnTo.isConnected) requestAnimationFrame(() => focusElement(returnTo, { smooth: false }));
+      });
+    });
+  }
   return (
     <Portal mount={overlayMount()}>
-      <aside class="wt-invcard glass" role="dialog" aria-label={`${inv.from} invites you to watch together`} data-nav-group>
+      <aside class="wt-invcard glass" role="dialog" aria-label={`${inv.from} invites you to watch together`} data-nav-group data-nav-trap={TV ? "" : undefined}>
         <div class="wt-invcard__art">
           <Backdrop src={item()?.backdrop_url} />
         </div>
@@ -69,7 +87,7 @@ function InviteCard(props: { invite: WatchInviteEvent }): JSX.Element {
           <p class="wt-invcard__meta">{meta()}</p>
           <Show when={error()}><p class="wt-note wt-note--bad" role="alert">{error()}</p></Show>
           <div class="wt-invcard__actions">
-            <button type="button" class="btn btn--primary wt-invcard__join" data-autofocus aria-busy={busy()} onClick={() => void join()}>
+            <button type="button" ref={joinBtn} class="btn btn--primary wt-invcard__join" data-autofocus aria-busy={busy()} onClick={() => void join()}>
               <Icon name="users" /> <span>{busy() ? "Joining…" : "Join"}</span>
             </button>
             <button type="button" class="btn wt-invcard__later" onClick={() => dismissWatchInvite(inv.room_id)}>Not now</button>

@@ -19,6 +19,19 @@ export function normalizeRoomCode(code: string): string {
 export const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 export const CODE_LENGTH = 6;
 
+/** Delete on the Join with code grid. */
+export const CODE_DELETE = "⌫";
+
+/** The code alphabet as a remote keyboard (#389): rows of `width`, delete last. */
+export function codeKeyRows(width = 8): string[][] {
+  const rows: string[][] = [];
+  for (let i = 0; i < CODE_ALPHABET.length; i += width) rows.push(CODE_ALPHABET.slice(i, i + width).split(""));
+  const last = rows[rows.length - 1]!;
+  if (last.length < width) last.push(CODE_DELETE);
+  else rows.push([CODE_DELETE]);
+  return rows;
+}
+
 /** What someone typed, kept to characters a code can have, at most six. */
 export function cleanTypedCode(code: string): string {
   return normalizeRoomCode(code)
