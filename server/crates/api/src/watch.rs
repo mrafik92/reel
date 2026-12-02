@@ -159,7 +159,7 @@ pub enum RoomClientMessage {
 pub enum RoomServerMessage {
     /// Once after connecting.
     Hello {
-        you: MemberId,
+        you: String,
         room: RoomView,
         members: Vec<MemberView>,
         activity: Vec<Activity>,
@@ -1353,10 +1353,7 @@ async fn handle(
 /// `next`: the room moves to the next episode. The sender must be able to open it; members who
 /// can't are removed with `ended{access}` (§6).
 async fn next(st: &AppState, cell: &RoomCell, user: &User, me: &str) {
-    let (item, rev) = {
-        let l = cell.lock();
-        (l.room.item_id(), l.room.rev())
-    };
+    let item = cell.lock().room.item_id();
     let Ok(Some((next_item, file, start))) = next_episode(st, item).await else {
         return;
     };
@@ -1377,8 +1374,8 @@ async fn next(st: &AppState, cell: &RoomCell, user: &User, me: &str) {
         }
     }
     let mut l = cell.lock();
-    // someone else changed the room meanwhile (another next, a seek): theirs wins
-    if l.room.rev() != rev || l.ended {
+    // two members pressed Next at once: the room moves one episode, not two
+    if l.room.item_id() != item || l.ended {
         return;
     }
     let now = now_ms();

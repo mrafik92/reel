@@ -1,7 +1,8 @@
 # Design: Watch together (#376)
 
 > **Status (2026-12-02).** The owner reviewed the mockups twice (no chat, D2; casting in, D8) and on
-> 2026-12-02 asked for the feature to be developed next. Nothing is built yet. The sub-issues are filed (§10).
+> 2026-12-02 asked for the feature to be developed next. The sub-issues are filed (§10). Built so far: the room
+> rules (#384), `setRate` in the player adapters (#385), and the rooms API and room socket (#386, §4.2–§4.5).
 > When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's still open.
 
 Epic #376 · sub-issues #384–#391.
@@ -122,33 +123,83 @@ Members report `buffering` when their player stalls and `ready` when it can play
 
 ### 4.2 REST
 
+Built in #386 (`api/src/watch.rs`). Every route needs a signed-in user; a room you haven't joined, or
+whose title you can't open, answers 404.
+
 | Route | Does |
 |---|---|
-| `POST /watch/rooms` `{file_id, invite: [user_id], wait_for_buffering}` | Creates a room; the caller is host. Returns room id, code, ticket |
-| `GET /watch/rooms/{id}` | Room state, members, recent activity |
-| `POST /watch/rooms/join` `{code}` or `{room_id}` | Joins after the access checks (§6) |
-| `POST /watch/rooms/{id}/invite` `{user_ids}` | Any member invites more people |
-| `POST /watch/rooms/{id}/kick` `{user_id}` | Host only |
-| `PATCH /watch/rooms/{id}` `{wait_for_buffering}` | Host only |
-| `DELETE /watch/rooms/{id}/me` | Leave |
-| `GET /watch/invitable?file_id=` | Everyone who can open that title (D6): display name, online or last seen |
-| `POST /watch/rooms/{id}/ticket` | Ticket for the room socket |
+| `POST /watch/rooms` `{file_id, item_id?, position_s?, invite: [user_id], wait_for_buffering?}` | Creates a room (paused at `position_s`, default 0; waiting on by default); the caller is host. `item_id` picks the episode of a multi-episode file. Returns `RoomJoined`: `room`, `members`, `activity`, `title`, `ticket`, `expires_in_s`, `invited` |
+| `GET /watch/rooms/{id}` | `RoomInfo`: `room`, `members`, `activity`, `title` |
+| `POST /watch/rooms/join` `{code}` or `{room_id}` | Joins after the access checks (§6): by code (case and dashes ignored), or by id with an invite that hasn't expired. Returns `RoomJoined`. 403 removed by the host, 409 full, 429 too many code attempts |
+| `POST /watch/rooms/{id}/invite` `{user_ids}` | Any member invites more people (20 at most per call). Returns `{invited}`: people without access to the title, unknown or disabled accounts, and people the host removed are skipped (the host's invite lets a removed person back in) |
+| `POST /watch/rooms/{id}/kick` `{user_id}` | Host only (403 otherwise; 400 for yourself). Every connection of that user gets `ended{kicked}`; they can't join again unless the host invites them. 204 |
+| `PATCH /watch/rooms/{id}` `{wait_for_buffering}` | Host only. Returns the `Room` |
+| `DELETE /watch/rooms/{id}/me` | Leave on every device; the sockets close (no `ended`). 204 |
+| `GET /watch/invitable?file_id=` | Everyone who can open that title (D6), online first: `[{user_id, name, online, last_seen}]` (`online`: has a Reel socket open; `last_seen`: unix seconds). 404 when the caller can't open it |
+| `POST /watch/rooms/{id}/ticket` | Ticket for the room socket (`{ticket, expires_in_s}`) |
 
 ### 4.3 Room socket: `/watch/rooms/{id}/socket?ticket=…`
 
-JSON messages, `t` is the type.
+The contract between the server (#386) and `RoomSync` (#387). JSON text frames, `t` is the type, field
+names in snake_case; the OpenAPI document carries them as `RoomClientMessage` and `RoomServerMessage`.
+The ticket comes from create, join or `POST /watch/rooms/{id}/ticket` (single use, 60 s, A38); the socket
+counts against the 8 sockets per user. The upgrade answers 401 (ticket), 403 (removed by the host),
+404 (not joined, or no access to the title), 409 (room full) or 429 (too many sockets).
 
-| Client → server | Server → client |
+Client → server (at most 10 frames a second per member; the rest are dropped; frames over 4 KiB close the
+socket; unknown or malformed frames are ignored):
+
+| Frame | Meaning |
 |---|---|
-| `ping{c}` | `pong{c, s}` |
-| `play`, `pause`, `seek{pos}`, `skip{pos, kind}`, `next` | `state{room}` (full state, with `rev`) |
-| `status{pos, buffering, ready}` every 2 s or on change | `members{…}` (status, position, device) |
-| | `activity{from, kind, pos}` for "Sam paused at 1:01:50" (a toast, and a line in the Room panel) |
-| | `ended{reason}` (kicked, room closed, access lost) |
+| `{"t":"ping","c":<client ms>}` | Clock probe, answered with `pong` |
+| `{"t":"play"}` · `{"t":"pause"}` | For everyone. `play` while waiting ends the wait, like `play_without`. Repeating the current state does nothing |
+| `{"t":"seek","pos":<s>}` · `{"t":"skip","pos":<s>,"kind":"intro"\|"credits"}` | For everyone. While playing (or waiting), the room then waits for every member, 20 s at most; while paused it stays paused |
+| `{"t":"next"}` | The room moves to the next episode (same show, next by season and episode). Ignored when there is none or the sender can't open it; members who can't open it get `ended{access}` |
+| `{"t":"play_without"}` | Ends a wait; the waited-for members catch up by themselves |
+| `{"t":"status","pos":<s>,"buffering":<bool>,"ready":<bool>}` | Every 2 s or on change. `ready`: the player can play. A member counts as ready for a wait when `ready` and not `buffering` and `pos` is within 3 s of the room's position |
+
+Server → client:
+
+| Frame | When |
+|---|---|
+| `{"t":"hello","you":"<member_id>","room":<Room>,"members":[<Member>],"activity":[<Activity>]}` | Once after connecting |
+| `{"t":"pong","c":<echoed>,"s":<server ms>}` | Answer to `ping` |
+| `{"t":"state","room":<Room>}` | On every change of the room; ignore one with a lower `rev` than the last applied |
+| `{"t":"members","members":[<Member>]}` | When anyone's status, position or device changes, at most once a second |
+| `{"t":"activity","entry":<Activity>}` | Each action, join, leave or removal |
+| `{"t":"ended","reason":"kicked"\|"closed"\|"access"\|"restart"}` | The room ended for this member; the socket closes after it. `closed`: nobody was in the room for 5 min; `access`: lost access to the title, account disabled or session revoked (checked every `ws_recheck_secs`); `restart`: the server is stopping |
+
+- `Room` = `{"id","code","host":"<member_id>","file_id","item_id","state":"playing"|"paused"|"waiting","waiting_for":["<member_id>"],"position_s","at_server_ms","rev","wait_for_buffering"}`.
+  Target: `position_s + (server_now − at_server_ms)/1000` while `playing`, else `position_s`. `host` is empty
+  only while nobody is connected. `code` is 6 characters (shown as `K7Q-4MD`).
+- `Member` = `{"id","user_id","name","device","host","status":"in_sync"|"buffering"|"paused"|"catching_up","pos"}`.
+  A member is one connection (a user on two devices is two members). `status`: `buffering` while the member
+  reports buffering or not ready, `catching_up` beyond 2 s from the target, `paused` when the room isn't
+  playing, else `in_sync`. `pos` is the member's position now (moved on from its last report while playing).
+- `Activity` = `{"from":"<member_id>","name","kind","pos","at_ms"}`, `kind` one of `play`, `pause`, `seek`,
+  `skip_intro`, `skip_credits`, `next`, `play_without`, `join`, `leave`, `kick`. For `join`, `leave` and
+  `kick`, `from`/`name` are the member who joined, left or was removed. `pos`: where it happened (the new
+  position for a seek, skip or next).
+- On `next` the room's `file_id`/`item_id` change, `position_s` is 0 (or the episode's start inside a
+  multi-episode file) and the room waits for everyone; each client opens its own new playback session.
+
+Agreed with the client (`RoomSync`, #387):
+
+- Ids on the wire: `file_id`, `item_id` and `user_id` are numbers (i64); `member_id` is an opaque string.
+- `hello` is the first frame on every connection, reconnects included (a reconnect uses a fresh ticket and
+  becomes a new member), and carries the current room, members and recent activity. The client applies a
+  fresh `hello` whatever its `rev`, and sends `ping` and `status` only after it.
+- The server's 1.5 s is the only buffering threshold. The client debounces for 250 ms before reporting
+  `buffering: true`, so a wait starts about 1.75 s into a stall.
+- `ready` is false while a member's seek is still landing (a paused `<video>` raises no `waiting` event), so a
+  wait ends on `ready: true` reports within 3 s of the room's position, not on `buffering` going false.
+- The client sends no `pause` in a paused room and no `play` in a playing room, and ignores a `state` with a
+  lower `rev` than one it applied.
+- After `next` every member counts as not ready; the client opens its new session at the room's target and
+  reports `ready: false` until it can play, then `status` from the new file.
 
 A separate socket instead of new messages on `/events`: `/events` only sends today, the room needs a
-per-room access check at connect time, and a room socket that dies only affects the room. It counts against
-the existing 8 sockets per user.
+per-room access check at connect time, and a room socket that dies only affects the room.
 
 ### 4.4 Room lifetime and limits
 
@@ -164,9 +215,11 @@ the existing 8 sockets per user.
 
 ### 4.5 Invites
 
-Inviting someone sends `ServerEvent::WatchInvite { room_id, from, title, item_id, position_s, members }` on
-that user's `/events`. The event is filtered per user (`event_visible`), so only the invited user sees it. An
-invite expires with the room or after 30 min. A user can mute invites in Settings → Playback.
+Inviting someone sends `ServerEvent::WatchInvite { user_id, room_id, from, title, item_id, position_s,
+members, expires_at_ms }` (`"type":"watch_invite"`) on that user's `/events`. The event is filtered per user
+(`event_visible`), so only the invited user sees it, admins included. An invite expires with the room or after
+30 min (`expires_at_ms`); joining by `room_id` needs one. A user can mute invites in Settings → Playback
+(`mute_watch_invites` in `/me/preferences`): they are still invited, without the event.
 
 ## 5. Clients
 

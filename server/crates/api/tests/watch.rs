@@ -144,11 +144,25 @@ async fn create(e: &Env, token: &str, body: Value) -> Value {
 }
 
 async fn join_code(e: &Env, token: &str, code: &str) -> (StatusCode, Value) {
-    api(e, token, "POST", "/watch/rooms/join", Some(json!({ "code": code }))).await
+    api(
+        e,
+        token,
+        "POST",
+        "/watch/rooms/join",
+        Some(json!({ "code": code })),
+    )
+    .await
 }
 
 async fn ticket(e: &Env, token: &str, room: &str) -> String {
-    let (s, v) = api(e, token, "POST", &format!("/watch/rooms/{room}/ticket"), None).await;
+    let (s, v) = api(
+        e,
+        token,
+        "POST",
+        &format!("/watch/rooms/{room}/ticket"),
+        None,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     v["ticket"].as_str().unwrap().to_string()
 }
@@ -265,7 +279,10 @@ async fn two_members_see_each_others_commands_in_rev_order() {
     assert_eq!(hello_b["members"][1]["host"], false);
     assert_eq!(hello_b["members"][1]["device"], "bob's laptop");
     let join = msg(&mut a, "activity").await;
-    assert_eq!((join["entry"]["kind"].clone(), join["entry"]["from"].clone()), (json!("join"), json!(me_b)));
+    assert_eq!(
+        (join["entry"]["kind"].clone(), join["entry"]["from"].clone()),
+        (json!("join"), json!(me_b))
+    );
 
     // clock offset
     send(&mut b, json!({"t":"ping","c":42.5})).await;
@@ -282,7 +299,10 @@ async fn two_members_see_each_others_commands_in_rev_order() {
     let mut finals = Vec::new();
     for ws in [&mut a, &mut b] {
         let states = collect(ws, "t", "state", 600).await;
-        let revs: Vec<u64> = states.iter().map(|s| s["room"]["rev"].as_u64().unwrap()).collect();
+        let revs: Vec<u64> = states
+            .iter()
+            .map(|s| s["room"]["rev"].as_u64().unwrap())
+            .collect();
         assert!(revs.windows(2).all(|w| w[0] < w[1]), "{revs:?}");
         finals.push(states.last().unwrap()["room"].clone());
     }
@@ -296,7 +316,12 @@ async fn two_members_see_each_others_commands_in_rev_order() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|a| (a["kind"].as_str().unwrap().into(), a["name"].as_str().unwrap().into()))
+        .map(|a| {
+            (
+                a["kind"].as_str().unwrap().into(),
+                a["name"].as_str().unwrap().into(),
+            )
+        })
         .collect();
     assert_eq!(
         kinds[2..],
@@ -308,11 +333,24 @@ async fn two_members_see_each_others_commands_in_rev_order() {
     );
 
     // status reports turn into member statuses
-    send(&mut a, json!({"t":"status","pos":120.0,"buffering":false,"ready":true})).await;
-    send(&mut b, json!({"t":"status","pos":120.0,"buffering":true,"ready":true})).await;
+    send(
+        &mut a,
+        json!({"t":"status","pos":120.0,"buffering":false,"ready":true}),
+    )
+    .await;
+    send(
+        &mut b,
+        json!({"t":"status","pos":120.0,"buffering":true,"ready":true}),
+    )
+    .await;
     let mut seen = false;
     for m in collect(&mut a, "t", "members", 2_500).await {
-        let st: Vec<&str> = m["members"].as_array().unwrap().iter().map(|m| m["status"].as_str().unwrap()).collect();
+        let st: Vec<&str> = m["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["status"].as_str().unwrap())
+            .collect();
         if st == ["paused", "buffering"] {
             seen = true;
         }
@@ -331,17 +369,34 @@ async fn restricted_users_learn_nothing_about_rooms_people_or_titles_they_cant_s
     let e = env().await;
     let (bob, bob_id) = user(&e, "bob", vec![1]).await;
     let (rita, rita_id) = user(&e, "rita", vec![2]).await;
-    let room = create(&e, &e.admin, json!({ "file_id": 1, "invite": [rita_id, bob_id] })).await;
+    let room = create(
+        &e,
+        &e.admin,
+        json!({ "file_id": 1, "invite": [rita_id, bob_id] }),
+    )
+    .await;
     // rita can't open the film: not invited
     assert_eq!(room["invited"], json!([bob_id]));
     let id = room["room"]["id"].as_str().unwrap();
     let code = room["room"]["code"].as_str().unwrap();
     for (m, uri, body) in [
-        ("POST", "/watch/rooms/join".to_string(), Some(json!({ "code": code }))),
-        ("POST", "/watch/rooms/join".to_string(), Some(json!({ "room_id": id }))),
+        (
+            "POST",
+            "/watch/rooms/join".to_string(),
+            Some(json!({ "code": code })),
+        ),
+        (
+            "POST",
+            "/watch/rooms/join".to_string(),
+            Some(json!({ "room_id": id })),
+        ),
         ("GET", format!("/watch/rooms/{id}"), None),
         ("POST", format!("/watch/rooms/{id}/ticket"), None),
-        ("POST", format!("/watch/rooms/{id}/invite"), Some(json!({ "user_ids": [1] }))),
+        (
+            "POST",
+            format!("/watch/rooms/{id}/invite"),
+            Some(json!({ "user_ids": [1] })),
+        ),
         ("GET", "/watch/invitable?file_id=1".to_string(), None),
     ] {
         let (s, v) = api(&e, &rita, m, &uri, body).await;
@@ -349,29 +404,63 @@ async fn restricted_users_learn_nothing_about_rooms_people_or_titles_they_cant_s
     }
     // a general WebSocket ticket doesn't open a room she hasn't joined
     let (_, t) = api(&e, &rita, "POST", "/auth/ws-ticket", None).await;
-    assert_eq!(http_status(connect(&e, id, t["ticket"].as_str().unwrap()).await), 404);
+    assert_eq!(
+        http_status(connect(&e, id, t["ticket"].as_str().unwrap()).await),
+        404
+    );
     // nor can a stranger use a room id without an invite
     let (carl, _) = user(&e, "carl", vec![1]).await;
-    let (s, _) = api(&e, &carl, "POST", "/watch/rooms/join", Some(json!({ "room_id": id }))).await;
+    let (s, _) = api(
+        &e,
+        &carl,
+        "POST",
+        "/watch/rooms/join",
+        Some(json!({ "room_id": id })),
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let (s, _) = api(&e, &carl, "GET", &format!("/watch/rooms/{id}"), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     // the invitable list only holds people who can open the title
     let (s, list) = api(&e, &bob, "GET", "/watch/invitable?file_id=1", None).await;
     assert_eq!(s, StatusCode::OK);
-    let names: Vec<&str> = list.as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    let names: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
     assert_eq!(names, ["admin", "carl"]);
     // a room can't be made on a title you can't see
-    let (s, _) = api(&e, &rita, "POST", "/watch/rooms", Some(json!({ "file_id": 1 }))).await;
+    let (s, _) = api(
+        &e,
+        &rita,
+        "POST",
+        "/watch/rooms",
+        Some(json!({ "file_id": 1 })),
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 
     // bob was invited: joins by id, connects, then loses the library and is dropped
-    let (s, j) = api(&e, &bob, "POST", "/watch/rooms/join", Some(json!({ "room_id": id }))).await;
+    let (s, j) = api(
+        &e,
+        &bob,
+        "POST",
+        "/watch/rooms/join",
+        Some(json!({ "room_id": id })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{j}");
-    let mut b = connect(&e, id, j["ticket"].as_str().unwrap()).await.unwrap();
+    let mut b = connect(&e, id, j["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
     msg(&mut b, "hello").await;
     // a ticket opens one socket only
-    assert_eq!(http_status(connect(&e, id, j["ticket"].as_str().unwrap()).await), 401);
+    assert_eq!(
+        http_status(connect(&e, id, j["ticket"].as_str().unwrap()).await),
+        401
+    );
     sqlx::query("DELETE FROM library_access WHERE user_id = ?")
         .bind(bob_id)
         .execute(&e.db)
@@ -387,10 +476,14 @@ async fn next_episode_checks_access_and_drops_who_cant_follow() {
     let room = create(&e, &e.admin, json!({ "file_id": 2 })).await;
     assert_eq!(room["title"], "Dark · S1:E1 · Secrets");
     let id = room["room"]["id"].as_str().unwrap();
-    let mut a = connect(&e, id, room["ticket"].as_str().unwrap()).await.unwrap();
+    let mut a = connect(&e, id, room["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
     msg(&mut a, "hello").await;
     let (_, j) = join_code(&e, &bob, room["room"]["code"].as_str().unwrap()).await;
-    let mut b = connect(&e, id, j["ticket"].as_str().unwrap()).await.unwrap();
+    let mut b = connect(&e, id, j["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
     let hello = msg(&mut b, "hello").await;
     let rev = hello["room"]["rev"].as_u64().unwrap();
     // bob can't open episode 2: his `next` does nothing
@@ -401,7 +494,10 @@ async fn next_episode_checks_access_and_drops_who_cant_follow() {
     // the admin's does; bob is dropped with `access`
     send(&mut a, json!({"t":"next"})).await;
     let s = msg(&mut a, "state").await;
-    assert_eq!((s["room"]["file_id"].clone(), s["room"]["item_id"].clone()), (json!(3), json!(5)));
+    assert_eq!(
+        (s["room"]["file_id"].clone(), s["room"]["item_id"].clone()),
+        (json!(3), json!(5))
+    );
     assert_eq!(s["room"]["position_s"], 0.0);
     assert_eq!(s["room"]["state"], "waiting");
     assert_eq!(ended(&mut b).await, "access");
@@ -421,34 +517,106 @@ async fn next_episode_checks_access_and_drops_who_cant_follow() {
 async fn host_controls_kick_waiting_and_audit() {
     let e = env().await;
     let (bob, bob_id) = user(&e, "bob", vec![1]).await;
-    let room = create(&e, &e.admin, json!({ "file_id": 1, "wait_for_buffering": false })).await;
+    let room = create(
+        &e,
+        &e.admin,
+        json!({ "file_id": 1, "wait_for_buffering": false }),
+    )
+    .await;
     let id = room["room"]["id"].as_str().unwrap();
-    let mut a = connect(&e, id, room["ticket"].as_str().unwrap()).await.unwrap();
+    let mut a = connect(&e, id, room["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
     msg(&mut a, "hello").await;
     let (_, j) = join_code(&e, &bob, room["room"]["code"].as_str().unwrap()).await;
-    let mut b = connect(&e, id, j["ticket"].as_str().unwrap()).await.unwrap();
+    let mut b = connect(&e, id, j["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
     msg(&mut b, "hello").await;
     // only the host switches waiting and kicks
-    let (s, _) = api(&e, &bob, "PATCH", &format!("/watch/rooms/{id}"), Some(json!({"wait_for_buffering": true}))).await;
+    let (s, _) = api(
+        &e,
+        &bob,
+        "PATCH",
+        &format!("/watch/rooms/{id}"),
+        Some(json!({"wait_for_buffering": true})),
+    )
+    .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
-    let (s, v) = api(&e, &e.admin, "PATCH", &format!("/watch/rooms/{id}"), Some(json!({"wait_for_buffering": true}))).await;
-    assert_eq!((s, v["wait_for_buffering"].clone()), (StatusCode::OK, json!(true)));
-    assert_eq!(msg(&mut b, "state").await["room"]["wait_for_buffering"], true);
-    let (s, _) = api(&e, &bob, "POST", &format!("/watch/rooms/{id}/kick"), Some(json!({"user_id": 1}))).await;
+    let (s, v) = api(
+        &e,
+        &e.admin,
+        "PATCH",
+        &format!("/watch/rooms/{id}"),
+        Some(json!({"wait_for_buffering": true})),
+    )
+    .await;
+    assert_eq!(
+        (s, v["wait_for_buffering"].clone()),
+        (StatusCode::OK, json!(true))
+    );
+    assert_eq!(
+        msg(&mut b, "state").await["room"]["wait_for_buffering"],
+        true
+    );
+    let (s, _) = api(
+        &e,
+        &bob,
+        "POST",
+        &format!("/watch/rooms/{id}/kick"),
+        Some(json!({"user_id": 1})),
+    )
+    .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
-    let (s, _) = api(&e, &e.admin, "POST", &format!("/watch/rooms/{id}/kick"), Some(json!({"user_id": 1}))).await;
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "POST",
+        &format!("/watch/rooms/{id}/kick"),
+        Some(json!({"user_id": 1})),
+    )
+    .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
-    let (s, _) = api(&e, &e.admin, "POST", &format!("/watch/rooms/{id}/kick"), Some(json!({"user_id": bob_id}))).await;
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "POST",
+        &format!("/watch/rooms/{id}/kick"),
+        Some(json!({"user_id": bob_id})),
+    )
+    .await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     assert_eq!(ended(&mut b).await, "kicked");
-    let kick = msg(&mut a, "activity").await;
-    assert_eq!((kick["entry"]["kind"].clone(), kick["entry"]["name"].clone()), (json!("kick"), json!("bob")));
+    let kick = loop {
+        let v = msg(&mut a, "activity").await;
+        if v["entry"]["kind"] != "join" {
+            break v;
+        }
+    };
+    assert_eq!(
+        (kick["entry"]["kind"].clone(), kick["entry"]["name"].clone()),
+        (json!("kick"), json!("bob"))
+    );
     // removed: no way back in by code until the host invites again
     let (s, _) = join_code(&e, &bob, room["room"]["code"].as_str().unwrap()).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
-    let (_, inv) = api(&e, &e.admin, "POST", &format!("/watch/rooms/{id}/invite"), Some(json!({"user_ids": [bob_id]}))).await;
+    let (_, inv) = api(
+        &e,
+        &e.admin,
+        "POST",
+        &format!("/watch/rooms/{id}/invite"),
+        Some(json!({"user_ids": [bob_id]})),
+    )
+    .await;
     assert_eq!(inv["invited"], json!([bob_id]));
-    let (s, _) = api(&e, &bob, "POST", "/watch/rooms/join", Some(json!({ "room_id": id }))).await;
+    let (s, _) = api(
+        &e,
+        &bob,
+        "POST",
+        "/watch/rooms/join",
+        Some(json!({ "room_id": id })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     // leaving
     let (s, _) = api(&e, &bob, "DELETE", &format!("/watch/rooms/{id}/me"), None).await;
@@ -456,14 +624,20 @@ async fn host_controls_kick_waiting_and_audit() {
     let (s, _) = api(&e, &bob, "GET", &format!("/watch/rooms/{id}"), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 
-    let actions: Vec<String> =
-        sqlx::query_scalar("SELECT action FROM audit_log WHERE action LIKE 'watch_room_%' ORDER BY id")
-            .fetch_all(&e.db)
-            .await
-            .unwrap();
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_log WHERE action LIKE 'watch_room_%' ORDER BY id",
+    )
+    .fetch_all(&e.db)
+    .await
+    .unwrap();
     assert_eq!(
         actions,
-        ["watch_room_create", "watch_room_join", "watch_room_kick", "watch_room_join"]
+        [
+            "watch_room_create",
+            "watch_room_join",
+            "watch_room_kick",
+            "watch_room_join"
+        ]
     );
 }
 
@@ -475,13 +649,24 @@ async fn room_limits_and_rate_limits() {
     // 2 rooms per host
     let room = create(&e, &e.admin, json!({ "file_id": 1 })).await;
     create(&e, &e.admin, json!({ "file_id": 1 })).await;
-    let (s, _) = api(&e, &e.admin, "POST", "/watch/rooms", Some(json!({ "file_id": 1 }))).await;
+    let (s, _) = api(
+        &e,
+        &e.admin,
+        "POST",
+        "/watch/rooms",
+        Some(json!({ "file_id": 1 })),
+    )
+    .await;
     assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
     let id = room["room"]["id"].as_str().unwrap();
     let code = room["room"]["code"].as_str().unwrap();
 
     // 8 members: 4 sockets of the admin, 4 of bob; carl's join is refused
-    let mut open = vec![connect(&e, id, room["ticket"].as_str().unwrap()).await.unwrap()];
+    let mut open = vec![
+        connect(&e, id, room["ticket"].as_str().unwrap())
+            .await
+            .unwrap(),
+    ];
     for _ in 0..3 {
         let t = ticket(&e, &e.admin, id).await;
         open.push(connect(&e, id, &t).await.unwrap());
@@ -514,8 +699,8 @@ async fn room_limits_and_rate_limits() {
     assert_eq!(r["room"]["rev"].as_u64().unwrap() - rev0, 10);
     drop(open);
 
-    // code attempts: 10 a minute per user, then 429
-    for _ in 0..9 {
+    // code attempts: 10 a minute per user (the full room above was one), then 429
+    for _ in 0..8 {
         let (s, _) = join_code(&e, &carl, "ZZZZZZ").await;
         assert_eq!(s, StatusCode::NOT_FOUND);
     }
@@ -529,7 +714,14 @@ async fn room_limits_and_rate_limits() {
     for n in 0.. {
         let (t, _) = user(&e, &format!("host{n}"), vec![1]).await;
         for _ in 0..2 {
-            let (s, v) = api(&e, &t, "POST", "/watch/rooms", Some(json!({ "file_id": 1 }))).await;
+            let (s, v) = api(
+                &e,
+                &t,
+                "POST",
+                "/watch/rooms",
+                Some(json!({ "file_id": 1 })),
+            )
+            .await;
             if made == 50 {
                 assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{v}");
                 assert_eq!(e.state.watch.room_count(), 50);
@@ -553,14 +745,22 @@ async fn invites_reach_only_the_invited_user() {
     let mut p = prefs.clone();
     p["mute_watch_invites"] = json!(true);
     let (s, saved) = api(&e, &mia, "PUT", "/me/preferences", Some(p)).await;
-    assert_eq!((s, saved["mute_watch_invites"].clone()), (StatusCode::OK, json!(true)));
+    assert_eq!(
+        (s, saved["mute_watch_invites"].clone()),
+        (StatusCode::OK, json!(true))
+    );
 
     let mut ev_bob = events(&e, &bob).await;
     let mut ev_carl = events(&e, &carl).await;
     let mut ev_mia = events(&e, &mia).await;
     let mut ev_admin = events(&e, &e.admin).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let room = create(&e, &e.admin, json!({ "file_id": 1, "invite": [bob_id, mia_id], "position_s": 90.0 })).await;
+    let room = create(
+        &e,
+        &e.admin,
+        json!({ "file_id": 1, "invite": [bob_id, mia_id], "position_s": 90.0 }),
+    )
+    .await;
     assert_eq!(room["invited"], json!([bob_id, mia_id]));
     let inv = wait_for(&mut ev_bob, "type", "watch_invite").await;
     assert_eq!(inv["user_id"], bob_id);
@@ -575,12 +775,33 @@ async fn invites_reach_only_the_invited_user() {
     }
     // the invite lets bob in by id; carl has none
     let id = room["room"]["id"].as_str().unwrap();
-    let (s, _) = api(&e, &carl, "POST", "/watch/rooms/join", Some(json!({ "room_id": id }))).await;
+    let (s, _) = api(
+        &e,
+        &carl,
+        "POST",
+        "/watch/rooms/join",
+        Some(json!({ "room_id": id })),
+    )
+    .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _) = api(&e, &bob, "POST", "/watch/rooms/join", Some(json!({ "room_id": id }))).await;
+    let (s, _) = api(
+        &e,
+        &bob,
+        "POST",
+        "/watch/rooms/join",
+        Some(json!({ "room_id": id })),
+    )
+    .await;
     assert_eq!(s, StatusCode::OK);
     // a member invites someone else
-    let (s, v) = api(&e, &bob, "POST", &format!("/watch/rooms/{id}/invite"), Some(json!({"user_ids": [1, 999]}))).await;
+    let (s, v) = api(
+        &e,
+        &bob,
+        "POST",
+        &format!("/watch/rooms/{id}/invite"),
+        Some(json!({"user_ids": [1, 999]})),
+    )
+    .await;
     assert_eq!((s, v["invited"].clone()), (StatusCode::OK, json!([1])));
     let inv = wait_for(&mut ev_admin, "type", "watch_invite").await;
     assert_eq!(inv["from"], "bob");

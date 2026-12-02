@@ -195,7 +195,7 @@ async fn preferences_api_defaults_normalization_validation_and_isolation() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(
         d,
-        json!({"audio_languages":["original"],"subtitle_mode":"auto","subtitle_languages":["en"],"prefer_sdh":false,"burn_in_image_subs":false})
+        json!({"audio_languages":["original"],"subtitle_mode":"auto","subtitle_languages":["en"],"prefer_sdh":false,"burn_in_image_subs":false,"mute_watch_invites":false})
     );
     // codes are normalised (639-2, names, regions), duplicates dropped, order kept
     let (s, d) = send(&e.admin, "PUT", "/api/v1/me/preferences", Some(json!({

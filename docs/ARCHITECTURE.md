@@ -195,6 +195,31 @@ restarts ffmpeg with `-ss` at the target keyframe. Without a readable index (no 
 without one, a limit hit) the session falls back to ffmpeg's growing EVENT playlist, which players treat as live
 and can't seek in.
 
+### 3.5 Watch together
+
+```mermaid
+sequenceDiagram
+  participant H as Host's player
+  participant A as API (WatchHub)
+  participant M as Member's player
+  H->>A: POST /watch/rooms {file_id, invite}
+  A-->>M: /events watch_invite (only the invited user)
+  M->>A: POST /watch/rooms/join {room_id | code} (access check)
+  H->>A: WS /watch/rooms/{id}/socket?ticket=…
+  M->>A: WS /watch/rooms/{id}/socket?ticket=…
+  A-->>H: hello · state · members · activity
+  H->>A: pause / seek / next
+  A-->>M: state{rev} (+ activity)
+  M->>A: status{pos, buffering, ready} every 2 s
+  Note over H,M: each player keeps its own decide session and follows the room's clock
+```
+
+Every member plays their own session from `decide` (§3.1) and reports progress as usual (D7). The room keeps
+only a clock (A121) in memory (A122). A member who buffers past 1.5 s makes the room wait, unless the host
+switched waiting off; a seek or `next` while playing waits for everyone, 20 s at most. Access is checked on
+join, on every socket connect, every `ws_recheck_secs` on the socket and when the room moves to the next
+episode. Protocol: `docs/design/376-watch-together.md` §4.3.
+
 ## 4. Clients
 
 ```
@@ -359,6 +384,7 @@ The shell has one navigation per form factor. **Desktop and TV** use the fixed t
 | A119 | **A copied original's `BANDWIDTH` is its measured 30 s peak, from the byte positions in the keyframe index Reel already reads (Matroska `CueClusterPosition`, MP4 `stsz`), cached with the keyframes; a rung is listed when its peak is ≤ 0.7× that peak and it is cheaper on average** (#380) | `1.7 × average` was a guess. The Odyssey averages 3.45 Mbit/s but runs 15.4 Mbit/s over its busiest 30 s (21.6 for one segment). hls.js planned fetches from the low figure, gave up on heavy segments and dropped to 480p, the only rung the average allowed, then climbed back and restarted the original's ffmpeg every few minutes. The index is metadata only (10 ms for that 4.4 GB file), and 30 s is hls.js's default forward buffer: a shorter burst is ridden out from the buffer, a longer one has to come over the link. hls.js uses `AVERAGE-BANDWIDTH` while its buffer is healthy and `BANDWIDTH` when it runs low, so a high peak doesn't keep a fast link off the original | A bursty file needs a faster link before hls.js starts on or returns to the original (≈19 Mbit/s for The Odyssey); slower links get the new 720p step. A file whose index has no byte positions (a Matroska file without cues, indexed by the ffprobe scan) keeps the 1.7× guess. Matroska positions are cluster starts, which include every interleaved track, so a large audio or subtitle track counts toward the peak (correctly, it is downloaded too). The measurement is rejected when the index's overall rate is far from the probed average |
 | A120 | **The initial library AirPlay handover uses a separate playback device ID and releases the browser session after 30 s** (#381) | Safari can hand the TV the current URL before Reel loads the receiver's stream. The ordinary same-device replacement would invalidate that URL immediately. A route drop is given 6 s to recover during a source swap | The handover briefly uses two session slots. If admission returns 429, the browser session is released before retrying. IPTV releases the old session before reopening to preserve its connection budget |
 | A121 | **Watch together keeps one clock, not one stream: every member plays their own session, and a pure state machine (`reel_playback::room`) keeps only the room's position at a server time, its play state and a `rev`** (#384, epic #376) | Members are on different devices and links (the LG TV on direct play, a laptop on HLS over Tailscale), so sharing a stream would force everyone onto the slowest path and one transcode. Keeping each member's own decide, quality, audio, subtitles and resume point means a room costs the server a few small messages a second, and the existing playback code is untouched. The clock is `position_s` at `at_server_ms`; the target is that position plus the elapsed time while playing. Every command sets it and bumps `rev`, so the command processed last wins and a client drops states with a lower `rev`. The rules (a member buffering for 1.5 s makes the room wait when waiting is on; a wait ends when everyone it waits for reports ready near the room's position, on *play without*, or after 20 s; a seek or *next* while playing waits for everyone whether waiting is on or off; the host passes to the earliest joiner; 8 members, 50 activity entries, 5 minutes empty) are pure functions over the room with the time passed in, so they are unit-tested with a fake clock and the API only adds sockets, ids and access checks | Sync is only as tight as each player can follow the clock (drift correction is the client's job, design doc §3.3); two transcoding members of the same file still cost two ffmpeg processes. A member's buffering is judged on server receive times, so a slow link can add up to its latency to the 1.5 s. A stale *ready* report that arrives after a seek but within 3 s of the new position can end a member's wait early; the 20 s cap bounds the other case. Rooms are in-memory and end with a restart |
+| A122 | **Watch together rooms live in memory in a `WatchHub` and talk to members over their own WebSocket (`/watch/rooms/{id}/socket`), not over `/events`** (#386, epic #376) | `/events` only sends, and one stream for everything would need a per-room access check on every frame; a room socket is checked once at connect (ticket, joined, can open the title) and again every `ws_recheck_secs`, and a socket that dies only affects its room. It reuses the A38 tickets and the 8-sockets-per-user cap, so no new credential reaches a URL. A room is one `std` mutex around the A121 state machine plus a broadcast channel; every change is published while the lock is held, so frames go out in `rev` order, and `members` frames are coalesced to one a second. A 250 ms task per room runs the buffering and wait timers and ends the room 5 minutes after it empties. Rooms are in memory because they are short-lived and only make sense while their members' sockets are open; nothing about them needs to survive a restart, so there is no migration. Joining by code is limited to 10 attempts a minute per user; joining by id needs an invite (30 minutes), so a room id that leaks through a log is worth nothing alone. Invites ride `/events` (`watch_invite`), shown only to the invited user, admins included. `next` resolves the episode on the server and drops members who can't open it | A restart ends every room (members get `ended{restart}` and keep playing alone). A member's `pos` is only as fresh as its last report (2 s). With one mutex per room, a burst of reports from 8 members serialises, which is cheap at these rates. The room limits (8 members, 2 per host, 50 per server) are constants, not configuration. Codes are 6 characters from 31, about 887 million, guessed at 10 a minute per account |
 | A124 | **Speed corrections are an optional adapter capability, `PlayerAdapter.setRate?(rate): boolean`, that answers whether it worked** (#385, epic #376) | Watch together closes a 0.3–2 s gap by playing at 0.95× or 1.05× for a few seconds, which nobody notices, and only seeks beyond that (design doc §3.3). The `<video>` adapters (hls.js / direct play / native HLS, webOS) set `playbackRate` and nothing else: pitch stays as the browser keeps it (preserved by default) and `defaultPlaybackRate`, the viewer's own speed, is untouched, so a new source starts at the viewer's speed. Tizen AVPlay only has whole speeds, so it returns `false`; a missing method means the same. Same shape as `selectVariant` (#111, A6): the caller asks, the adapter answers, nobody probes the platform | The player page's own speed menu also writes `playbackRate`, and a new source resets the rate (the page re-applies the viewer's speed on `loadedmetadata`), so a correction can be undone under the caller: the room controller re-applies its rate on every check instead of setting it once. Seek-only players sync less smoothly (a 1 s threshold, a visible jump) |
 | A125 | **The Chromecast preset uses H.264 SDR up to 1080p and AAC up to 5.1** (#401) | The Default Media Receiver failed on AC3 and E-AC-3 in HLS/fMP4 on both tested devices. The sender does not know if the receiver can decode HEVC and the single-variant master does not signal it. The common profile still copies compatible tracks | Newer receivers also get 1080p SDR H.264. HEVC and 4K sources now need a video transcode, and Dolby audio needs an audio transcode |
 
@@ -428,6 +454,12 @@ Migrations are in `server/crates/core/migrations` and applied on startup.
     the log. Request logs mask invite codes in paths.
   - WebSocket tickets: at most 8 pending per user and 10,000 overall; past that, new ones get a 429 (no
     flush).
+  - Watch together rooms (A122): only users who can open the room's title join, by code (10 attempts a minute)
+    or by an invite; room ids are 128-bit random and a room answers 404 to anyone who hasn't joined. Access is
+    checked again on every socket connect, every `ws_recheck_secs` and on `next`, and a member who loses it is
+    dropped. The invite list and invites name only people who can open that title; an invite reaches only the
+    invited user. Members see each other's names, device names and positions, nothing else. Room creation,
+    joins, removals and room ends are audited.
 - **Media.**
   - Transcode limits (per user and server-wide) cover playback and live TV together (A35).
   - Signed URLs carry an epoch and, when a signed-in device asked for them, its session: logout or revoking
