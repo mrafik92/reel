@@ -43,7 +43,10 @@ export function seeAllHref(s: WireSeeAll | null | undefined, type: FeedType = "a
   return categoryHref(s.slug, type);
 }
 
-/** The last tile of the Shows and Movies tabs: today's library and IPTV browser, unchanged (A131). */
+/**
+ * The first tile of the Shows and Movies tabs: today's library and IPTV browser, unchanged (A131). First,
+ * so on TV the full grid is one press Down from the billboard and OK.
+ */
 export function browserTile(type: Exclude<FeedType, "all">): FeedTile {
   const kind = tabKindOf(type);
   return { slug: `all-${kind}`, label: `All ${kind}`, style: "two", href: href(browserPath(kind, "", true)), browser: true };
@@ -120,12 +123,12 @@ export function fromWireRow(r: WireFeedRow, type: FeedType = "all"): FeedRow {
 
 /**
  * A feed page. Later pages have no billboard or tiles; their rows are appended to the first page's. The
- * first page of a tab's feed (`type` movie or show) ends its tiles with the tab's browser.
+ * first page of a tab's feed (`type` movie or show) starts its tiles with the tab's browser.
  */
 export function fromWireFeed(f: WireFeed, type: FeedType = "all"): HomeFeed {
   const tiles: FeedTile[] = f.tiles.map((t) => ({ slug: t.slug, label: t.label, style: t.style, href: categoryHref(t.slug, type) }));
   const first = f.billboard.length > 0 || f.tiles.length > 0 || f.rows.length > 0;
-  if (type !== "all" && first) tiles.push(browserTile(type));
+  if (type !== "all" && first) tiles.unshift(browserTile(type));
   return {
     billboard: f.billboard.map((t) => fromWireTitle(t)),
     tiles,

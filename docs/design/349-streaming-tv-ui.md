@@ -148,9 +148,10 @@ library and IPTV titles together. Today's grids, filters and sorting stay reacha
 an "All movies" / "All shows" tile.
 
 As built (A131): the tabs are `/shows` and `/movies`; a tile opens the category page of the tab's type at
-`/movies/category/{slug}`; the existing browsers moved to `/movies/all` and `/shows/all`, reached by the last
-tile and by New on Reel's "See all" (sorted by date added). Genre rows' "See all" opens the category page of
-the type, because merged genre names don't match the browsers' genre filters.
+`/movies/category/{slug}`; the existing browsers moved to `/movies/all` and `/shows/all`, reached by the first
+tile (one press Down from the billboard on TV) and by New on Reel's "See all" (sorted by date added). Genre
+rows' "See all" opens the category page of the type, because merged genre names don't match the browsers'
+genre filters.
 
 ### 3.8 My Reel (#358)
 

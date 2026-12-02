@@ -87,7 +87,7 @@ describe("rows", () => {
     expect(f.tiles).toHaveLength(1);
   });
 
-  test("a tab's feed keeps its type in links and ends its tiles with the browser (#357, A131)", () => {
+  test("a tab's feed keeps its type in links and starts its tiles with the browser (#357, A131)", () => {
     const f = fromWireFeed({
       billboard: [base], tiles: [{ slug: "drama", label: "Drama", style: "serif" }],
       rows: [
@@ -96,8 +96,8 @@ describe("rows", () => {
         { id: "my-list", kind: "my_list", title: "My List", items: [base], see_all: { to: "my_list" } },
       ],
     }, "movie");
-    expect(f.tiles.map((t) => t.href)).toEqual(["/movies/category/drama", "/movies/all"]);
-    expect(f.tiles[1]).toEqual(browserTile("movie"));
+    expect(f.tiles.map((t) => t.href)).toEqual(["/movies/all", "/movies/category/drama"]);
+    expect(f.tiles[0]).toEqual(browserTile("movie"));
     expect(browserTile("show")).toEqual({ slug: "all-shows", label: "All shows", style: "two", href: "/shows/all", browser: true });
     // New on Reel opens today's grid sorted by date added; a genre its category of this type.
     expect(f.rows.map((r) => r.see_all)).toEqual(["/movies/all?view=all&sort=added", "/movies/category/drama", "/my/list"]);
