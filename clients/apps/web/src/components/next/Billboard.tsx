@@ -2,8 +2,20 @@ import { createEffect, createSignal, For, onCleanup, Show, untrack, type Accesso
 import { useNavigate } from "@solidjs/router";
 import { Icon, mediaUrl } from "@reel/ui";
 import { myListRefOf, type FeedBadge, type FeedTitle } from "../../lib/feed";
-import { billboardActions, billboardChips, MAX_BILLBOARD, nextFeatured, ROTATE_MS, type BillboardAction } from "../../lib/billboard";
+import {
+  BILLBOARD_SWIPE,
+  billboardActions,
+  billboardChips,
+  MAX_BILLBOARD,
+  MAX_PHONE_CHIPS,
+  nextFeatured,
+  ROTATE_MS,
+  swipedFeatured,
+  type BillboardAction,
+} from "../../lib/billboard";
 import { toPath } from "../../lib/links";
+import { createSwipe } from "../../lib/swipe";
+import { isPhoneWidth } from "../../lib/viewport";
 import { myList } from "../../api/mylist";
 import { toggleMyList } from "../../lib/mylist";
 import { loadInto, MetaLine, TitleMark } from "./FocusCard";
@@ -83,6 +95,22 @@ function ChipGlyph(props: { badge: FeedBadge }): JSX.Element {
   }
 }
 
+/** The badge chips: bottom-right of the card, or under the metadata line on phones. */
+function Chips(props: { title: FeedTitle; max?: number }): JSX.Element {
+  return (
+    <div class="bb__chips">
+      <For each={billboardChips(props.title, props.max)}>
+        {(b) => (
+          <span class="bbchip">
+            <ChipGlyph badge={b} />
+            <span>{b.label}</span>
+          </span>
+        )}
+      </For>
+    </div>
+  );
+}
+
 export interface BillboardProps {
   state: BillboardState;
   /** TV: the buttons show only while focused, and they aren't focusable (the row engine owns the keys). */
@@ -98,6 +126,10 @@ export interface BillboardProps {
  * logo art (the title in text when there is none), one metadata line, up to three badge chips and pager
  * dots. It advances every 10 s while it isn't focused or hovered. Desktop shows Play / More info / My
  * List always; on TV they appear when the billboard has focus.
+ *
+ * Phones (#359, design doc §6) get a tall card: up to two chips under the metadata line, Play and a
+ * labelled My List across its width (CSS drops More info and the dots), a sideways swipe changes the
+ * title, and a tap on the artwork opens it.
  */
 export function Billboard(props: BillboardProps): JSX.Element {
   const st = props.state;
@@ -105,6 +137,20 @@ export function Billboard(props: BillboardProps): JSX.Element {
   const visible = () => (props.visible ? props.visible() : true);
   const [hover, setHover] = createSignal(false);
   const [within, setWithin] = createSignal(false);
+  const phone = () => !props.tv && isPhoneWidth();
+  // A tap also sends mouseenter, and no mouseleave until the next tap elsewhere: on touch screens
+  // that would hold the rotation still, so pointer hover counts only when no finger touched lately.
+  let touchedAt = 0;
+  const swipe = createSwipe(BILLBOARD_SWIPE);
+  const onTouchStart = (e: TouchEvent) => {
+    touchedAt = Date.now();
+    swipe.start(e.touches, e.timeStamp);
+  };
+  const onTouchEnd = (e: TouchEvent) => {
+    touchedAt = Date.now();
+    const dir = swipe.end(e.changedTouches, e.touches.length, e.timeStamp);
+    if (dir && st.items.length > 1) st.setIndex(swipedFeatured(st.index(), dir, st.items.length));
+  };
 
   // Rotation: one timer, re-armed by every change of title, and none while held still.
   createEffect(() => {
@@ -134,6 +180,12 @@ export function Billboard(props: BillboardProps): JSX.Element {
   });
 
   const navigate = useNavigate();
+  // Phones: More info isn't there; a tap on the artwork (not on a button) opens the title instead.
+  const onCardClick = (e: MouseEvent) => {
+    const t = st.current();
+    if (!phone() || !t || (e.target as Element).closest("a, button")) return;
+    navigate(toPath(t.href));
+  };
   const onAction = (e: MouseEvent, a: BillboardAction) => {
     if (a.id !== "list" && a.href) {
       e.preventDefault();
@@ -148,8 +200,13 @@ export function Billboard(props: BillboardProps): JSX.Element {
     <div
       class="bb"
       classList={{ "bb--tv": props.tv, "is-focus": focused() }}
-      onMouseEnter={() => setHover(true)}
+      onMouseEnter={() => setHover(Date.now() - touchedAt > 1000)}
       onMouseLeave={() => setHover(false)}
+      onTouchStart={props.tv ? undefined : onTouchStart}
+      onTouchMove={props.tv ? undefined : (e) => swipe.move(e.touches)}
+      onTouchEnd={props.tv ? undefined : onTouchEnd}
+      onTouchCancel={props.tv ? undefined : () => swipe.cancel()}
+      onClick={props.tv ? undefined : onCardClick}
       onFocusIn={() => setWithin(true)}
       onFocusOut={() => setWithin(false)}
       role="group"
@@ -167,6 +224,9 @@ export function Billboard(props: BillboardProps): JSX.Element {
             <div class="bb__body">
               <TitleMark title={t()} logoShown={logoFor() === t().key} logo={(el) => (logo = el)} class="bb__mark" />
               <MetaLine title={t()} class="bb__meta" />
+              <Show when={phone()}>
+                <Chips title={t()} max={MAX_PHONE_CHIPS} />
+              </Show>
               <div class="bb__actions" classList={{ "is-shown": !props.tv || focused() }}>
                 <For each={st.actions()}>
                   {(a, i) => {
@@ -182,6 +242,9 @@ export function Billboard(props: BillboardProps): JSX.Element {
                         aria-pressed={st.inList(t())}
                       >
                         <Icon name={st.inList(t()) ? "check" : "plus"} />
+                        <Show when={phone()}>
+                          <span>{a.label}</span>
+                        </Show>
                       </button>
                     ) : (
                       <a
@@ -202,16 +265,9 @@ export function Billboard(props: BillboardProps): JSX.Element {
                 </For>
               </div>
             </div>
-            <div class="bb__chips">
-              <For each={billboardChips(t())}>
-                {(b) => (
-                  <span class="bbchip">
-                    <ChipGlyph badge={b} />
-                    <span>{b.label}</span>
-                  </span>
-                )}
-              </For>
-            </div>
+            <Show when={!phone()}>
+              <Chips title={t()} />
+            </Show>
           </>
         )}
       </Show>

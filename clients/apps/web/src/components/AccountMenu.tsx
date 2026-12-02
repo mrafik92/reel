@@ -127,6 +127,8 @@ export function AccountMenu(props: {
   username?: string;
   settingsPath: string;
   onSignOut: () => void;
+  /** Which edge the menu lines up with: left under the desktop top bar, right on the phone Home (#359). */
+  align?: "left" | "right";
 }): JSX.Element {
   const initial = () => (props.username ?? "?").charAt(0).toUpperCase();
   return (
@@ -134,7 +136,7 @@ export function AccountMenu(props: {
       label={`Account${props.username ? `, ${props.username}` : ""}`}
       buttonClass="topbar__account"
       hover
-      align="left"
+      align={props.align ?? "left"}
       button={
         <>
           <span class="topbar__avatar" aria-hidden="true">{initial()}</span>
