@@ -174,6 +174,16 @@ async fn adaptive_remux_lists_rungs_and_starts_low() {
         "{r720}"
     );
     assert_eq!(v["variants"][2]["transcode"], false);
+    // the original's peak is measured from its keyframe index (#380), not guessed as 1.7× its
+    // average: this file is constant-bitrate
+    let (peak, avg) = (
+        v["variants"][2]["bandwidth_kbps"].as_f64().unwrap(),
+        v["variants"][2]["average_kbps"].as_f64().unwrap(),
+    );
+    assert!(
+        peak >= avg && peak < avg * 1.3,
+        "peak {peak}, average {avg}"
+    );
 
     let sid = v["session_id"].as_str().unwrap();
     let (s, m) = text(&fx.app, v["url"].as_str().unwrap()).await;
