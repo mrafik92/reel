@@ -19,6 +19,7 @@ import { Connect, Invite, Login, Setup } from "./pages/Auth";
 
 // Epic #349's Home, behind `?next=1` until it replaces Home.
 const NextHome = lazy(() => import("./pages/NextHome"));
+const Category = lazy(() => import("./pages/Category"));
 const Player = lazy(() => import("./pages/Player"));
 const Search = lazy(() => import("./pages/Search"));
 const Discover = lazy(() => import("./pages/Discover"));
@@ -55,6 +56,7 @@ function Routes() {
       <Route path="/connect" component={Connect} />
       <Route path="/invite/:code" component={Invite} />
       <Route path="/" component={NEXT ? NextHome : Home} />
+      <Route path="/category/:slug" component={NEXT ? Category : NotFound} />
       <Route path="/movies" component={() => <Library kind="movies" />} />
       <Route path="/shows" component={() => <Library kind="shows" />} />
       <Route path="/item/:id" component={Item} />

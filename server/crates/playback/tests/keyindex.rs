@@ -121,6 +121,92 @@ fn native_index_matches_ffprobe_mkv_mp4_faststart_and_not() {
     check_native(&make(tmp.path(), "d_moov_at_end.mp4", &[]));
 }
 
+/// (pts, file position, size) of every first-video-stream packet, and whether it's a keyframe.
+fn ffprobe_packets(path: &Path) -> Vec<(f64, u64, u64, bool)> {
+    let out = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "packet=pts_time,size,pos,flags",
+            "-of",
+            "json",
+        ])
+        .arg(path)
+        .output()
+        .unwrap();
+    let j: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    j["packets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| {
+            let num = |k: &str| p[k].as_str().unwrap_or("0").parse::<f64>().unwrap_or(0.0);
+            (
+                num("pts_time"),
+                num("pos") as u64,
+                num("size") as u64,
+                p["flags"].as_str().unwrap_or("").contains('K'),
+            )
+        })
+        .collect()
+}
+
+/// The index's byte offsets (#380): Matroska cluster positions sit just before each keyframe's
+/// packet; MP4 offsets are exactly the video bytes before each sync sample.
+fn check_offsets(path: &Path, mp4: bool) {
+    let mut f = std::fs::File::open(path).unwrap();
+    let k = keyindex::read_key_index(&mut f).unwrap().expect("index");
+    assert_eq!(k.offsets.len(), k.times.len(), "{path:?}");
+    assert_eq!(k.video_only, mp4);
+    let packets = ffprobe_packets(path);
+    let keys: Vec<_> = packets.iter().filter(|p| p.3).collect();
+    assert_eq!(keys.len(), k.offsets.len(), "{path:?}");
+    if mp4 {
+        let mut before = 0u64;
+        let mut expected = Vec::new();
+        // decode order: sizes of every packet ahead of each keyframe
+        for p in &packets {
+            if p.3 {
+                expected.push(before);
+            }
+            before += p.2;
+        }
+        assert_eq!(k.offsets, expected, "{path:?}");
+    } else {
+        for (off, p) in k.offsets.iter().zip(&keys) {
+            assert!(
+                *off <= p.1 && p.1 - off < 256 * 1024,
+                "{path:?}: cluster {off}, packet {}",
+                p.1
+            );
+        }
+    }
+    let size = std::fs::metadata(path).unwrap().len();
+    let avg = (size * 8 / 60 / 1000) as u32;
+    let peak = reel_playback::variants::measured_peak_kbps(&k, avg, 30.0).expect("peak");
+    assert!(
+        peak >= avg && peak < avg * 2,
+        "{path:?}: peak {peak}, avg {avg}"
+    );
+}
+
+#[test]
+fn native_index_offsets_match_ffprobe() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    check_offsets(&make(tmp.path(), "a.mkv", &[]), false);
+    check_offsets(
+        &make(tmp.path(), "c_faststart.mp4", &["-movflags", "+faststart"]),
+        true,
+    );
+    check_offsets(&make(tmp.path(), "d_moov_at_end.mp4", &[]), true);
+}
+
 #[test]
 fn live_mkv_without_cues_has_no_index() {
     if !have_ffmpeg() {

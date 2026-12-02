@@ -3,6 +3,7 @@ import { api } from "../../api";
 import { casting, type CastDevice, type CastPlayBody } from "../../api/casting";
 import type { Selected } from "../../api/prefs";
 import { castContext, loadOnReceiver, requestCastSession } from "./chromecast";
+import { watchAirplayRoute, type AirplayElement } from "./airplayRoute";
 
 /**
  * One cast at a time, app-wide. The player (and Live TV) hand in a `CastSource` — how to
@@ -514,16 +515,10 @@ function airplayRemote(video: HTMLVideoElement, load: (o: CastOpen) => Promise<v
     ["durationchange", () => isFinite(video.duration) && setDur(video.duration)],
     ["volumechange", () => setVol(video.muted ? 0 : video.volume)],
     ["ended", () => ended?.("ended", video.currentTime)],
-    [
-      "webkitcurrentplaybacktargetiswirelesschanged",
-      () => {
-        if (!(video as unknown as { webkitCurrentPlaybackTargetIsWireless?: boolean }).webkitCurrentPlaybackTargetIsWireless) {
-          ended?.("disconnected", video.currentTime);
-        }
-      },
-    ],
   ];
   on.forEach(([e, f]) => video.addEventListener(e, f));
+  // Only a lasting route drop ends the cast: source swaps drop it for a moment (#381).
+  const unwatch = watchAirplayRoute(video as unknown as AirplayElement, () => ended?.("disconnected", video.currentTime));
   return {
     kind: "airplay",
     canVolume: true,
@@ -546,7 +541,10 @@ function airplayRemote(video: HTMLVideoElement, load: (o: CastOpen) => Promise<v
     load,
     stop: async () => stop(),
     onEnd: (fn) => (ended = fn),
-    dispose: () => on.forEach(([e, f]) => video.removeEventListener(e, f)),
+    dispose: () => {
+      unwatch();
+      on.forEach(([e, f]) => video.removeEventListener(e, f));
+    },
   };
 }
 

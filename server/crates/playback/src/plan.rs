@@ -5,6 +5,7 @@
 //! cached on disk) so the pre-generated VOD playlist matches what ffmpeg will really produce.
 
 use crate::error::PlaybackError;
+pub use crate::keyindex::KeyIndex;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -163,6 +164,12 @@ pub fn parse_keyframe_csv(out: &str) -> Vec<f64> {
 #[derive(Serialize, Deserialize)]
 struct KeyframeCache {
     keyframes: Vec<f64>,
+    /// Byte position of each keyframe ([`KeyIndex::offsets`]); absent in older caches and in
+    /// those written by the ffprobe scan.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    offsets: Vec<u64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    video_only: bool,
 }
 
 fn cache_path(data_dir: &Path, file_id: i64, input: &str) -> Option<PathBuf> {
@@ -195,20 +202,49 @@ fn cache_path(data_dir: &Path, file_id: i64, input: &str) -> Option<PathBuf> {
     )
 }
 
-async fn read_cache(c: &Path) -> Option<Vec<f64>> {
+async fn read_cache(c: &Path) -> Option<KeyIndex> {
     let txt = tokio::fs::read_to_string(c).await.ok()?;
     serde_json::from_str::<KeyframeCache>(&txt)
         .ok()
-        .map(|k| k.keyframes)
+        .map(|k| KeyIndex {
+            offsets: if k.offsets.len() == k.keyframes.len() {
+                k.offsets
+            } else {
+                Vec::new()
+            },
+            times: k.keyframes,
+            video_only: k.video_only,
+        })
 }
 
 /// Keyframes cached on disk for this file, if any.
 pub async fn cached_keyframes(data_dir: &Path, file_id: i64, input: &str) -> Option<Vec<f64>> {
+    cached_key_index(data_dir, file_id, input)
+        .await
+        .map(|k| k.times)
+}
+
+/// The cached index with its byte offsets (empty when the cache has none).
+pub async fn cached_key_index(data_dir: &Path, file_id: i64, input: &str) -> Option<KeyIndex> {
     read_cache(&cache_path(data_dir, file_id, input)?).await
 }
 
 /// Persist a keyframe list in the per-file cache.
 pub async fn store_keyframes(data_dir: &Path, file_id: i64, input: &str, kfs: &[f64]) {
+    store_key_index(
+        data_dir,
+        file_id,
+        input,
+        &KeyIndex {
+            times: kfs.to_vec(),
+            ..KeyIndex::default()
+        },
+    )
+    .await
+}
+
+/// Persist a keyframe index (times and, when known, byte offsets) in the per-file cache.
+pub async fn store_key_index(data_dir: &Path, file_id: i64, input: &str, k: &KeyIndex) {
     let Some(c) = cache_path(data_dir, file_id, input) else {
         return;
     };
@@ -216,7 +252,9 @@ pub async fn store_keyframes(data_dir: &Path, file_id: i64, input: &str, kfs: &[
         let _ = tokio::fs::create_dir_all(parent).await;
     }
     if let Ok(j) = serde_json::to_string(&KeyframeCache {
-        keyframes: kfs.to_vec(),
+        keyframes: k.times.clone(),
+        offsets: k.offsets.clone(),
+        video_only: k.video_only,
     }) {
         let tmp = c.with_extension("json.tmp");
         if tokio::fs::write(&tmp, j).await.is_ok() {
@@ -237,20 +275,53 @@ pub fn index_is_usable(kfs: &[f64], duration: f64) -> bool {
 /// Read the keyframe index from container metadata only, bounded by `timeout`.
 /// `None` when the container has no usable index or reading was too slow.
 pub async fn fast_keyframes(input: &str, timeout: Duration, duration: f64) -> Option<Vec<f64>> {
+    fast_key_index(input, timeout, duration)
+        .await
+        .map(|k| k.times)
+}
+
+/// [`fast_keyframes`] with the byte offsets the container gives.
+pub async fn fast_key_index(input: &str, timeout: Duration, duration: f64) -> Option<KeyIndex> {
     let path = input.to_string();
     let task = tokio::task::spawn_blocking(move || {
         let f = std::fs::File::open(&path)?;
         let mut r = crate::keyindex::Limited::new(f, Some(timeout));
-        crate::keyindex::read_keyframes(&mut r)
+        crate::keyindex::read_key_index(&mut r)
     });
     let res = tokio::time::timeout(timeout + Duration::from_millis(250), task)
         .await
         .ok()?
         .ok()?;
     match res {
-        Ok(Some(k)) if index_is_usable(&k, duration) => Some(k),
+        Ok(Some(k)) if index_is_usable(&k.times, duration) => Some(k),
         _ => None,
     }
+}
+
+/// The keyframe index of a local file *with* byte offsets, for its bitrate profile (#380): from
+/// the disk cache, else from the container metadata (bounded by `timeout`, then cached so the
+/// session that follows doesn't read it again). `None` when the container has no offsets.
+pub async fn key_index_with_offsets(
+    data_dir: &Path,
+    file_id: i64,
+    input: &str,
+    duration: f64,
+    timeout: Duration,
+) -> Option<KeyIndex> {
+    if crate::ffmpeg::is_remote(input) {
+        return None;
+    }
+    let cached = cached_key_index(data_dir, file_id, input).await;
+    if let Some(k) = cached.as_ref().filter(|k| !k.offsets.is_empty()) {
+        return Some(k.clone());
+    }
+    let k = fast_key_index(input, timeout, duration).await?;
+    if k.offsets.is_empty() {
+        return None;
+    }
+    // a cache from the ffprobe scan has the same times; replace it with the richer index
+    store_key_index(data_dir, file_id, input, &k).await;
+    Some(k)
 }
 
 /// Cached index of a remote file, if it still fits the file's (probed) duration.

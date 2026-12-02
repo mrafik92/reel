@@ -1,4 +1,4 @@
-import { For, Show, type JSX } from "solid-js";
+import { For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { Row, type ItemSummary } from "@reel/ui";
 import type { FeedRow, FeedTitle } from "../../lib/feed";
 import { cardPreview } from "../../lib/preview";
@@ -9,25 +9,40 @@ import { PosterArt, PosterMarks, ProgressEdge, SeeAllArt } from "./parts";
  * scroll sideways (arrows, wheel, drag, swipe), and every row is portrait posters with the progress
  * bar along the bottom edge in Continue watching. Keyboard users keep today's spatial navigation.
  */
-export function ScrollRows(props: { rows: FeedRow[] }): JSX.Element {
+export function ScrollRows(props: { rows: FeedRow[]; onNearEnd?: () => void }): JSX.Element {
   return (
-    <For each={props.rows}>
-      {(row) => (
-        <Row title={row.title} class="row--feed" action={row.see_all ? { label: "Explore all", href: row.see_all } : undefined}>
-          <For each={row.items}>{(t) => <FeedPoster title={t} />}</For>
-          <Show when={row.see_all}>
-            {(to) => (
-              <a class="card card--poster card--seeall" href={to()} data-fid={`seeall:${row.id}`}>
-                <div class="card__frame">
-                  <SeeAllArt title={row.title} />
-                </div>
-              </a>
-            )}
-          </Show>
-        </Row>
-      )}
-    </For>
+    <>
+      <For each={props.rows}>
+        {(row) => (
+          <Row title={row.title} class="row--feed" action={row.see_all ? { label: "Explore all", href: row.see_all } : undefined}>
+            <For each={row.items}>{(t) => <FeedPoster title={t} />}</For>
+            <Show when={row.see_all}>
+              {(to) => (
+                <a class="card card--poster card--seeall" href={to()} data-fid={`seeall:${row.id}`}>
+                  <div class="card__frame">
+                    <SeeAllArt title={row.title} />
+                  </div>
+                </a>
+              )}
+            </Show>
+          </Row>
+        )}
+      </For>
+      <Show when={props.onNearEnd}>{(fn) => <NearEnd onNear={fn()} />}</Show>
+    </>
   );
+}
+
+/** An empty marker after the last row: when it comes within a screen of the viewport, the next page loads. */
+function NearEnd(props: { onNear: () => void }): JSX.Element {
+  let el!: HTMLDivElement;
+  onMount(() => {
+    if (typeof IntersectionObserver !== "function") return props.onNear();
+    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && props.onNear(), { rootMargin: "0px 0px 100% 0px" });
+    io.observe(el);
+    onCleanup(() => io.disconnect());
+  });
+  return <div ref={el} class="nexthome__more" aria-hidden="true" />;
 }
 
 /** The hover card (#301) keys on a summary; with the feed title attached it requests nothing (#355). */
