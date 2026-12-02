@@ -16,7 +16,9 @@ import { LibraryContinue } from "../components/ContinueWatching";
 import { VodBrowser } from "../components/vod/VodBrowser";
 import { cardPreview } from "../lib/preview";
 import { isPhoneWidth } from "../lib/viewport";
-import { rememberSource, SourceSwitch, storedSource, useVodCount, type Source } from "../components/vod/SourceSwitch";
+import { SourceSwitch, useVodCount, type Source } from "../components/vod/SourceSwitch";
+import { chooseSource } from "../components/SourceChoice";
+import { browserSource, sourceChoice } from "../lib/sourceChoice";
 
 const SORTS: { value: LibrarySort; label: string; detail?: string }[] = [
   { value: "title", label: "A–Z" },
@@ -50,24 +52,43 @@ export default function Library(props: { kind: LibraryKind }): JSX.Element {
   const movies = props.kind === "movies";
   const noun = movies ? "films" : "series";
 
-  // ---- Source: My library · IPTV (remembered per page) ----------------------
+  // ---- Source: My library · IPTV ------------------------------------------
+  // One choice with the tab's top bar switch (#434, `lib/sourceChoice.ts`): All · My library · IPTV
+  // there, and All shows here what this page showed by default before (the library, or IPTV without one).
   const vodCount = useVodCount(props.kind);
   const vodOn = () => (vodCount() ?? 0) > 0;
-  const wanted = (): Source => {
-    const p = params.source;
-    if (p === "iptv" || p === "library") return p;
-    return storedSource(props.kind) ?? (libs() && ofKind().length === 0 ? "iptv" : "library");
-  };
+  const wanted = (): Source => browserSource(sourceChoice(props.kind), !libs() || ofKind().length > 0);
+  // A link that names a source (an IPTV lane's "See all", Back to such a page) sets the choice.
+  createEffect(
+    on(
+      () => params.source,
+      (p) => {
+        if (p === "iptv" || p === "library") chooseSource(props.kind, p);
+      },
+    ),
+  );
+  const resetFor = (s: Source) =>
+    setParams(
+      { ...paramsFrom({}), source: s, lib: undefined, view: undefined, sort: undefined, seed: undefined, cat: undefined, q: undefined },
+      { replace: true },
+    );
+  // The other source chosen elsewhere (the top bar): its filters, view and sort don't apply here.
+  createEffect(
+    on(
+      wanted,
+      (s, prev) => {
+        if (prev !== undefined && s !== prev && params.source !== s) resetFor(s);
+      },
+      { defer: true },
+    ),
+  );
   /** Waiting to learn whether IPTV exists before showing a remembered IPTV choice. */
   const pending = () => wanted() === "iptv" && vodCount.loading;
   const iptv = () => wanted() === "iptv" && vodOn();
   const setSource = (s: Source) => {
     const fromSwitch = !!document.activeElement?.closest(".srcswitch");
-    rememberSource(props.kind, s);
-    setParams(
-      { ...paramsFrom({}), source: s, lib: undefined, view: undefined, sort: undefined, seed: undefined, cat: undefined, q: undefined },
-      { replace: true },
-    );
+    resetFor(s);
+    chooseSource(props.kind, s);
     // The header is rebuilt for the other source and takes the pressed segment with it (#243).
     if (fromSwitch) regainFocus(() => el?.querySelector<HTMLElement>(".srcswitch__btn[aria-pressed='true']"));
   };

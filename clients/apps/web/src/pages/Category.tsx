@@ -1,12 +1,14 @@
 import { createMemo, createResource, Match, Show, Switch, type JSX } from "solid-js";
 import { useNavigate, useParams } from "@solidjs/router";
 import { Icon } from "@reel/ui";
-import { feedApi, type FeedType, type WireCategoryPage } from "../api/feed";
+import { feedApi, type FeedSource, type FeedType, type WireCategoryPage } from "../api/feed";
 import { createFeedPager } from "../api/homeFeed";
 import { homeStops } from "../lib/feed";
 import { fromWireRow } from "../lib/feedWire";
 import { TV } from "../lib/mode";
-import { categoryHome } from "../lib/typeTabs";
+import { categoryHome, feedTypeOf, tabKindOf } from "../lib/typeTabs";
+import { feedSource, sourceChoice } from "../lib/sourceChoice";
+import { PhoneSourceSwitch, SourceEmpty, useSourceAvailability } from "../components/SourceChoice";
 import { usePageFocus } from "../lib/focus";
 import { ErrorState, SkeletonRow } from "../components/States";
 import { useTopBarTitle } from "../components/TopBar";
@@ -24,9 +26,17 @@ import "../styles/next.css";
 export default function Category(props: { type?: FeedType }): JSX.Element {
   const params = useParams<{ slug: string }>();
   const type = (): FeedType => props.type ?? "all";
+  // Under a tab the page follows the tab's source switch (#434).
+  const kind = () => (props.type && props.type !== "all" ? tabKindOf(props.type) : null);
+  const available = useSourceAvailability(kind);
+  // A memo: availability resolving without changing the source mustn't load the page again.
+  const source = createMemo((): FeedSource => {
+    const k = kind();
+    return k ? feedSource(sourceChoice(k), available()) : "all";
+  });
   const [page, { refetch }] = createResource(
-    () => [params.slug, type()] as const,
-    ([slug, t]) => feedApi.categoryRows(slug, t),
+    () => [params.slug, type(), source()] as const,
+    ([slug, t, src]) => feedApi.categoryRows(slug, t, null, src),
   );
   useTopBarTitle(() => page()?.label);
   const navigate = useNavigate();
@@ -36,13 +46,20 @@ export default function Category(props: { type?: FeedType }): JSX.Element {
   if (!TV) usePageFocus(() => !!page() || !!page.error, () => el);
 
   return (
-    <div class="nexthome nextcat" classList={{ "nexthome--tv": TV }} ref={el}>
+    <div class="nexthome nextcat" classList={{ "nexthome--tv": TV, "nexthome--src": !!kind() && !!available(), "is-reloading": page.loading && !!page() }} ref={el}>
       <div class="cathead">
         <button type="button" class="cathead__back" aria-label="Back" onClick={() => goBack()}>
           <Icon name="back" />
         </button>
         <h1 class="cathead__title">{page()?.label ?? ""}</h1>
       </div>
+      <Show when={kind() && available() ? kind() : null}>
+        {(k) => (
+          <div class="phonesrc phonesrc--cat">
+            <PhoneSourceSwitch kind={k()} />
+          </div>
+        )}
+      </Show>
       <Switch>
         <Match when={page.error}>
           <ErrorState error={page.error} onRetry={refetch} />
@@ -53,16 +70,26 @@ export default function Category(props: { type?: FeedType }): JSX.Element {
             <SkeletonRow count={8} />
           </div>
         </Match>
-        <Match when={page()}>{(p) => <Rows page={p()} slug={params.slug} type={type()} />}</Match>
+        {/* Keyed: another source is another list, so the row engine starts over. */}
+        <Match when={page()} keyed>
+          {(p) => (
+            <Show
+              when={p.rows.length || !kind() || source() === "all"}
+              fallback={<SourceEmpty type={feedTypeOf(kind()!)} source={source() as "library" | "iptv"} category={p.label} />}
+            >
+              <Rows page={p} slug={params.slug} type={type()} source={source()} />
+            </Show>
+          )}
+        </Match>
       </Switch>
     </div>
   );
 }
 
-function Rows(props: { page: WireCategoryPage; slug: string; type: FeedType }): JSX.Element {
+function Rows(props: { page: WireCategoryPage; slug: string; type: FeedType; source: FeedSource }): JSX.Element {
   const wire = (r: WireCategoryPage["rows"][number]) => fromWireRow(r, props.type);
   const pager = createFeedPager({ rows: props.page.rows.map(wire), next: props.page.next }, (cursor) =>
-    feedApi.categoryRows(props.slug, props.type, cursor).then((p) => ({ rows: p.rows.map(wire), next: p.next })),
+    feedApi.categoryRows(props.slug, props.type, cursor, props.source).then((p) => ({ rows: p.rows.map(wire), next: p.next })),
   );
   const more = () => (pager.hasMore() ? pager.more : undefined);
   const stops = createMemo(() => homeStops({ billboard: [], tiles: [], rows: pager.rows() }));

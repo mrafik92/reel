@@ -7,6 +7,7 @@ import {
   trackX, translate, type StopKind, type TvRowMetrics,
 } from "../../lib/rowGeometry";
 import { SNAP_MS, STEP_MS, forgetGlide, glide } from "../../lib/glide";
+import { rowMemoryOf } from "../../lib/rowMemory";
 
 /** Focus must rest this long before the focus card requests artwork (design doc §4). */
 const REST_MS = 150;
@@ -33,21 +34,6 @@ import { TvTiles } from "./Tiles";
  * the top bar's current tab (`data-nav-top`).
  */
 
-/** Where the viewer was on one page, per app load: Back to it lands on the same stop, tile and title. */
-interface Memory {
-  stop: number;
-  tile: number;
-  rows: Map<string, number>;
-}
-const memories = new Map<string, Memory>();
-function memoryOf(key: string): Memory {
-  let m = memories.get(key);
-  if (!m) {
-    m = { stop: 0, tile: 0, rows: new Map() };
-    memories.set(key, m);
-  }
-  return m;
-}
 
 /** What a row's slots hold: its titles, then "See all" when it has a destination. */
 type Slot = { kind: "title"; title: FeedTitle } | { kind: "see_all"; href: string; row: FeedRow };
@@ -102,7 +88,7 @@ export function TvRows(props: TvRowsProps): JSX.Element {
   const kinds = createMemo<StopKind[]>(() => stops().map((s) => s.kind), [], { equals: (a, b) => a.length === b.length && a.every((k, i) => k === b[i]) });
   const navigate = useNavigate();
 
-  const memory = memoryOf(props.memoryKey ?? "home");
+  const memory = rowMemoryOf(props.memoryKey ?? "home");
   const [f, setF] = createSignal(clampIndex(memory.stop, stops().length));
   const stopKind = (): StopKind | undefined => kinds()[f()];
 
@@ -287,7 +273,11 @@ export function TvRows(props: TvRowsProps): JSX.Element {
       const c = current();
       if (c?.kind === "title") navigate(toPath(c.title.play_href));
     });
-    const raf = requestAnimationFrame(() => focusElement(frame, { smooth: false }));
+    // Focus the page, unless the viewer is on the top bar's source switch (#434): the page reloaded
+    // under it, and focus comes down when they leave the bar.
+    const raf = requestAnimationFrame(() => {
+      if (!document.activeElement?.closest(".topsrc")) focusElement(frame, { smooth: false });
+    });
     onCleanup(() => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);

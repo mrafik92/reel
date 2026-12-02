@@ -24,19 +24,31 @@ export type WireCategoryPage = S["CategoryPage"];
 /** Which titles a feed holds: Home (`all`), or the Shows and Movies tabs (#357). */
 export type FeedType = "all" | "movie" | "show";
 
+/**
+ * Which copies a feed holds (#434): every title, or only those with a library / IPTV copy, shown and
+ * played from that copy. The Shows and Movies tabs' switch.
+ */
+export type FeedSource = "all" | "library" | "iptv";
+
 export interface FeedApi {
   /** One page of the Home feed. The first (no cursor) carries the billboard, the tiles and four rows. */
-  home(type: FeedType, cursor?: string | null): Promise<WireFeed>;
-  categories(type: FeedType): Promise<WireFeedTile[]>;
-  /** One page of a category's rows; 404 for an unknown slug. */
-  categoryRows(slug: string, type: FeedType, cursor?: string | null): Promise<WireCategoryPage>;
+  home(type: FeedType, cursor?: string | null, source?: FeedSource): Promise<WireFeed>;
+  categories(type: FeedType, source?: FeedSource): Promise<WireFeedTile[]>;
+  /**
+   * One page of a category's rows; 404 for an unknown slug. With a source, a category the person has
+   * titles in but none from that source is a page with no rows.
+   */
+  categoryRows(slug: string, type: FeedType, cursor?: string | null, source?: FeedSource): Promise<WireCategoryPage>;
 }
 
+/** `source` only when it filters, so Home's requests stay as they were. */
+const src = (s?: FeedSource) => (s && s !== "all" ? s : undefined);
+
 const httpFeed: FeedApi = {
-  home: (type, cursor) => http.get<WireFeed>("/home/feed", { type, cursor: cursor || undefined }),
-  categories: (type) => http.get<WireFeedTile[]>("/categories", { type }),
-  categoryRows: (slug, type, cursor) =>
-    http.get<WireCategoryPage>(`/categories/${encodeURIComponent(slug)}/rows`, { type, cursor: cursor || undefined }),
+  home: (type, cursor, source) => http.get<WireFeed>("/home/feed", { type, source: src(source), cursor: cursor || undefined }),
+  categories: (type, source) => http.get<WireFeedTile[]>("/categories", { type, source: src(source) }),
+  categoryRows: (slug, type, cursor, source) =>
+    http.get<WireCategoryPage>(`/categories/${encodeURIComponent(slug)}/rows`, { type, source: src(source), cursor: cursor || undefined }),
 };
 
 let impl: Promise<FeedApi> | undefined;
@@ -44,7 +56,7 @@ const pick = (): Promise<FeedApi> =>
   (impl ??= MOCK ? import("./mock/feed").then((m) => m.mockFeedApi()) : Promise.resolve(httpFeed));
 
 export const feedApi: FeedApi = {
-  home: (type, cursor) => pick().then((a) => a.home(type, cursor)),
-  categories: (type) => pick().then((a) => a.categories(type)),
-  categoryRows: (slug, type, cursor) => pick().then((a) => a.categoryRows(slug, type, cursor)),
+  home: (type, cursor, source) => pick().then((a) => a.home(type, cursor, source)),
+  categories: (type, source) => pick().then((a) => a.categories(type, source)),
+  categoryRows: (slug, type, cursor, source) => pick().then((a) => a.categoryRows(slug, type, cursor, source)),
 };

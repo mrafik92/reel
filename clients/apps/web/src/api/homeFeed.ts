@@ -6,10 +6,10 @@
 import { createSignal, type Accessor } from "solid-js";
 import type { FeedRow, HomeFeed } from "../lib/feed";
 import { fromWireFeed, fromWireRow } from "../lib/feedWire";
-import { feedApi, type FeedType } from "./feed";
+import { feedApi, type FeedSource, type FeedType } from "./feed";
 
-export function loadHomeFeed(type: FeedType = "all"): Promise<HomeFeed> {
-  return feedApi.home(type).then((f) => fromWireFeed(f, type));
+export function loadHomeFeed(type: FeedType = "all", source: FeedSource = "all"): Promise<HomeFeed> {
+  return feedApi.home(type, null, source).then((f) => fromWireFeed(f, type));
 }
 
 export interface FeedPager {
@@ -54,6 +54,8 @@ export function createFeedPager(first: { rows: FeedRow[]; next?: string | null }
 }
 
 /** The pager of the Home feed after its first page. */
-export function homeFeedPager(feed: HomeFeed, type: FeedType = "all"): FeedPager {
-  return createFeedPager(feed, (cursor) => feedApi.home(type, cursor).then((f) => ({ rows: f.rows.map((r) => fromWireRow(r, type)), next: f.next })));
+export function homeFeedPager(feed: HomeFeed, type: FeedType = "all", source: FeedSource = "all"): FeedPager {
+  return createFeedPager(feed, (cursor) =>
+    feedApi.home(type, cursor, source).then((f) => ({ rows: f.rows.map((r) => fromWireRow(r, type)), next: f.next })),
+  );
 }
