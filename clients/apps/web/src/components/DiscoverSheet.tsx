@@ -13,6 +13,8 @@ import { RatingsStrip, ReviewsSection, useReviews } from "./Reviews";
 import { CastTile } from "./Cast";
 import { vodTwin } from "./vod/links";
 import { TrailerModal } from "./Trailer";
+import { SeasonChips, type SeasonPick } from "./AddToLibrary";
+import { toggleSeason } from "../lib/addToLibrary";
 
 /** TMDB title detail (SPEC §7.1): availability, live ring, season picker, Add / Play / Retry. */
 export function DiscoverSheet(props: { media: MediaType; tmdbId: number; seed?: DiscoverCard; onClose: () => void }): JSX.Element {
@@ -28,13 +30,7 @@ export function DiscoverSheet(props: { media: MediaType; tmdbId: number; seed?: 
   const seasons = () => d()?.seasons ?? [];
   const [picked, setPicked] = createSignal<number[] | null>(null); // null = all seasons
   const [trailer, setTrailer] = createSignal(false);
-  const toggleSeason = (n: number) => {
-    const all = seasons();
-    const cur = picked() ?? all.slice();
-    const next = cur.indexOf(n) >= 0 ? cur.filter((x) => x !== n) : cur.concat(n).sort((a, b) => a - b);
-    setPicked(next.length === all.length ? null : next);
-  };
-  const isPicked = (n: number) => picked() == null || picked()!.indexOf(n) >= 0;
+  const pick: SeasonPick = { seasons, picked, toggle: (n) => setPicked(toggleSeason(seasons(), picked(), n)) };
 
   let panel!: HTMLDivElement;
   let returnTo: HTMLElement | null = null;
@@ -116,18 +112,7 @@ export function DiscoverSheet(props: { media: MediaType; tmdbId: number; seed?: 
                     </Show>
 
                     <Show when={props.media === "tv" && seasons().length && !available() && !active()}>
-                      <div class="dsheet__seasons">
-                        <p class="eyebrow">Seasons{picked() == null ? " · all" : ` · ${picked()!.length} selected`}</p>
-                        <div class="chips" data-nav-group>
-                          <For each={seasons()}>
-                            {(n) => (
-                              <button type="button" class="chip chip--toggle" aria-pressed={isPicked(n)} onClick={() => toggleSeason(n)}>
-                                <Show when={isPicked(n)}><Icon name="check" /></Show> Season {n}
-                              </button>
-                            )}
-                          </For>
-                        </div>
-                      </div>
+                      <SeasonChips pick={pick} />
                     </Show>
 
                     <div class="actions">

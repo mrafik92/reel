@@ -1,7 +1,7 @@
 import { createResource, createSignal, For, Show, type JSX } from "solid-js";
 import { Icon, Row, formatRemaining, formatRuntime } from "@reel/ui";
 import { vod, type VodId, type VodMovie as Movie } from "../api/vod";
-import { itemHref, playHref } from "../lib/links";
+import { playHref } from "../lib/links";
 import { ErrorState } from "../components/States";
 import { RatingsStrip, ReviewsSection, useReviews } from "../components/Reviews";
 import { vodRatings } from "../lib/vodRatings";
@@ -13,6 +13,7 @@ import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail"
 import { TrailerModal } from "../components/Trailer";
 import { TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
+import { LibraryRequestButton, useLibraryRequest } from "../components/AddToLibrary";
 
 /** An IPTV film: modeled on the library detail page, played through the provider. */
 export default function VodMovie(): JSX.Element {
@@ -43,6 +44,7 @@ function MovieBody(props: { m: Movie }): JSX.Element {
   const local = () => m().library_item_id ?? null;
   const reviews = useReviews(() => (m().tmdb_id ? { media: "movie", tmdbId: m().tmdb_id! } : undefined));
   const [trailer, setTrailer] = createSignal(false);
+  const lib = useLibraryRequest(() => ({ media: "movie", tmdbId: m().tmdb_id, title: m().title, year: m().year, libraryItemId: local() }));
 
   const head = (
     <>
@@ -74,11 +76,10 @@ function MovieBody(props: { m: Movie }): JSX.Element {
             <a class="btn" href={vodPlayHref("movie", version(), { t: resumeAt() })}>
               <Icon name="live" /> <span>{progress() ? "Resume on IPTV" : "Play from IPTV"}</span>
             </a>
-            <a class="btn btn--ghost" href={itemHref({ id: local()!, kind: "movie" })}>
-              <Icon name="info" /> <span>Library details</span>
-            </a>
           </Show>
           <MyListButton item={{ type: "movie", vod_id: m().id }} />
+          {/* Add to library (#420); for a film already there, In library opens its library page. */}
+          <LibraryRequestButton r={lib} />
           <VersionPicker versions={m().versions} selected={version()} preferred={m().preferred_version_id} onSelect={setVersion} />
           <Show when={m().trailer_youtube_id}>
             <button type="button" class="btn" onClick={() => setTrailer(true)}>
