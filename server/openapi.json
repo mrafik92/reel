@@ -3139,6 +3139,136 @@
         }
       }
     },
+    "/api/v1/categories": {
+      "get": {
+        "summary": "Category tiles in order: the genres you watch most, then the biggest, with Quick watch, Top\nrated and New on Reel after the first three. Library and IPTV genres are merged by name.",
+        "operationId": "categories",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`all` (default), `movie` or `show`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next` of the previous page (rows only).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FeedTile"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/categories/{slug}/rows": {
+      "get": {
+        "summary": "The rows of a category page: films, series, pairs with other genres (\"Romantic comedies\"),\ntop rated, new and decades, library and IPTV titles together.",
+        "operationId": "category_rows",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Tile slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`all` (default), `movie` or `show`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next` of the previous page (rows only).",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/direct/{file_id}": {
       "get": {
         "summary": "Serve the original file with HTTP Range support.",
@@ -3577,6 +3707,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Home"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/home/feed": {
+      "get": {
+        "summary": "The Home feed: billboard, category tiles and rows of library and IPTV titles together.",
+        "description": "The first page carries the billboard, the tiles and four rows; pass `next` as `cursor` for\nthe following rows. Cached per user for 60 s; progress and My List changes show at once.",
+        "operationId": "home_feed",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`all` (default), `movie` or `show`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Feed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -9079,6 +9264,17 @@
           "none"
         ]
       },
+      "BadgeKind": {
+        "type": "string",
+        "enum": [
+          "rank",
+          "new",
+          "because",
+          "top_rated",
+          "rating",
+          "new_episodes"
+        ]
+      },
       "CastDeviceDto": {
         "type": "object",
         "description": "A TV / speaker that can be cast to.",
@@ -9328,6 +9524,40 @@
           "url": {
             "type": "string",
             "description": "Absolute signed media URL on the cast base (`cast_base_url` or `public_url`, #309; HLS master playlist, or the direct/proxied file)."
+          }
+        }
+      },
+      "CategoryPage": {
+        "type": "object",
+        "required": [
+          "slug",
+          "label",
+          "style",
+          "rows"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` for the next rows; absent on the last page."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedRow"
+            },
+            "description": "Four rows per page, each with 6 to 20 titles; a title is in at most two rows of a page."
+          },
+          "slug": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string"
           }
         }
       },
@@ -10847,6 +11077,411 @@
         "properties": {
           "error": {
             "type": "string"
+          }
+        }
+      },
+      "Feed": {
+        "type": "object",
+        "required": [
+          "billboard",
+          "tiles",
+          "rows"
+        ],
+        "properties": {
+          "billboard": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedTitle"
+            },
+            "description": "Up to five featured titles (first page only)."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` for the next rows; absent on the last page."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedRow"
+            },
+            "description": "Four rows per page."
+          },
+          "tiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedTile"
+            },
+            "description": "Category tiles (first page only)."
+          }
+        }
+      },
+      "FeedBadge": {
+        "type": "object",
+        "required": [
+          "kind",
+          "label"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/BadgeKind"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "FeedKind": {
+        "type": "string",
+        "enum": [
+          "movie",
+          "show"
+        ]
+      },
+      "FeedPlay": {
+        "type": "object",
+        "description": "What Play starts. Library: the movie or episode item (`/play/{id}`). IPTV: `/vod/play/{vod_kind}/{id}`.",
+        "required": [
+          "source",
+          "id"
+        ],
+        "properties": {
+          "episode_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Library item id, or IPTV movie / episode id."
+          },
+          "position_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Resume position in seconds, when there is one."
+          },
+          "season_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "series_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "IPTV episode: its series (`vod_series.id`), for the player's way back."
+          },
+          "source": {
+            "$ref": "#/components/schemas/PlaySource"
+          },
+          "vod_kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/VodPlayKind",
+                "description": "IPTV only."
+              }
+            ]
+          }
+        }
+      },
+      "FeedRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "items"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable within a feed: `continue`, `my-list`, `because-<key>`, `new`, `genre-<slug>`."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedTitle"
+            },
+            "description": "At most 20."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedRowKind"
+          },
+          "see_all": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FeedSeeAll"
+              }
+            ]
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "FeedRowKind": {
+        "type": "string",
+        "enum": [
+          "continue_watching",
+          "my_list",
+          "because",
+          "top10",
+          "new",
+          "genre",
+          "category"
+        ]
+      },
+      "FeedSeeAll": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A category page (`GET /categories/{slug}/rows`, #351).",
+            "required": [
+              "slug",
+              "to"
+            ],
+            "properties": {
+              "slug": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string",
+                "enum": [
+                  "category"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "to"
+            ],
+            "properties": {
+              "to": {
+                "type": "string",
+                "enum": [
+                  "my_list"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Where a row's \"See all\" card leads."
+      },
+      "FeedSource": {
+        "type": "string",
+        "description": "Where a title can be played from, for this user.",
+        "enum": [
+          "library",
+          "iptv",
+          "both"
+        ]
+      },
+      "FeedTile": {
+        "type": "object",
+        "description": "A category tile (#351): the client owns the lettering CSS for each `style`.",
+        "required": [
+          "slug",
+          "label",
+          "style"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "style": {
+            "type": "string",
+            "description": "`wide`, `cond`, `ext`, `stack`, `script`, `two`, `italic`, `serif` or `mono`."
+          }
+        }
+      },
+      "FeedTitle": {
+        "type": "object",
+        "description": "Everything a card, the focus card and the billboard show for one title: focusing a card needs\nno other request.",
+        "required": [
+          "key",
+          "source",
+          "kind",
+          "title",
+          "genres",
+          "in_list",
+          "badges"
+        ],
+        "properties": {
+          "alt_play": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FeedPlay",
+                "description": "The other source's copy (`source: both`), offered as an alternative."
+              }
+            ]
+          },
+          "backdrop_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "badges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedBadge"
+            },
+            "description": "At most three, most important first (#352)."
+          },
+          "content_rating": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to two."
+          },
+          "in_list": {
+            "type": "boolean"
+          },
+          "item_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The library movie / show (title page `/item/{item_id}`)."
+          },
+          "key": {
+            "type": "string",
+            "description": "Stable per title: `movie:tmdb:603`, else `movie:item:12` / `show:vod:55`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedKind"
+          },
+          "logo_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Transparent title art (#350)."
+          },
+          "overview": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 240 characters."
+          },
+          "play": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FeedPlay",
+                "description": "Absent when there is nothing to start yet (an IPTV series whose episodes were never\nlisted): open the title instead."
+              }
+            ]
+          },
+          "poster_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "progress": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "0..1, while in progress."
+          },
+          "rating": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "0–10."
+          },
+          "remaining_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Seconds left of what Play resumes."
+          },
+          "runtime_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Movies."
+          },
+          "seasons": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Shows."
+          },
+          "source": {
+            "$ref": "#/components/schemas/FeedSource"
+          },
+          "tagline": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "vod_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The IPTV movie / series (title page `/vod/{movie|series}/{vod_id}`)."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -13020,6 +13655,13 @@
             "format": "int64"
           }
         }
+      },
+      "PlaySource": {
+        "type": "string",
+        "enum": [
+          "library",
+          "iptv"
+        ]
       },
       "PlaybackDecision": {
         "type": "object",
@@ -15633,6 +16275,13 @@
             ]
           }
         }
+      },
+      "VodPlayKind": {
+        "type": "string",
+        "enum": [
+          "movie",
+          "episode"
+        ]
       },
       "VodPlayRequest": {
         "type": "object",

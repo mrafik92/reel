@@ -678,6 +678,21 @@ async fn library_continuation(
     vis: &Option<String>,
     library: Option<i64>,
 ) -> ApiResult<Vec<ItemSummary>> {
+    Ok(library_continuation_at(st, u, vis, library)
+        .await?
+        .into_iter()
+        .map(|(item, _)| item)
+        .collect())
+}
+
+/// [`library_continuation`] with when each title was last played (the Home feed interleaves it
+/// with IPTV progress).
+pub(crate) async fn library_continuation_at(
+    st: &AppState,
+    u: &AuthUser,
+    vis: &Option<String>,
+    library: Option<i64>,
+) -> ApiResult<Vec<(ItemSummary, Option<i64>)>> {
     let uid = u.id();
     let (sel, frm, sg) = (summary_select(uid), summary_from(uid), st.signer(u));
     // Include finished episodes when ranking activity, so finishing an episode supersedes an
@@ -714,7 +729,7 @@ async fn library_continuation(
                 ) END AS item_id
             FROM ranked r WHERE r.rn = 1
         )
-        {sel}{frm} JOIN targets t ON t.item_id = i.id
+        {sel}, t.last_played_at AS cw_at{frm} JOIN targets t ON t.item_id = i.id
         ORDER BY COALESCE(t.last_played_at, 0) DESC, i.id DESC LIMIT ?4"
     )))
     // Numbered placeholders only: sqlx binds a bare `?` by position, not by SQLite's numbering.
@@ -729,7 +744,11 @@ async fn library_continuation(
         item.resume_s = row.get::<Option<f64>, _>("position_s").filter(|p| *p > 0.0);
     }
     attach_series(st, &mut items, &sg).await?;
-    Ok(items)
+    Ok(items
+        .into_iter()
+        .zip(&rows)
+        .map(|(item, row)| (item, row.get("cw_at")))
+        .collect())
 }
 
 /// Continue watching and next episodes for a single visible library.

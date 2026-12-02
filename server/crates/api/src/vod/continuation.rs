@@ -5,7 +5,7 @@ use axum::{
     extract::{Query, State},
 };
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
+use sqlx::{Row, sqlite::SqliteRow};
 use utoipa::{IntoParams, ToSchema};
 
 use super::{LANE_ITEMS, VodCard, card_from_row, parse_kind};
@@ -65,8 +65,49 @@ pub async fn vod_continuation(
     Query(q): Query<ContinuationQuery>,
 ) -> ApiResult<Json<VodContinuation>> {
     let kind = q.kind.as_deref().map(|s| parse_kind(Some(s))).transpose()?;
-    // Use imported episodes only. This endpoint never fetches details from the provider.
-    let rows = sqlx::query(
+    let rows = continuation_rows(&st, u.id(), kind).await?;
+    let sg = st.signer(&u);
+    let mut result = VodContinuation {
+        continue_watching: Vec::new(),
+        recently_watched: Vec::new(),
+        unavailable: unavailable(&st, u.id(), kind).await?,
+    };
+    for row in rows {
+        let (entry, recent) = entry_from_row(&row, &sg);
+        if recent {
+            result.recently_watched.push(entry);
+        } else {
+            result.continue_watching.push(entry);
+        }
+    }
+    Ok(Json(result))
+}
+
+/// One row of [`continuation_rows`] as an entry, and whether it is finished (Recently watched).
+pub(crate) fn entry_from_row(
+    row: &SqliteRow,
+    sg: &reel_auth::UrlSigner,
+) -> (VodContinueEntry, bool) {
+    let kind: String = row.get("kind");
+    let entry = VodContinueEntry {
+        card: card_from_row(&kind, row, sg),
+        play_id: row.get("play_id"),
+        season_no: row.get("season_no"),
+        episode_no: row.get("episode_no"),
+        position_s: row.get::<Option<f64>, _>("pos").unwrap_or(0.0),
+    };
+    (entry, row.get::<i64, _>("recent") != 0)
+}
+
+/// Continue watching then Recently watched (up to 20 each, newest first), one row per title,
+/// with `last_played_at`. `kind`: `movie`, `series` or both.
+pub(crate) async fn continuation_rows(
+    st: &AppState,
+    uid: i64,
+    kind: Option<&str>,
+) -> ApiResult<Vec<SqliteRow>> {
+    // Use imported episodes only. This never fetches details from the provider.
+    Ok(sqlx::query(
         "WITH activity AS (
             SELECT 'movie' AS kind, m.id, m.id AS play_id, NULL AS season_no, NULL AS episode_no,
                 w.played, w.last_played_at
@@ -114,7 +155,7 @@ pub async fn vod_continuation(
             COALESCE(m.category_id, s.category_id) AS category_id,
             CASE WHEN t.recent = 0 THEN w.position_s END AS pos,
             CAST(COALESCE(w.duration_s, m.runtime_s, e.runtime_s) AS REAL) AS dur,
-            t.recent AS played
+            t.recent AS played, t.last_played_at
         FROM limited t
         LEFT JOIN vod_movies m ON t.kind = 'movie' AND m.id = t.id
         LEFT JOIN vod_series s ON t.kind = 'series' AND s.id = t.id
@@ -123,33 +164,11 @@ pub async fn vod_continuation(
             AND w.kind = CASE WHEN t.kind = 'movie' THEN 'movie' ELSE 'episode' END
         WHERE t.rn <= ?3 ORDER BY t.recent, t.rn",
     )
-    .bind(u.id())
+    .bind(uid)
     .bind(kind)
     .bind(LANE_ITEMS as i64)
     .fetch_all(&st.db)
-    .await?;
-    let sg = st.signer(&u);
-    let mut result = VodContinuation {
-        continue_watching: Vec::new(),
-        recently_watched: Vec::new(),
-        unavailable: unavailable(&st, u.id(), kind).await?,
-    };
-    for row in rows {
-        let kind: String = row.get("kind");
-        let entry = VodContinueEntry {
-            card: card_from_row(&kind, &row, &sg),
-            play_id: row.get("play_id"),
-            season_no: row.get("season_no"),
-            episode_no: row.get("episode_no"),
-            position_s: row.get::<Option<f64>, _>("pos").unwrap_or(0.0),
-        };
-        if row.get::<i64, _>("recent") == 0 {
-            result.continue_watching.push(entry);
-        } else {
-            result.recently_watched.push(entry);
-        }
-    }
-    Ok(Json(result))
+    .await?)
 }
 
 /// Detached history (no enabled, present row for it), one entry per title.

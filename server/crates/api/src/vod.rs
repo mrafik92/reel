@@ -374,7 +374,7 @@ pub struct VodLane {
 
 // ───────────────────────── helpers ─────────────────────────
 
-fn vod_image(sg: &reel_auth::UrlSigner, what: &str, id: i64) -> String {
+pub(crate) fn vod_image(sg: &reel_auth::UrlSigner, what: &str, id: i64) -> String {
     sg.url(
         &format!("/api/v1/vod/images/{what}/{id}"),
         &format!("vodimg:{what}:{id}"),
@@ -1824,6 +1824,7 @@ pub(crate) async fn record_progress(st: &AppState, vs: &VodSession, pos: f64) ->
             .await?;
     }
     tx.commit().await?;
+    st.feed.invalidate(vs.user_id);
     // Remember what was watched, so it survives a provider change (#140). Sibling versions
     // (#137) get their identity at the next `reattach`, which fills every row first.
     reel_iptv::portable::stamp_watch(&st.db, vs.user_id, vs.kind, vs.item_id).await?;

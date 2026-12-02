@@ -453,6 +453,7 @@ pub async fn add_to_my_list(
             .await?
         }
     };
+    st.feed.invalidate(u.id());
     load(&st, &u, None, Some(entry))
         .await?
         .pop()
@@ -477,6 +478,7 @@ pub async fn remove_from_my_list(
     .bind(serde_json::to_string(&ids).unwrap_or_default())
     .execute(&st.db)
     .await?;
+    st.feed.invalidate(u.id());
     Ok(StatusCode::NO_CONTENT)
 }
 

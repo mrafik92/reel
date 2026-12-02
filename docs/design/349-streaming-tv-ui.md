@@ -2,7 +2,7 @@
 
 > **Status (2026-12-02).** The owner approved the mockups on 2026-12-01 ("looks good"). The top navigation
 > (§3.1, #353) and the My Reel tab (§3.8, #358) are built, and behind `?next=1` the TV row engine (#354, §3.4 and
-> §4) and the focus card (#355, §3.5 and the hover card in §5); the rest isn't yet. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
+> §4) and the focus card (#355, §3.5 and the hover card in §5), the server feed (§7.2, #175), the categories API (§7.3, #351) and badges with the Top 10 (§7.4, #352); the rest isn't yet. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
 > still open.
 
 Epic #349 · sub-issues #350–#360, plus #171, #173 and #175 from the older browse epic (#176).
@@ -257,9 +257,19 @@ Everything a screen shows comes from one feed response plus image URLs. Focusing
   next?:     cursor }                                                  // the rest, paged
 Title = { key, source: "library" | "iptv" | "both", item_id?, vod_id?, kind, title, year,
           genres (≤2), runtime_s | seasons, content_rating, rating, overview (≤240 chars), tagline?,
-          poster_url, backdrop_url?, logo_url?, progress?, remaining_s?, badges: [{ kind, label }],
-          href, play_href }
+          poster_url, backdrop_url?, logo_url?, progress?, remaining_s?, in_list,
+          badges: [{ kind, label }], play?, alt_play? }
+Play  = { source: "library" | "iptv", id, vod_kind?: "movie" | "episode", series_id?,
+          position_s?, season_no?, episode_no? }
 ```
+
+- **Ids, not paths.** A title carries `item_id` / `vod_id` + `kind` for its page and a `play` target for the
+  player, not server-built `href` / `play_href`. The web client already builds every link from ids
+  (`itemHref`, `playHref`, `vodHref`, `vodPlayHref`), with hash routing on TVs and path routing elsewhere, and
+  the rest of the API returns ids too. `play` resumes where the user left off (Continue watching), else starts
+  the library copy (a show's first episode), else the IPTV one; `alt_play` is the other source's copy. An IPTV
+  series whose episodes were never listed has no `play`: open the title. A row's `see_all` is
+  `{ to: "category", slug }` or `{ to: "my_list" }`.
 
 - Rows: Continue watching / Next up (#135), My List (#139), Because you watched …, Top 10 this week, New on
   Reel, then genre rows. Library and IPTV titles are mixed; a title in both shows once (`source: "both"`,

@@ -8,6 +8,7 @@ pub mod dto;
 pub mod enrich;
 pub mod error;
 mod extras;
+pub mod feed;
 mod iptv;
 pub mod mfa;
 pub mod mylist;
@@ -101,6 +102,8 @@ pub struct AppState {
     pub oidc: Arc<oidc::OidcRuntime>,
     /// TMDB client (set by [`AppState::with_tmdb`]).
     pub tmdb: Option<reel_metadata::TmdbClient>,
+    /// Home feed: the merged catalog and per-user feed plans (#175).
+    pub feed: Arc<feed::FeedCache>,
     pub omdb: Option<reel_requests::reviews::OmdbClient>,
     pub trakt: Option<reel_requests::reviews::TraktClient>,
     watcher: Arc<tokio::sync::Mutex<Option<LibraryWatcher>>>,
@@ -163,6 +166,7 @@ impl AppState {
             cast: Arc::default(),
             ws: Arc::default(),
             oidc: Arc::default(),
+            feed: Arc::default(),
             tmdb: None,
             omdb: config
                 .omdb_api_key
@@ -751,6 +755,9 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(reports::close_report))
         .routes(routes!(reports::fix_match))
         .routes(routes!(routes::home))
+        .routes(routes!(feed::home_feed))
+        .routes(routes!(feed::categories::categories))
+        .routes(routes!(feed::categories::category_rows))
         .routes(routes!(routes::search))
         .routes(routes!(routes::image))
         .routes(routes!(routes::direct))
@@ -930,6 +937,9 @@ pub fn log_path(path: &str) -> std::borrow::Cow<'_, str> {
 /// (session master/media, live, upstream proxy) while segments, direct play and other media bodies
 /// (already compressed, often ranged) pass through untouched with their `Content-Length` and
 /// `Accept-Ranges`.
+///
+/// A JSON response opts in with the [`CompressJson`] extension: the Home feed (#175) is ~4× smaller
+/// gzipped and has a 60 KB budget for TVs on Wi-Fi.
 fn playlist_compression() -> CompressionLayer<impl Predicate> {
     CompressionLayer::new()
         .no_deflate()
@@ -937,12 +947,19 @@ fn playlist_compression() -> CompressionLayer<impl Predicate> {
         .compress_when(SizeAbove::default().and(is_playlist_response))
 }
 
+/// Response extension: compress this JSON body like a playlist (see [`playlist_compression`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct CompressJson;
+
 fn is_playlist_response(
     _: axum::http::StatusCode,
     _: axum::http::Version,
     h: &HeaderMap,
-    _: &axum::http::Extensions,
+    ext: &axum::http::Extensions,
 ) -> bool {
+    if ext.get::<CompressJson>().is_some() {
+        return true;
+    }
     h.get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .map(|ct| {

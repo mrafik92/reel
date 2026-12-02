@@ -941,6 +941,13 @@ html[data-input="key"] .seeall:focus .seeall__icon {
 .page.detail {
   isolation: isolate;
 }
+/* The empty space around the sheet: a click on it closes the title page (#373). flow-root keeps the
+   sheet's margins inside this box, so the space above and below the sheet counts as well. */
+.tsheet-wrap {
+  display: flow-root;
+  /* The page adds 4rem under it; together they fill a short page without adding a scrollbar. */
+  min-height: calc(100vh - 4rem);
+}
 .tsheet {
   --gutter: 2.75rem;
   position: relative;

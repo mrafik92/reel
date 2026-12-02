@@ -527,6 +527,53 @@ impl TmdbClient {
             .map_err(|e| Error::Other(format!("unexpected TMDB response: {e}")))
     }
 
+    /// What [`Self::get_cached_for`] would return from its cache, without a request: `None` when
+    /// the response isn't cached or is older than `ttl`.
+    fn peek<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+        ttl: Duration,
+    ) -> Option<T> {
+        let hit = self.cache.get(&format!("{path}?{params:?}"))?;
+        if hit.0.elapsed() >= ttl {
+            return None;
+        }
+        serde_json::from_value(hit.1.clone()).ok()
+    }
+
+    /// [`Self::recommendations`] if it is cached; never sends a request (the Home feed reads
+    /// this and warms the cache in the background).
+    pub fn recommendations_if_cached(&self, tv: bool, id: i64) -> Option<Paged<SearchResult>> {
+        let kind = if tv { "tv" } else { "movie" };
+        self.peek(
+            &format!("/{kind}/{id}/recommendations"),
+            &[],
+            Duration::from_secs(86_400),
+        )
+    }
+
+    /// This week's trending movies (`tv = false`) or shows, first page, cached 24 h.
+    pub async fn trending_week_cached(&self, tv: bool) -> Result<Paged<SearchResult>> {
+        let kind = if tv { "tv" } else { "movie" };
+        self.get_cached_for(
+            &format!("/trending/{kind}/week"),
+            &[("page", "1".into())],
+            Duration::from_secs(86_400),
+        )
+        .await
+    }
+
+    /// [`Self::trending_week_cached`] if it is cached; never sends a request.
+    pub fn trending_week_if_cached(&self, tv: bool) -> Option<Paged<SearchResult>> {
+        let kind = if tv { "tv" } else { "movie" };
+        self.peek(
+            &format!("/trending/{kind}/week"),
+            &[("page", "1".into())],
+            Duration::from_secs(86_400),
+        )
+    }
+
     /// Person with biography, external ids and combined credits (cached 1 h).
     pub async fn person(&self, id: i64) -> Result<PersonDetails> {
         self.get_cached(
