@@ -1,5 +1,5 @@
 /* ==========================================================================
-   The streaming-style Home of epic #349 (behind `?next=1`). Chromium 68 safe: no flex gap, no
+   The streaming-style Home of epic #349 (the default since #415; `?next=0` is the previous Home). Chromium 68 safe: no flex gap, no
    aspect-ratio, no inset, no clamp(). On TV only transform and opacity animate.
    ========================================================================== */
 

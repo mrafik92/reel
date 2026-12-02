@@ -17,11 +17,11 @@ import Library from "./pages/Library";
 import Item from "./pages/Item";
 import { Connect, Invite, Login, Setup } from "./pages/Auth";
 
-// Epic #349's Home, behind `?next=1` until it replaces Home.
+// Epic #349's Home: the default since #415. `?next=0` brings back `Home` (lib/mode.ts).
 const NextHome = lazy(() => import("./pages/NextHome"));
 const Category = lazy(() => import("./pages/Category"));
-// The Shows and Movies tabs (#357): Home's structure per type with the flag; today's browsers move to
-// `/movies/all` and `/shows/all` (they answer there without the flag too).
+// The Shows and Movies tabs (#357): Home's structure per type; the library and IPTV browsers are at
+// `/movies/all` and `/shows/all` (with `?next=0` they are at `/movies` and `/shows` as well).
 const TypeTab = lazy(() => import("./pages/NextHome").then((m) => ({ default: m.TypeTab })));
 const Player = lazy(() => import("./pages/Player"));
 const WatchJoin = lazy(() => import("./pages/WatchJoin"));

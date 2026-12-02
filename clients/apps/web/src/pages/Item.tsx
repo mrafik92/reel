@@ -233,7 +233,7 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
           <RoundAction icon={<Icon name="film" />} label="Trailer" onClick={() => setTrailer(true)} />
         </Show>
         <RoundAction
-          icon={<Icon name={played() ? "eyeoff" : "check"} />}
+          icon={<Icon name={played() ? "eyeoff" : "eye"} />}
           label={played() ? "Mark unwatched" : "Mark watched"}
           pressed={played()}
           disabled={savingPlayed()}

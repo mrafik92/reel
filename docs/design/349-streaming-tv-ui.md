@@ -1,7 +1,7 @@
 # Design: streaming-style TV interface (#349)
 
 > **Status (2026-12-02).** The owner approved the mockups on 2026-12-01 ("looks good"). The top navigation
-> (§3.1, #353) and the My Reel tab (§3.8, #358) are built, and behind `?next=1` the TV row engine (#354, §3.4 and
+> (§3.1, #353) and the My Reel tab (§3.8, #358) are built, and so are, as the default since #415 (`?next=0` brings back the previous Home), the TV row engine (#354, §3.4 and
 > §4), the focus card (#355, §3.5 and the hover card in §5), the billboard (#171, §3.2), the category tiles and page (#356, §3.3 and §3.6), the Shows and Movies tabs (#357, §3.7), the server feed (§7.2, #175, which the new Home reads), the categories API (§7.3, #351) and badges with the Top 10 (§7.4, #352); the rest isn't yet. When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's
 > still open.
 
@@ -345,6 +345,9 @@ STATUS.md.
 Each ticket is one PR with tests, Playwright checks in mock mode (desktop, phone, 1920×1080 with arrow keys),
 the `check:chromium68` guard and its docs. The first PR that changes Home puts the new Home behind the route
 until wave 2 is complete, so `main` is never half old and half new on the TV.
+
+The new Home was built behind `?next=1` and became the default in #415, when the owner asked for it after
+waves 1 to 3. `?next=0` keeps the previous Home reachable until wave 4 (#360); its code goes after that.
 
 From the older browse epic (#176): #171 (billboard), #173 (pop-over) and #175 (feed) are now sub-issues of
 #349 and are described here. #172 (preview card) is delivered by #281, #301 and #355. #135 and #139 are in
