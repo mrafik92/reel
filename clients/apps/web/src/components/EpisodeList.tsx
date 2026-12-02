@@ -2,6 +2,8 @@ import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js"
 import { formatRuntime, Icon, Img, type ItemSummary } from "@reel/ui";
 import { api } from "../api";
 import { playHref } from "../lib/links";
+import { TV } from "../lib/mode";
+import { TcEpisodes } from "./TvTitleCard";
 
 /** Children are summaries without an overview: fetch synopses as rows appear, a few at a time. */
 const MAX_IN_FLIGHT = 4;
@@ -27,8 +29,20 @@ function loadOverview(id: number, done: (text: string) => void, live: () => bool
   next();
 }
 
-/** The library title page's vertical episode list. */
+/** The library title page's vertical episode list. On TV, the title card's list (#424). */
 export function EpisodeList(props: { episodes: ItemSummary[]; nextId?: number }): JSX.Element {
+  if (TV) {
+    const eps = props.episodes;
+    const ep = (i: number) => eps[i]!;
+    return (
+      <TcEpisodes
+        count={eps.length}
+        initial={Math.max(0, eps.findIndex((e) => e.id === props.nextId))}
+        label="Episodes"
+        row={(i) => <EpisodeRow ep={ep(i)} index={ep(i).episode_no ?? i + 1} next={ep(i).id === props.nextId} />}
+      />
+    );
+  }
   return (
     <div class="eplist" data-nav-group role="list" aria-label="Episodes">
       <For each={props.episodes}>

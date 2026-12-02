@@ -3,6 +3,8 @@ import { Icon } from "@reel/ui";
 import { vod, type VodId, type VodKind } from "../../api/vod";
 import { CategoryLabel } from "./Categories";
 import { TitleSheet } from "../TitleSheet";
+import { TvTitleSkeleton } from "../TvTitleCard";
+import { TV } from "../../lib/mode";
 import "../../styles/vod.css";
 
 /** "IPTV · Film · AR | Egyptian Movies" — where this title comes from. */
@@ -35,6 +37,7 @@ export function VodFineprint(props: { local?: boolean }): JSX.Element {
 }
 
 export function VodSkeleton(): JSX.Element {
+  if (TV) return <TvTitleSkeleton />;
   return (
     <TitleSheet head={
       <div aria-busy="true" aria-label="Loading">
