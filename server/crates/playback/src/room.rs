@@ -17,10 +17,13 @@
 //!   member it waits for is ready, when anyone sends `play_without`, or after [`WAIT_TIMEOUT_MS`].
 //! - After a seek (or skip) while playing, and after `next`, the room waits for every member
 //!   (at most [`WAIT_TIMEOUT_MS`]) whether waiting is on or off.
-//! - At most [`MAX_MEMBERS`] members (connections), the last [`ACTIVITY_CAP`] activity entries,
-//!   and the room ends [`EMPTY_TTL_MS`] after its last member leaves.
+//! - At most [`MAX_MEMBERS`] members (connections) and the last [`ACTIVITY_CAP`] activity entries.
+//! - Lifetime (#418, ARCHITECTURE A136): a room nobody is connected to ends at once when everyone
+//!   left on purpose ([`Room::leave`], [`Room::leave_user`]). It waits [`EMPTY_TTL_MS`] only for
+//!   people who may still come back: someone whose connection dropped ([`Room::drop_member`]), and
+//!   someone admitted who hasn't connected yet (the host of a new room, [`Room::expect`]).
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -33,7 +36,9 @@ pub const ACTIVITY_CAP: usize = 50;
 pub const BUFFERING_THRESHOLD_MS: i64 = 1_500;
 /// A wait never lasts longer than this.
 pub const WAIT_TIMEOUT_MS: i64 = 20_000;
-/// An empty room ends this long after its last member left (or after it was created).
+/// How long an empty room waits for someone who may come back: a member whose connection dropped
+/// (network, reload, a TV asleep), or someone admitted who hasn't connected yet. A room everyone
+/// left on purpose ends at once.
 pub const EMPTY_TTL_MS: i64 = 5 * 60_000;
 /// Beyond this drift from the room's target a member is `catching_up`.
 pub const DRIFT_S: f64 = 2.0;
@@ -263,6 +268,9 @@ pub struct Room {
     kicked: HashSet<i64>,
     /// Set while nobody is connected (from creation until the first join).
     empty_since: Option<i64>,
+    /// People who may still come back, and since when: dropped without leaving, or admitted and
+    /// not connected yet. Leaving on purpose (or being removed) takes a person off.
+    away: HashMap<i64, i64>,
 }
 
 impl Room {
@@ -284,6 +292,8 @@ impl Room {
             activity: VecDeque::new(),
             kicked: HashSet::new(),
             empty_since: Some(now_ms),
+            // the host is on the way: the room waits for them like for a dropped member
+            away: HashMap::from([(new.host_user, now_ms)]),
         }
     }
 
@@ -403,15 +413,23 @@ impl Room {
         self.activity.iter().cloned().collect()
     }
 
-    /// Nobody has been connected for [`EMPTY_TTL_MS`]: the room ends.
+    /// The room ends: nobody is connected, and nobody who may come back dropped off (or was
+    /// admitted) in the last [`EMPTY_TTL_MS`]. Right away when everyone left on purpose.
     pub fn expired(&self, now_ms: i64) -> bool {
-        self.empty_since
-            .is_some_and(|since| now_ms - since >= EMPTY_TTL_MS)
+        self.members.is_empty() && self.away.values().all(|&t| now_ms - t >= EMPTY_TTL_MS)
     }
 
     /// When the last member left (or the room was created, before anyone joined).
     pub fn empty_since(&self) -> Option<i64> {
         self.empty_since
+    }
+
+    /// Someone admitted by the API who will connect shortly (joined by code or invite): an empty
+    /// room waits for them like for a dropped member.
+    pub fn expect(&mut self, user_id: i64, now_ms: i64) {
+        if !self.members.iter().any(|m| m.user_id == user_id) {
+            self.away.insert(user_id, now_ms);
+        }
     }
 
     /// A member's last report (the API uses it to tell when a socket went quiet).
@@ -451,6 +469,7 @@ impl Room {
             excused: true,
             last_seen_ms: now_ms,
         });
+        self.away.remove(&new.user_id);
         self.empty_since = None;
         if self.host_member().map(str::to_string) != host_before {
             self.bump();
@@ -461,12 +480,45 @@ impl Room {
         Ok(change)
     }
 
-    /// A member left (closed the player or the socket dropped).
+    /// A member left on purpose (Leave room, or closed the player). The person isn't expected
+    /// back, so a room everyone left this way ends at once ([`Room::expired`]).
     pub fn leave(&mut self, id: &str, now_ms: i64) -> Change {
+        self.part(id, now_ms, false)
+    }
+
+    /// A member's connection dropped without a leave (network, reload, a TV asleep): an empty
+    /// room waits [`EMPTY_TTL_MS`] for them to come back.
+    pub fn drop_member(&mut self, id: &str, now_ms: i64) -> Change {
+        self.part(id, now_ms, true)
+    }
+
+    /// Every connection of `user_id` leaves on purpose (leave on every device, lost access).
+    /// Returns the member ids that left.
+    pub fn leave_user(&mut self, user_id: i64, now_ms: i64) -> (Vec<MemberId>, Change) {
+        let ids: Vec<MemberId> = self
+            .members
+            .iter()
+            .filter(|m| m.user_id == user_id)
+            .map(|m| m.id.clone())
+            .collect();
+        let mut change = self.tick(now_ms);
+        for id in &ids {
+            change.merge(self.part(id, now_ms, false));
+        }
+        self.away.remove(&user_id);
+        (ids, change)
+    }
+
+    fn part(&mut self, id: &str, now_ms: i64, may_return: bool) -> Change {
         let mut change = self.tick(now_ms);
         let Some(m) = self.remove(id, now_ms, &mut change) else {
             return change;
         };
+        if may_return {
+            self.away.insert(m.user_id, now_ms);
+        } else {
+            self.away.remove(&m.user_id);
+        }
         change
             .activity
             .push(self.log(&m.id, &m.name, ActivityKind::Leave, now_ms));
@@ -489,6 +541,7 @@ impl Room {
         }
         let mut change = self.tick(now_ms);
         self.kicked.insert(target_user);
+        self.away.remove(&target_user);
         let ids: Vec<MemberId> = self
             .members
             .iter()
@@ -1342,19 +1395,87 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_room_ends_after_5_minutes() {
+    fn a_room_waits_5_minutes_for_a_member_who_dropped() {
         let mut r = room();
-        // nobody ever joined
+        // nobody ever joined: the host is on the way
         assert!(!r.expired(T0 + EMPTY_TTL_MS - 1));
         assert!(r.expired(T0 + EMPTY_TTL_MS));
         r.join(member("a", 1), T0 + 1_000).unwrap();
         assert!(!r.expired(T0 + 10 * EMPTY_TTL_MS));
-        r.leave("a", T0 + 2_000);
+        // the connection dropped (network, reload, TV asleep): not on purpose
+        r.drop_member("a", T0 + 2_000);
+        assert_eq!(r.empty_since(), Some(T0 + 2_000));
         assert!(!r.expired(T0 + 2_000 + EMPTY_TTL_MS - 1));
         assert!(r.expired(T0 + 2_000 + EMPTY_TTL_MS));
-        // someone coming back in time keeps it
-        r.join(member("b", 2), T0 + 3_000).unwrap();
+        // coming back in time keeps it
+        r.join(member("a2", 1), T0 + 3_000).unwrap();
+        assert_eq!(r.empty_since(), None);
         assert!(!r.expired(T0 + 3_000 + EMPTY_TTL_MS));
+    }
+
+    #[test]
+    fn a_room_everyone_left_on_purpose_ends_at_once() {
+        let mut r = two();
+        r.leave("b", T0 + 1_000);
+        assert!(!r.expired(T0 + 1_000));
+        r.leave("a", T0 + 2_000);
+        assert!(r.expired(T0 + 2_000));
+        // leaving on every device at once does the same
+        let mut r = two();
+        r.join(member("a2", 1), T0).unwrap();
+        r.leave("b", T0 + 1_000);
+        let (ids, c) = r.leave_user(1, T0 + 2_000);
+        assert_eq!(ids, ["a", "a2"]);
+        assert_eq!(kinds(&c), [ActivityKind::Leave, ActivityKind::Leave]);
+        assert!(r.expired(T0 + 2_000));
+    }
+
+    #[test]
+    fn a_room_waits_for_a_dropped_member_after_the_others_left_on_purpose() {
+        let mut r = two();
+        // b's TV went to sleep, then a left on purpose: the room waits for b
+        r.drop_member("b", T0 + 1_000);
+        r.leave("a", T0 + 2_000);
+        assert!(!r.expired(T0 + 2_000));
+        assert!(!r.expired(T0 + 1_000 + EMPTY_TTL_MS - 1));
+        assert!(r.expired(T0 + 1_000 + EMPTY_TTL_MS));
+        // a drop long ago doesn't hold a room the rest left later
+        let mut r = two();
+        r.drop_member("b", T0);
+        r.leave("a", T0 + 2 * EMPTY_TTL_MS);
+        assert!(r.expired(T0 + 2 * EMPTY_TTL_MS));
+        // a dropped person who then leaves (on another device) isn't waited for
+        let mut r = two();
+        r.drop_member("b", T0 + 1_000);
+        r.leave_user(2, T0 + 1_500);
+        r.leave("a", T0 + 2_000);
+        assert!(r.expired(T0 + 2_000));
+    }
+
+    #[test]
+    fn a_room_waits_for_someone_admitted_who_has_not_connected_yet() {
+        let mut r = two();
+        r.leave("b", T0 + 1_000);
+        // c joined by code; their player is opening
+        r.expect(3, T0 + 1_500);
+        r.leave("a", T0 + 2_000);
+        assert!(!r.expired(T0 + 2_000));
+        assert!(r.expired(T0 + 1_500 + EMPTY_TTL_MS));
+        // a removed person isn't waited for
+        let mut r = two();
+        r.expect(3, T0);
+        r.join(member("c", 3), T0).unwrap();
+        r.drop_member("c", T0 + 500);
+        r.kick_user(1, 3, T0 + 1_000).unwrap();
+        r.leave_user(1, T0 + 2_000);
+        r.leave("b", T0 + 2_000);
+        assert!(r.expired(T0 + 2_000));
+        // expecting someone who is connected changes nothing
+        let mut r = two();
+        r.expect(2, T0);
+        r.leave("b", T0 + 1);
+        r.leave("a", T0 + 2);
+        assert!(r.expired(T0 + 2));
     }
 
     #[test]
