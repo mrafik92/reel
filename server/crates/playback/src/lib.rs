@@ -27,6 +27,7 @@ pub mod plan;
 pub mod profile;
 pub mod quality;
 pub mod redact;
+pub mod room;
 pub mod router;
 pub mod select;
 pub mod session;

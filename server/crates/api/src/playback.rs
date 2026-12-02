@@ -148,6 +148,29 @@ struct AdaptiveCtx<'a> {
     streams: &'a [model::StreamInfo],
     asked: Quality,
     estimate_kbps: Option<u32>,
+    /// The copied original's measured peak (#380), see [`original_peak_kbps`].
+    original_peak_kbps: Option<u32>,
+}
+
+/// Peak bitrate of a local file over [`variants::PEAK_WINDOW_S`], measured from its keyframe
+/// index (cached; the container metadata on a first play). `None` when the index has no byte
+/// positions: the original's `BANDWIDTH` is then guessed from its average.
+///
+/// [`variants::PEAK_WINDOW_S`]: reel_playback::variants::PEAK_WINDOW_S
+async fn original_peak_kbps(st: &AppState, file: &model::FileInfo) -> Option<u32> {
+    use reel_playback::variants;
+    let duration = file.duration_s.filter(|d| *d > 0.0)?;
+    let avg = u32::try_from(file.bitrate.filter(|b| *b > 0)? / 1000).ok()?;
+    let cfg = st.playback.config();
+    let idx = reel_playback::plan::key_index_with_offsets(
+        &cfg.data_dir,
+        file.id,
+        &file.path,
+        duration,
+        cfg.keyframe_fast_timeout,
+    )
+    .await?;
+    variants::measured_peak_kbps(&idx, avg, variants::PEAK_WINDOW_S)
 }
 
 fn plan_adaptive(
@@ -177,6 +200,7 @@ fn plan_adaptive(
         user_cap_kbps: c.user_cap_kbps,
         hw: &hw,
         free_transcode_slots: st.playback.transcode_room(c.user_id, c.user_max_transcodes),
+        original_peak_kbps: c.original_peak_kbps,
     });
     // one variant gives nothing a classic session doesn't (and a remux of a direct-playable
     // file would only cost a process)
@@ -390,6 +414,13 @@ pub async fn decide_playback(
             },
             &QualityRequest::default(),
         );
+        // only a copied original is advertised with its own bitrate
+        let original_peak_kbps = if top.decision.video == reel_playback::decision::VideoAction::Copy
+        {
+            original_peak_kbps(&st, &file).await
+        } else {
+            None
+        };
         plan_adaptive(
             &st,
             &AdaptiveCtx {
@@ -400,6 +431,7 @@ pub async fn decide_playback(
                 streams: &streams,
                 asked,
                 estimate_kbps: req.bandwidth_kbps.filter(|v| *v > 0),
+                original_peak_kbps,
             },
             top,
         )

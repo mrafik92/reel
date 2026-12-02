@@ -61,7 +61,17 @@ export function TopBar(props: TopBarProps): JSX.Element {
           when={barTitle()}
           fallback={<AccountMenu username={props.username} settingsPath={props.settingsPath} onSignOut={props.onSignOut} />}
         >
-          {(t) => <h1 class="topbar__title">{t()}</h1>}
+          {(t) => (
+            <>
+              {/* TV has the Back key; with a mouse the page needs a way back. */}
+              <Show when={!TV}>
+                <button type="button" class="topbar__back" aria-label="Back" onClick={() => window.history.back()}>
+                  <Icon name="back" />
+                </button>
+              </Show>
+              <h1 class="topbar__title">{t()}</h1>
+            </>
+          )}
         </Show>
       </div>
 
