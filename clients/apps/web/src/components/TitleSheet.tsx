@@ -1,7 +1,8 @@
-import { createEffect, createSignal, For, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, For, onMount, Show, type JSX } from "solid-js";
 import { useNavigate, useParams } from "@solidjs/router";
 import { Backdrop, Icon, Sheet } from "@reel/ui";
 import { AMBIENT_W, useAmbientArt } from "../lib/ambient";
+import { coverArtWidth } from "../lib/artWidth";
 import { TV } from "../lib/mode";
 import { outsideClick } from "../lib/outsideClick";
 import { usePageFocus } from "../lib/focus";
@@ -55,6 +56,22 @@ export function TitleSheet(props: { backdrop?: string | null; head: JSX.Element;
     else if (window.history.length > 1) window.history.back();
     else navigate("/");
   };
+  // The backdrop's width (#429): the image step that covers the card's art as drawn, in device pixels.
+  // The art's box is read once when the sheet opens (never on a key press), so it follows the card's
+  // CSS on every form factor; the art has no source until then: one request at the right width.
+  let top: HTMLDivElement | undefined;
+  const [artW, setArtW] = createSignal(0);
+  onMount(() => {
+    const art = top && top.querySelector<HTMLElement>(".tsheet__art");
+    setArtW(
+      coverArtWidth({
+        boxW: art ? art.clientWidth : 0,
+        boxH: art ? art.clientHeight : 0,
+        viewportW: window.innerWidth,
+        dpr: window.devicePixelRatio,
+      }),
+    );
+  });
   // The phone layout (≤ 760 px) is full width: a tap under a short sheet must not leave the page.
   const outside = outsideClick(close, () => !window.matchMedia || !window.matchMedia("(max-width: 760px)").matches);
   return (
@@ -74,8 +91,8 @@ export function TitleSheet(props: { backdrop?: string | null; head: JSX.Element;
             <Icon name="x" />
           </button>
         </Show>
-        <div class="tsheet__top" data-nav-anchor style={{ "--nav-anchor-top": "0px" }}>
-          <Backdrop src={props.backdrop} class="tsheet__art" />
+        <div ref={top} class="tsheet__top" data-nav-anchor style={{ "--nav-anchor-top": "0px" }}>
+          <Backdrop src={artW() ? props.backdrop : null} width={artW()} class="tsheet__art" />
           <div class="tsheet__head">{props.head}</div>
         </div>
         {props.children}
