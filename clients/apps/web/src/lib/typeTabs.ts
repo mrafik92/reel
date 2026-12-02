@@ -2,10 +2,10 @@
  * The Shows and Movies tabs (#357, design doc §3.7, A131): routes and links. Pure, so they are
  * unit-tested; every function returns a router path (no hash-routing `#`, wrap it in `href()` for a link).
  *
- * With the `next` flag (`lib/mode.ts`), `/movies` and `/shows` are Home's structure filtered to one type
- * and today's library and IPTV browsers move to `/movies/all` and `/shows/all`. Category pages opened
- * from a tab keep the type under the tab: `/movies/category/{slug}`. Without the flag `/movies` and
- * `/shows` are the browsers, as before.
+ * `/movies` and `/shows` are Home's structure filtered to one type, and the library and IPTV browsers are
+ * at `/movies/all` and `/shows/all`. Category pages opened from a tab keep the type under the tab:
+ * `/movies/category/{slug}`. With the `next` flag off (`?next=0`, `lib/mode.ts`) `/movies` and `/shows`
+ * are the browsers, as they were before #415.
  */
 import type { FeedType } from "../api/feed";
 
