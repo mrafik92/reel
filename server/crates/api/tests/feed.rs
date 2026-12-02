@@ -429,6 +429,82 @@ async fn billboard_features_titles_with_only_an_artwork_backdrop() {
     }
 }
 
+/// #436: a title whose only picture is the provider's (often a few hundred pixels wide) is never
+/// featured; rows still show it. With no other candidate there is no billboard at all.
+#[tokio::test]
+async fn billboard_never_features_a_provider_only_picture() {
+    let e = env(None).await;
+    sqlx::raw_sql(
+        "INSERT INTO vod_series (id, source_id, series_id, title, title_norm, year, tmdb_id, genres,
+            poster, backdrop, rating, added_at) VALUES
+            (80, 1, 800, 'Small Picture', 'small picture', 2025, 4242, 'Drama', 'http://i/sp',
+             'http://i/spb', 9.5, unixepoch() - 1);
+         INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, year, tmdb_id, genres,
+            poster, backdrop, rating, added_at) VALUES
+            (81, 1, 801, 'Tiny Backdrop', 'tiny backdrop', 2025, NULL, 'Drama', 'http://i/tb',
+             'http://i/tbb', 9.4, unixepoch() - 2),
+            (82, 1, 802, 'Blank Details', 'blank details', 2025, 5151, 'Drama', 'http://i/bd',
+             'http://i/bdb', 9.3, unixepoch() - 3),
+            (83, 1, 803, 'Wide Picture', 'wide picture', 2025, 6161, 'Drama', 'http://i/wp',
+             'http://i/wpb', 9.2, unixepoch() - 4);
+         INSERT INTO vod_tmdb_ratings (kind, tmdb_id, score, details_json, fetched_at) VALUES
+            ('movie', 5151, 9.3, '{\"backdrop\": \" \"}', unixepoch()),
+            ('movie', 6161, 9.2, '{\"backdrop\": \"/wide.jpg\"}', unixepoch());",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    let provider_only = ["Small Picture", "Tiny Backdrop", "Blank Details"];
+    for q in ["type=all", "type=movie", "type=show"] {
+        let (s, first) = get(&e.admin, &format!("/api/v1/home/feed?{q}")).await;
+        assert_eq!(s, 200, "{first}");
+        for t in first["billboard"].as_array().unwrap() {
+            assert!(
+                !provider_only.contains(&t["title"].as_str().unwrap()),
+                "{q}: {} featured",
+                t["title"]
+            );
+            let url = t["backdrop_url"].as_str().unwrap();
+            assert!(!url.contains("/vod/images/"), "{q}: {url}");
+        }
+    }
+    // the small pool here features every candidate: TMDB's backdrop qualifies
+    let (_, first) = get(&e.admin, "/api/v1/home/feed?type=movie").await;
+    let names: Vec<&str> = first["billboard"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["title"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"Wide Picture"), "{names:?}");
+    // rows keep the provider's pictures
+    let pages = all_pages(&e.admin, "type=all").await;
+    let small = rows(&pages)
+        .iter()
+        .flat_map(|r| r["items"].as_array().unwrap().clone())
+        .find(|t| t["title"] == "Small Picture")
+        .expect("Small Picture in a row");
+    assert!(
+        small["backdrop_url"]
+            .as_str()
+            .unwrap()
+            .contains("/vod/images/series_backdrop/80"),
+        "{small}"
+    );
+
+    // An IPTV-only account where every title has only the provider's picture: no billboard,
+    // and the rows are still there.
+    sqlx::query("DELETE FROM vod_tmdb_ratings WHERE tmdb_id = 6161")
+        .execute(&e.db)
+        .await
+        .unwrap();
+    let iptv = user(&e, "iptv-only", vec![], true).await;
+    let (s, first) = get(&iptv, "/api/v1/home/feed").await;
+    assert_eq!(s, 200, "{first}");
+    assert_eq!(first["billboard"], json!([]), "{}", first["billboard"]);
+    assert!(!first["rows"].as_array().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn rows_and_paging() {
     let e = env(None).await;
