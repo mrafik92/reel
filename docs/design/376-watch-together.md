@@ -2,7 +2,8 @@
 
 > **Status (2026-12-02).** The owner reviewed the mockups twice (no chat, D2; casting in, D8) and on
 > 2026-12-02 asked for the feature to be developed next. The sub-issues are filed (§10). Built so far: the room
-> rules (#384), `setRate` in the player adapters (#385), and the rooms API and room socket (#386, §4.2–§4.5).
+> rules (#384), `setRate` in the player adapters (#385), the `RoomSync` controller (#387, §5.1) and the rooms
+> API and room socket (#386, §4.2–§4.5).
 > When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's still open.
 
 Epic #376 · sub-issues #384–#391.
@@ -226,7 +227,9 @@ members, expires_at_ms }` (`"type":"watch_invite"`) on that user's `/events`. Th
 ### 5.1 Sync controller
 
 `packages/ui/src/watch/` holds a framework-free `RoomSync` built on top of a `PlayerAdapter`: socket,
-offset (§3.2), drift loop (§3.3), status reports and the stall timer (§3.4). It suppresses the events its
+offset (§3.2), drift loop (§3.3) and status reports (§3.4). The client only debounces a stall (250 ms,
+so a blip of a few frames doesn't flap `status`); the server times the 1.5 s that makes the room wait,
+from the first `buffering` report. It suppresses the events its
 own `seek`/`play`/`pause` cause, so a correction isn't sent back to the room as a command. The player page
 wraps the user's own controls: in a room they send commands and the player follows the state that comes
 back (with an optimistic local change, so a pause feels instant).
