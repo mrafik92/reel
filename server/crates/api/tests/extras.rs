@@ -65,6 +65,7 @@ async fn user_app(e: &Env, name: &str, libs: Vec<i64>) -> (Router, i64) {
             role: Role::User,
             limits: Limits::default(),
             library_ids: libs,
+            all_libraries: false,
         })
         .await
         .unwrap();

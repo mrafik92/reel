@@ -12,8 +12,8 @@ use sha2::{Digest, Sha256};
 use sqlx::{Row, SqlitePool, sqlite::SqliteRow};
 
 use crate::{
-    AuditEntry, AuthError, AuthResult, Device, Invite, InviteInfo, LimiterConfig, Limits, NewUser,
-    Permissions, RateLimiter, Role, SessionInfo, User, UserPatch,
+    AuditEntry, AuthError, AuthResult, Device, Invite, InviteInfo, LibraryAccess, LimiterConfig,
+    Limits, NewUser, Permissions, RateLimiter, Role, SessionInfo, User, UserPatch,
     password::{self, HashParams},
     signing::{UrlSigner, now_unix},
 };
@@ -171,7 +171,7 @@ fn validate_username(u: &str) -> AuthResult<String> {
 const USER_SELECT: &str = "SELECT u.sign_epoch, u.id, u.username, u.role, u.disabled, u.created_at, \
     l.max_streams, l.max_transcodes, l.max_bitrate_kbps, l.request_quota_movies, \
     l.request_quota_tv, l.quota_window_days, l.auto_approve, \
-    u.iptv_access, u.vod_access, u.can_request, u.can_cast \
+    u.iptv_access, u.vod_access, u.can_request, u.can_cast, u.all_libraries \
     FROM users u LEFT JOIN user_limits l ON l.user_id = u.id";
 
 fn user_from_row(r: &SqliteRow) -> User {
@@ -196,6 +196,7 @@ fn user_from_row(r: &SqliteRow) -> User {
             can_request: r.get::<i64, _>("can_request") != 0,
             can_cast: r.get::<i64, _>("can_cast") != 0,
         },
+        all_libraries: r.get::<i64, _>("all_libraries") != 0,
         admin_powers: false,
     }
 }
@@ -789,7 +790,8 @@ impl AuthService {
         Ok(rows.iter().map(user_from_row).collect())
     }
 
-    /// Library ids the user was granted explicitly (irrelevant for admins).
+    /// Library ids the user was granted explicitly (irrelevant for admins and accounts with all
+    /// libraries).
     pub async fn library_ids(&self, user_id: i64) -> AuthResult<Vec<i64>> {
         Ok(sqlx::query_scalar(
             "SELECT library_id FROM library_access WHERE user_id = ? ORDER BY library_id",
@@ -799,9 +801,9 @@ impl AuthService {
         .await?)
     }
 
-    /// Libraries visible to `user`: `None` = all (admins).
+    /// Libraries visible to `user`: `None` = all (admins and accounts with all libraries).
     pub async fn visible_libraries(&self, user: &User) -> AuthResult<Option<Vec<i64>>> {
-        if user.has_admin_role() {
+        if user.sees_all_libraries() {
             return Ok(None);
         }
         Ok(Some(self.library_ids(user.id).await?))
@@ -835,11 +837,21 @@ impl AuthService {
         Ok(())
     }
 
+    /// Replaces the user's library access.
     async fn set_access(
         tx: &mut sqlx::SqliteConnection,
         user_id: i64,
-        libs: &[i64],
+        access: &LibraryAccess,
     ) -> AuthResult<()> {
+        let (all, libs) = match access {
+            LibraryAccess::All => (true, &[][..]),
+            LibraryAccess::Only(ids) => (false, &ids[..]),
+        };
+        sqlx::query("UPDATE users SET all_libraries = ? WHERE id = ?")
+            .bind(i64::from(all))
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query("DELETE FROM library_access WHERE user_id = ?")
             .bind(user_id)
             .execute(&mut *tx)
@@ -872,7 +884,7 @@ impl AuthService {
                 &hash,
                 nu.role,
                 &nu.limits,
-                &nu.library_ids,
+                &LibraryAccess::new(nu.all_libraries, nu.library_ids),
             )
             .await?;
         tx.commit().await?;
@@ -886,7 +898,7 @@ impl AuthService {
         hash: &str,
         role: Role,
         limits: &Limits,
-        libs: &[i64],
+        access: &LibraryAccess,
     ) -> AuthResult<i64> {
         let id = sqlx::query("INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)")
             .bind(username)
@@ -903,7 +915,7 @@ impl AuthService {
             })?
             .last_insert_rowid();
         Self::upsert_limits(tx, id, limits).await?;
-        Self::set_access(tx, id, libs).await?;
+        Self::set_access(tx, id, access).await?;
         Ok(id)
     }
 
@@ -968,8 +980,18 @@ impl AuthService {
         if let Some(l) = &p.limits {
             Self::upsert_limits(&mut tx, id, l).await?;
         }
-        if let Some(libs) = &p.library_ids {
-            Self::set_access(&mut tx, id, libs).await?;
+        match (p.all_libraries, &p.library_ids) {
+            (Some(true), _) => Self::set_access(&mut tx, id, &LibraryAccess::All).await?,
+            (_, Some(libs)) => {
+                Self::set_access(&mut tx, id, &LibraryAccess::Only(libs.clone())).await?
+            }
+            (Some(false), None) => {
+                sqlx::query("UPDATE users SET all_libraries = 0 WHERE id = ?")
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            (None, None) => {}
         }
         if let Some(pm) = &p.perms {
             sqlx::query(
@@ -1027,6 +1049,7 @@ impl AuthService {
             created_by: r.get("created_by"),
             library_ids: serde_json::from_str(&r.get::<String, _>("library_ids"))
                 .unwrap_or_default(),
+            all_libraries: r.get::<i64, _>("all_libraries") != 0,
             limits: serde_json::from_str(&r.get::<String, _>("limits_json")).unwrap_or_default(),
             perms: r
                 .get::<Option<String>, _>("perms_json")
@@ -1045,18 +1068,28 @@ impl AuthService {
         limits: Limits,
         ttl: Option<Duration>,
     ) -> AuthResult<Invite> {
-        self.create_invite_with(created_by, library_ids, limits, Permissions::default(), ttl)
-            .await
+        self.create_invite_with(
+            created_by,
+            LibraryAccess::Only(library_ids),
+            limits,
+            Permissions::default(),
+            ttl,
+        )
+        .await
     }
 
     pub async fn create_invite_with(
         &self,
         created_by: i64,
-        library_ids: Vec<i64>,
+        access: LibraryAccess,
         limits: Limits,
         perms: Permissions,
         ttl: Option<Duration>,
     ) -> AuthResult<Invite> {
+        let (all_libraries, library_ids) = match access {
+            LibraryAccess::All => (true, Vec::new()),
+            LibraryAccess::Only(ids) => (false, ids),
+        };
         if !library_ids.is_empty() {
             let ids = serde_json::to_string(&library_ids).unwrap_or_default();
             let n: i64 = sqlx::query_scalar(
@@ -1077,12 +1110,13 @@ impl AuthService {
         let code = random_b64(18);
         let expires = ttl.map(|t| now_unix() + t.as_secs() as i64);
         let id = sqlx::query(
-            "INSERT INTO invites (code, created_by, library_ids, limits_json, expires_at, perms_json) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO invites (code, created_by, library_ids, all_libraries, limits_json, \
+             expires_at, perms_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&code)
         .bind(created_by)
         .bind(serde_json::to_string(&library_ids).unwrap_or_default())
+        .bind(i64::from(all_libraries))
         .bind(serde_json::to_string(&limits).unwrap_or_default())
         .bind(expires)
         .bind(serde_json::to_string(&perms).unwrap_or_default())
@@ -1130,7 +1164,11 @@ impl AuthService {
             });
         };
         let valid = inv.used_by.is_none() && inv.expires_at.is_none_or(|e| e > now_unix());
-        let names = if valid {
+        let names = if valid && inv.all_libraries {
+            sqlx::query_scalar("SELECT name FROM libraries ORDER BY name")
+                .fetch_all(&self.pool)
+                .await?
+        } else if valid {
             let ids = serde_json::to_string(&inv.library_ids).unwrap_or_default();
             sqlx::query_scalar(
                 "SELECT name FROM libraries WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name",
@@ -1210,7 +1248,7 @@ impl AuthService {
                 &hash,
                 Role::User,
                 &inv.limits,
-                &inv.library_ids,
+                &LibraryAccess::new(inv.all_libraries, inv.library_ids.clone()),
             )
             .await?;
         sqlx::query(

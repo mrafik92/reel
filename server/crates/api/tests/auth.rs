@@ -1739,3 +1739,125 @@ async fn cors_allowlist_and_body_limit() {
     let (s, _) = send(&e.raw, "POST", "/api/v1/auth/login", Some(big)).await;
     assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
 }
+
+/// "All libraries" is real access to every library, including ones added later (#412). An empty
+/// explicit set is no library at all.
+#[tokio::test]
+async fn all_libraries_access_for_users_and_invites() {
+    let e = env().await;
+    let (lib_a, item_a, _) = seed_library(&e, "Alpha").await;
+    let (lib_b, item_b, _) = seed_library(&e, "Beta").await;
+    let lib_ids = |v: &Value| -> Vec<i64> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["id"].as_i64().unwrap())
+            .collect()
+    };
+
+    // an "all libraries" invite: no explicit ids, and the landing page names every library
+    let (s, inv) = send(
+        &e.admin,
+        "POST",
+        "/api/v1/admin/invites",
+        Some(json!({"all_libraries": true, "library_ids": [lib_a]})),
+    )
+    .await;
+    assert_eq!(s, 201, "{inv}");
+    assert_eq!(inv["all_libraries"], true);
+    assert_eq!(inv["library_ids"], json!([]));
+    let code = inv["code"].as_str().unwrap();
+    let (_, info) = get(&e.raw, &format!("/api/v1/auth/invite/{code}")).await;
+    assert_eq!(info["library_names"], json!(["Alpha", "Beta"]));
+    let (s, v) = send(
+        &e.raw,
+        "POST",
+        &format!("/api/v1/auth/invite/{code}/accept"),
+        Some(json!({"username": "ann", "password": PW})),
+    )
+    .await;
+    assert_eq!(s, 201, "{v}");
+    let uid = v["user"]["id"].as_i64().unwrap();
+    let ann = as_token(&e, v["token"].as_str().unwrap());
+
+    let (_, me) = get(&ann, "/api/v1/me").await;
+    assert!(me.get("library_ids").is_none(), "{me}");
+    assert_eq!(
+        lib_ids(&get(&ann, "/api/v1/libraries").await.1),
+        [lib_a, lib_b]
+    );
+    assert_eq!(get(&ann, &format!("/api/v1/items/{item_b}")).await.0, 200);
+    // a library added later is included
+    let (lib_c, item_c, _) = seed_library(&e, "Gamma").await;
+    assert_eq!(
+        lib_ids(&get(&ann, "/api/v1/libraries").await.1),
+        [lib_a, lib_b, lib_c]
+    );
+    assert_eq!(get(&ann, &format!("/api/v1/items/{item_c}")).await.0, 200);
+    let (_, u) = get(&e.admin, &format!("/api/v1/admin/users/{uid}")).await;
+    assert_eq!(
+        (u["all_libraries"].clone(), u["library_ids"].clone()),
+        (json!(true), json!([]))
+    );
+
+    let patch = |b: Value| {
+        send(
+            &e.admin,
+            "PATCH",
+            &format!("/api/v1/admin/users/{uid}"),
+            Some(b),
+        )
+    };
+    // an explicit list replaces "all"
+    let (s, u) = patch(json!({"library_ids": [lib_a]})).await;
+    assert_eq!(s, 200, "{u}");
+    assert_eq!(
+        (u["all_libraries"].clone(), u["library_ids"].clone()),
+        (json!(false), json!([lib_a]))
+    );
+    assert_eq!(lib_ids(&get(&ann, "/api/v1/libraries").await.1), [lib_a]);
+    assert_eq!(get(&ann, &format!("/api/v1/items/{item_a}")).await.0, 200);
+    assert_eq!(get(&ann, &format!("/api/v1/items/{item_b}")).await.0, 404);
+    // back to all: the explicit set is cleared
+    let (_, u) = patch(json!({"all_libraries": true, "library_ids": [lib_b]})).await;
+    assert_eq!(
+        (u["all_libraries"].clone(), u["library_ids"].clone()),
+        (json!(true), json!([]))
+    );
+    assert_eq!(get(&ann, &format!("/api/v1/items/{item_b}")).await.0, 200);
+    // other edits keep it
+    let (_, u) = patch(json!({"disabled": false})).await;
+    assert_eq!(u["all_libraries"], true);
+    // an empty explicit set is no library at all
+    let (_, u) = patch(json!({"all_libraries": false, "library_ids": []})).await;
+    assert_eq!(
+        (u["all_libraries"].clone(), u["library_ids"].clone()),
+        (json!(false), json!([]))
+    );
+    assert_eq!(get(&ann, "/api/v1/libraries").await.1, json!([]));
+    assert_eq!(get(&ann, "/api/v1/me").await.1["library_ids"], json!([]));
+    assert_eq!(get(&ann, &format!("/api/v1/items/{item_a}")).await.0, 404);
+
+    // direct creation
+    let (s, u) = send(
+        &e.admin,
+        "POST",
+        "/api/v1/admin/users",
+        Some(json!({"username": "ben", "password": PW, "all_libraries": true})),
+    )
+    .await;
+    assert_eq!(s, 201, "{u}");
+    assert_eq!(u["all_libraries"], true);
+    let (s, u) = send(
+        &e.admin,
+        "POST",
+        "/api/v1/admin/users",
+        Some(json!({"username": "cat", "password": PW})),
+    )
+    .await;
+    assert_eq!(s, 201, "{u}");
+    assert_eq!(
+        (u["all_libraries"].clone(), u["library_ids"].clone()),
+        (json!(false), json!([]))
+    );
+}

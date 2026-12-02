@@ -5,7 +5,7 @@ import { currentUser } from "../../lib/auth";
 import { toast } from "../../lib/toast";
 import { MIN_PASSWORD } from "../../lib/auth";
 import { Field, PasswordField } from "../../components/Form";
-import { ConfirmButton, DEFAULT_LIMITS, LibraryPicker, LimitsForm, limitsSummary, Panel, Select, Toggle, timeAgo } from "../../components/AdminKit";
+import { ConfirmButton, DEFAULT_LIMITS, LibraryPicker, libraryAccessSummary, type LibraryAccess, LimitsForm, limitsSummary, Panel, Select, Toggle, timeAgo } from "../../components/AdminKit";
 import { ErrorState } from "../../components/States";
 
 export default function Users(): JSX.Element {
@@ -53,7 +53,7 @@ export default function Users(): JSX.Element {
                     <strong class="mono">{inv.code}</strong>
                     <span class="list__sub">
                       <span class={`pill pill--status pill--${inv.status}`}>{inv.status}</span>{" "}
-                      {inv.library_ids.length ? inv.library_ids.map(libName).join(", ") : "All libraries"} · {limitsSummary(inv.limits)}
+                      {libraryAccessSummary({ all: inv.all_libraries, ids: inv.library_ids }, libName)} · {limitsSummary(inv.limits)}
                       {inv.expires_at ? ` · expires ${new Date(inv.expires_at * 1000).toLocaleDateString()}` : ""}
                     </span>
                   </div>
@@ -96,7 +96,7 @@ export default function Users(): JSX.Element {
                         <Show when={u.id === currentUser()?.id}> <span class="list__you">you</span></Show>
                       </strong>
                       <span class="list__sub">
-                        {u.library_ids.length ? u.library_ids.map(libName).join(", ") : "All libraries"} · {limitsSummary(u.limits)} · joined {timeAgo(u.created_at)}
+                        {u.role === "admin" ? "All libraries" : libraryAccessSummary({ all: u.all_libraries, ids: u.library_ids }, libName)} · {limitsSummary(u.limits)} · joined {timeAgo(u.created_at)}
                       </span>
                     </div>
                     <div class="list__actions">
@@ -176,7 +176,7 @@ function InviteLink(props: { invite: InviteDto; onDismiss: () => void }): JSX.El
 
 function NewInvite(props: { libraries: { id: number; name: string; kind: "movies" | "shows"; paths: string[]; item_count: number }[]; onDone: (inv?: InviteDto) => void }): JSX.Element {
   const [days, setDays] = createSignal(7);
-  const [libIds, setLibIds] = createSignal<number[]>([]);
+  const [access, setAccess] = createSignal<LibraryAccess>({ all: true, ids: [] });
   const [limits, setLimits] = createSignal<Limits>({ ...DEFAULT_LIMITS });
   const [busy, setBusy] = createSignal(false);
   const submit = async (e: Event) => {
@@ -184,7 +184,7 @@ function NewInvite(props: { libraries: { id: number; name: string; kind: "movies
     if (busy()) return;
     setBusy(true);
     try {
-      props.onDone(await api.createInvite({ expires_in_days: days() || null, library_ids: libIds(), limits: limits() }));
+      props.onDone(await api.createInvite({ expires_in_days: days() || null, all_libraries: access().all, library_ids: access().ids, limits: limits() }));
     } catch (err) {
       toast(err instanceof Error ? err.message : "Couldn't create the invite", "error");
     } finally {
@@ -201,7 +201,7 @@ function NewInvite(props: { libraries: { id: number; name: string; kind: "movies
           options={[{ value: 1, label: "In 1 day" }, { value: 7, label: "In 7 days" }, { value: 30, label: "In 30 days" }, { value: 0, label: "Never" }]}
         />
       </div>
-      <LibraryPicker libraries={props.libraries} value={libIds()} onChange={setLibIds} />
+      <LibraryPicker libraries={props.libraries} value={access()} onChange={setAccess} />
       <details class="subform__more">
         <summary>Limits for this person</summary>
         <LimitsForm value={limits()} onChange={setLimits} />
@@ -225,7 +225,7 @@ function UserEditor(props: {
   const [password, setPassword] = createSignal("");
   const [admin, setAdmin] = createSignal(u?.role === "admin");
   const [disabled, setDisabled] = createSignal(!!u?.disabled);
-  const [libIds, setLibIds] = createSignal<number[]>(u?.library_ids ?? []);
+  const [access, setAccess] = createSignal<LibraryAccess>(u ? { all: u.all_libraries, ids: u.library_ids } : { all: true, ids: [] });
   const [limits, setLimits] = createSignal<Limits>(u ? { ...u.limits } : { ...DEFAULT_LIMITS });
   const [busy, setBusy] = createSignal(false);
   const self = () => u?.id === currentUser()?.id;
@@ -238,8 +238,8 @@ function UserEditor(props: {
     try {
       const role = admin() ? "admin" : "user";
       const res = u
-        ? await api.patchUser(u.id, { role, disabled: disabled(), library_ids: libIds(), limits: limits(), password: password() || null, username: username().trim() !== u.username ? username().trim() : null })
-        : await api.createUser({ username: username().trim(), password: password(), role, library_ids: libIds(), limits: limits() });
+        ? await api.patchUser(u.id, { role, disabled: disabled(), all_libraries: access().all, library_ids: access().ids, limits: limits(), password: password() || null, username: username().trim() !== u.username ? username().trim() : null })
+        : await api.createUser({ username: username().trim(), password: password(), role, all_libraries: access().all, library_ids: access().ids, limits: limits() });
       toast(u ? `Saved ${res.username}` : `Created ${res.username}`, "success");
       props.onDone(res);
     } catch (err) {
@@ -261,7 +261,9 @@ function UserEditor(props: {
           <Toggle label="Disabled" hint="Signs them out and blocks sign-in" checked={disabled()} onChange={setDisabled} disabled={self()} />
         </Show>
       </div>
-      <LibraryPicker libraries={props.libraries} value={libIds()} onChange={setLibIds} />
+      <Show when={!admin()} fallback={<p class="field__hint">Admins see every library.</p>}>
+        <LibraryPicker libraries={props.libraries} value={access()} onChange={setAccess} />
+      </Show>
       <LimitsForm value={limits()} onChange={setLimits} />
       <div class="actions">
         <button type="submit" class="btn btn--primary" aria-disabled={busy() ? "true" : undefined}><Icon name="check" /> <span>{busy() ? "Saving…" : u ? "Save changes" : "Create user"}</span></button>

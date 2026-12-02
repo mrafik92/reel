@@ -1340,6 +1340,7 @@ async fn user_app(e: &Env, name: &str) -> (Router, i64) {
             role: reel_auth::Role::User,
             limits: reel_auth::Limits::default(),
             library_ids: vec![],
+            all_libraries: false,
         })
         .await
         .unwrap();
