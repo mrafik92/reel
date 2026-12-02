@@ -85,6 +85,24 @@ export interface PlayerAdapter {
    * app re-decides instead.
    */
   selectVariant?(sel: VariantSelect): boolean;
+  /**
+   * Play at `rate` for a while (watch together, #376: 0.95 or 1.05 closes a small gap to the room,
+   * then 1 again). Returns `false` when the player can't (Tizen AVPlay has no such speeds): the
+   * caller seeks instead. Only `playbackRate` changes, so the pitch stays as the browser keeps it
+   * (preserved by default), and a new source starts at `defaultPlaybackRate`, the viewer's speed.
+   */
+  setRate?(rate: number): boolean;
+}
+
+/** `setRate` on a `<video>` element (hls.js, direct play, native HLS, webOS). */
+export function setVideoRate(v: HTMLVideoElement, rate: number): boolean {
+  if (!(rate > 0) || !isFinite(rate)) return false;
+  try {
+    if (v.playbackRate !== rate) v.playbackRate = rate;
+  } catch {
+    return false; // NotSupportedError: the engine refused the rate
+  }
+  return true;
 }
 
 export class Emitter {
@@ -600,6 +618,9 @@ export class HlsJsAdapter implements PlayerAdapter {
     this.resumeAt = positionSec;
     this.video.currentTime = positionSec;
   }
+  setRate(rate: number): boolean {
+    return !this.destroyed && setVideoRate(this.video, rate);
+  }
   destroy(): void {
     this.destroyed = true;
     this.cancelPending();
@@ -773,6 +794,9 @@ export class WebOsAdapter implements PlayerAdapter {
   }
   seek(positionSec: number): void {
     this.video.currentTime = positionSec;
+  }
+  setRate(rate: number): boolean {
+    return setVideoRate(this.video, rate);
   }
 
   getTracks(): PlayerTracks {
@@ -1047,6 +1071,10 @@ export class AvPlayAdapter implements PlayerAdapter {
         this.ev.emit("error", { message: `AVPlay seek failed: ${String(e)}`, fatal: false });
       },
     );
+  }
+  /** AVPlay's `setSpeed` takes whole speeds only (no 0.95 / 1.05): callers seek instead. */
+  setRate(_rate: number): boolean {
+    return false;
   }
   /** Relative skip (remote ff/rw). */
   jump(deltaSec: number): void {
