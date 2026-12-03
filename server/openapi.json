@@ -295,6 +295,66 @@
         }
       }
     },
+    "/api/v1/admin/debug-reports": {
+      "get": {
+        "summary": "Saved debug reports, newest first.",
+        "operationId": "admin_debug_reports",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DebugReportSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/debug-reports/{code}": {
+      "get": {
+        "summary": "One saved debug report (`summary`, `server` snapshot or null, `client`).",
+        "operationId": "admin_debug_report",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "Report code, e.g. `7K4Q`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/download-clients": {
       "get": {
         "summary": "List torrent clients (passwords never returned).",
@@ -6796,6 +6856,127 @@
         }
       }
     },
+    "/api/v1/playback/{session_id}/debug": {
+      "get": {
+        "summary": "Live debug snapshot of a playback session: pipeline, transcode speed, fallbacks, errors,\nsource colour details, server load and recent events. The session's owner or an admin;\nffmpeg's own error lines only for admins.",
+        "operationId": "session_debug",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Session id from decide",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "position_s",
+            "in": "query",
+            "description": "The player's playhead (seconds), for \"converted ahead\"; else the last progress ping.",
+            "required": false,
+            "schema": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDebug"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/playback/{session_id}/debug-report": {
+      "post": {
+        "summary": "Save a debug report: the player's half plus the server's live snapshot of the session (when it\nstill runs), as a file an admin can read later. Returns its code.",
+        "operationId": "save_debug_report",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "description": "Session id from decide",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDebugReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedDebugReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/playback/{session_id}/progress": {
       "post": {
         "summary": "Report playback position; keeps the session alive and updates watch state.",
@@ -10849,6 +11030,139 @@
           }
         }
       },
+      "DebugError": {
+        "type": "object",
+        "required": [
+          "diag",
+          "at_ms",
+          "count"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Times this error happened on this variant.",
+            "minimum": 0
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Redacted stderr tail (admins only)."
+          },
+          "diag": {
+            "type": "string",
+            "description": "Same id as the server log line and the error response (`ref`)."
+          }
+        }
+      },
+      "DebugEvent": {
+        "type": "object",
+        "required": [
+          "at_ms",
+          "level",
+          "kind",
+          "message"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`start`, `ffmpeg_start`, `restart`, `fallback`, `slow`, `error`, `invalid_segment`,\n`variant_stop`, `variant_refused`."
+          },
+          "level": {
+            "$ref": "#/components/schemas/EventLevel"
+          },
+          "message": {
+            "type": "string"
+          },
+          "variant": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DebugFallback": {
+        "type": "object",
+        "required": [
+          "at_ms",
+          "failed",
+          "next"
+        ],
+        "properties": {
+          "at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "failed": {
+            "type": "string",
+            "description": "What was given up, e.g. `GPU decode and GPU filters`."
+          },
+          "next": {
+            "type": "string",
+            "description": "The encoder of the next run, e.g. `h264_vaapi (low power), software decode`."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ffmpeg's reason (redacted stderr; admins only)."
+          }
+        }
+      },
+      "DebugReportSummary": {
+        "type": "object",
+        "description": "Summary of a saved report (the admin list).",
+        "required": [
+          "code",
+          "created_at_ms",
+          "user_id",
+          "username",
+          "session_id",
+          "has_server"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "created_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix milliseconds."
+          },
+          "has_server": {
+            "type": "boolean",
+            "description": "The session was still live, so the server snapshot is included."
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "DecideRequest": {
         "type": "object",
         "properties": {
@@ -11826,6 +12140,14 @@
             "type": "string"
           }
         }
+      },
+      "EventLevel": {
+        "type": "string",
+        "enum": [
+          "info",
+          "warn",
+          "error"
+        ]
       },
       "Feed": {
         "type": "object",
@@ -14567,6 +14889,51 @@
           }
         }
       },
+      "PipelineStep": {
+        "type": "object",
+        "required": [
+          "kind",
+          "device",
+          "name",
+          "filters",
+          "fallback",
+          "failed"
+        ],
+        "properties": {
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "e.g. `at 1920×804`, `1920×1080 → 854×480`, `low power · 4000 kbps`."
+          },
+          "device": {
+            "$ref": "#/components/schemas/StepDevice"
+          },
+          "failed": {
+            "type": "boolean",
+            "description": "The last error names one of this step's filters."
+          },
+          "fallback": {
+            "type": "boolean",
+            "description": "Runs here because a hardware step failed earlier (#316)."
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ffmpeg filter names this step is made of (to match `[Parsed_<name>_N]` in errors)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StepKind"
+          },
+          "name": {
+            "type": "string",
+            "description": "e.g. `tonemap_vaapi`, `zscale + tonemap (hable)`, `h264_vaapi`."
+          }
+        }
+      },
       "PlaySource": {
         "type": "string",
         "enum": [
@@ -15913,6 +16280,30 @@
           }
         }
       },
+      "SaveDebugReport": {
+        "type": "object",
+        "required": [
+          "client"
+        ],
+        "properties": {
+          "client": {
+            "type": "object",
+            "description": "The player's half: its stats, hls.js events, what the panel showed. Any JSON object, at\nmost 256 KB."
+          }
+        }
+      },
+      "SavedDebugReport": {
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Four characters (no 0/O, 1/I, 2/Z, 5/S, 8/B), e.g. `7K4Q`."
+          }
+        }
+      },
       "SearchAll": {
         "type": "object",
         "required": [
@@ -16076,6 +16467,64 @@
           }
         }
       },
+      "ServerDebug": {
+        "type": "object",
+        "required": [
+          "cpus",
+          "transcodes",
+          "transcode_cap",
+          "processes",
+          "process_cap",
+          "hwaccel",
+          "degraded"
+        ],
+        "properties": {
+          "cpus": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "degraded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Hardware steps disabled for every file after failing (#316)."
+          },
+          "hwaccel": {
+            "type": "string",
+            "description": "Backend in use, e.g. `vaapi`."
+          },
+          "load": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "1, 5 and 15 minute load averages (Linux)."
+          },
+          "process_cap": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "processes": {
+            "type": "integer",
+            "description": "ffmpeg/ffprobe processes running and the budget.",
+            "minimum": 0
+          },
+          "transcode_cap": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "transcodes": {
+            "type": "integer",
+            "description": "Transcodes running (VOD sessions and live TV) and the server-wide cap (0 = none).",
+            "minimum": 0
+          }
+        }
+      },
       "ServerEvent": {
         "oneOf": [
           {
@@ -16221,6 +16670,99 @@
           }
         ],
         "description": "Server-to-client event."
+      },
+      "SessionDebug": {
+        "type": "object",
+        "description": "Live debug snapshot of one playback session.",
+        "required": [
+          "session_id",
+          "mode",
+          "generated_at_ms",
+          "started_at",
+          "position_s",
+          "client_paused",
+          "fallback_playlist",
+          "segment_secs",
+          "variants",
+          "source",
+          "server",
+          "events",
+          "reasons",
+          "details"
+        ],
+        "properties": {
+          "client_paused": {
+            "type": "boolean"
+          },
+          "delivering": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Variant of the most recent segment request."
+          },
+          "details": {
+            "type": "boolean",
+            "description": "ffmpeg's own words (stderr lines in errors and fallbacks) are included: admins only."
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DebugEvent"
+            },
+            "description": "Oldest first, at most [`MAX_EVENTS`]."
+          },
+          "fallback_playlist": {
+            "type": "boolean",
+            "description": "No keyframe index: ffmpeg's growing EVENT playlist is served (not seekable)."
+          },
+          "generated_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix milliseconds when this snapshot was taken."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/PlaybackMode"
+          },
+          "position_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Playhead used for `ahead_s`: the `position_s` query parameter, else the last progress ping."
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The decision's reasons (as on the decide response)."
+          },
+          "segment_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Nominal segment length (seconds).",
+            "minimum": 0
+          },
+          "server": {
+            "$ref": "#/components/schemas/ServerDebug"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceDebug"
+          },
+          "started_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VariantDebug"
+            },
+            "description": "Every ffmpeg variant, the primary first; empty for direct play."
+          }
+        }
       },
       "SessionDto": {
         "type": "object",
@@ -16413,6 +16955,63 @@
             "type": [
               "string",
               "null"
+            ]
+          }
+        }
+      },
+      "SourceDebug": {
+        "type": "object",
+        "required": [
+          "remote"
+        ],
+        "properties": {
+          "audio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "e.g. `eac3 · 6 ch · eng`."
+          },
+          "bitrate_kbps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "container": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "remote": {
+            "type": "boolean",
+            "description": "The file is a provider (remote) file: no colour probe."
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "e.g. `subrip · eng`, `hdmv_pgs_subtitle · eng · external`."
+          },
+          "video": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceVideo"
+              }
             ]
           }
         }
@@ -16729,6 +17328,192 @@
             "format": "int64"
           }
         }
+      },
+      "SourceVideo": {
+        "type": "object",
+        "required": [
+          "hdr",
+          "probed",
+          "flags"
+        ],
+        "properties": {
+          "bit_depth": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "codec": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "coded_height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "coded_width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "dv_compat_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "dv_profile": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Anomalies worth a flag: `matrix_missing`, `hdr_tags_8bit`, `no_mastering`, `no_light_level`,\n`light_level_zero`."
+          },
+          "fps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "hdr": {
+            "$ref": "#/components/schemas/Hdr",
+            "description": "HDR kind the scanner stored."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "light_level": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Content light level metadata present."
+          },
+          "mastering": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Mastering-display metadata present (stream or first frame)."
+          },
+          "mastering_peak_nits": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Peak luminance of the mastering display (nits)."
+          },
+          "matrix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "max_cll": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Content light level `(MaxCLL, MaxFALL)` when present.",
+            "minimum": 0
+          },
+          "max_fall": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "pix_fmt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "primaries": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "probed": {
+            "type": "boolean",
+            "description": "The first-frame probe ran (the fields below are filled from it)."
+          },
+          "profile": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "range": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "transfer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "StepDevice": {
+        "type": "string",
+        "enum": [
+          "gpu",
+          "cpu"
+        ]
+      },
+      "StepKind": {
+        "type": "string",
+        "enum": [
+          "source",
+          "decode",
+          "tonemap",
+          "scale",
+          "upload",
+          "download",
+          "burn_in",
+          "encode",
+          "copy",
+          "filter"
+        ]
       },
       "SubtitleAction": {
         "oneOf": [
@@ -17191,6 +17976,140 @@
           }
         }
       },
+      "VariantDebug": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "width",
+          "height",
+          "state",
+          "pipeline",
+          "segments_done",
+          "restarts",
+          "last_request_s",
+          "fallbacks"
+        ],
+        "properties": {
+          "ahead_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "`converted_until_s` minus the playhead."
+          },
+          "converted_until_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Media time up to which segments are finished (the end of the last one)."
+          },
+          "cpu_percent": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "ffmpeg's CPU use (100 = one core). Linux only."
+          },
+          "fallbacks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DebugFallback"
+            },
+            "description": "Hardware steps given up on this variant, oldest first."
+          },
+          "fps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Frames per second ffmpeg reports."
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "last_error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DebugError"
+              }
+            ]
+          },
+          "last_request_s": {
+            "type": "number",
+            "format": "double",
+            "description": "Seconds since the player last asked for one of its files."
+          },
+          "last_segment_age_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Seconds since the newest segment of this run was finished."
+          },
+          "pipeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PipelineStep"
+            },
+            "description": "The steps the current (or last) run performs, in order."
+          },
+          "restarts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "ffmpeg (re)starts after the first.",
+            "minimum": 0
+          },
+          "run_age_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Seconds since this run started."
+          },
+          "segments_done": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Segments this run has finished.",
+            "minimum": 0
+          },
+          "speed": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Converted seconds of media per second, over the last 10 s of the run. `None` before ffmpeg\nreported progress, and while paused."
+          },
+          "state": {
+            "$ref": "#/components/schemas/VariantState"
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Output size (0 when unknown, e.g. a copied picture).",
+            "minimum": 0
+          }
+        }
+      },
       "VariantOption": {
         "type": "object",
         "description": "One variant of the session's master playlist (#111), in master order (ascending bandwidth).",
@@ -17245,6 +18164,15 @@
             "minimum": 0
           }
         }
+      },
+      "VariantState": {
+        "type": "string",
+        "enum": [
+          "running",
+          "paused",
+          "idle",
+          "failed"
+        ]
       },
       "VariantStatus": {
         "type": "object",

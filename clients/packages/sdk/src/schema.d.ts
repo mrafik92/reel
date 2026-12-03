@@ -94,6 +94,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/debug-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Saved debug reports, newest first. */
+        get: operations["admin_debug_reports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/debug-reports/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One saved debug report (`summary`, `server` snapshot or null, `client`). */
+        get: operations["admin_debug_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/download-clients": {
         parameters: {
             query?: never;
@@ -2199,6 +2233,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/playback/{session_id}/debug": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Live debug snapshot of a playback session: pipeline, transcode speed, fallbacks, errors,
+         *     source colour details, server load and recent events. The session's owner or an admin;
+         *     ffmpeg's own error lines only for admins.
+         */
+        get: operations["session_debug"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/playback/{session_id}/debug-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Save a debug report: the player's half plus the server's live snapshot of the session (when it
+         *     still runs), as a file an admin can read later. Returns its code.
+         */
+        post: operations["save_debug_report"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/playback/{session_id}/progress": {
         parameters: {
             query?: never;
@@ -3346,6 +3421,57 @@ export interface components {
             role?: null | components["schemas"]["RoleDto"];
             username: string;
         };
+        DebugError: {
+            /** Format: int64 */
+            at_ms: number;
+            /**
+             * Format: int32
+             * @description Times this error happened on this variant.
+             */
+            count: number;
+            /** @description Redacted stderr tail (admins only). */
+            detail?: string | null;
+            /** @description Same id as the server log line and the error response (`ref`). */
+            diag: string;
+        };
+        DebugEvent: {
+            /** Format: int64 */
+            at_ms: number;
+            /**
+             * @description `start`, `ffmpeg_start`, `restart`, `fallback`, `slow`, `error`, `invalid_segment`,
+             *     `variant_stop`, `variant_refused`.
+             */
+            kind: string;
+            level: components["schemas"]["EventLevel"];
+            message: string;
+            variant?: string | null;
+        };
+        DebugFallback: {
+            /** Format: int64 */
+            at_ms: number;
+            /** @description What was given up, e.g. `GPU decode and GPU filters`. */
+            failed: string;
+            /** @description The encoder of the next run, e.g. `h264_vaapi (low power), software decode`. */
+            next: string;
+            /** @description ffmpeg's reason (redacted stderr; admins only). */
+            reason?: string | null;
+        };
+        /** @description Summary of a saved report (the admin list). */
+        DebugReportSummary: {
+            code: string;
+            /**
+             * Format: int64
+             * @description Unix milliseconds.
+             */
+            created_at_ms: number;
+            /** @description The session was still live, so the server snapshot is included. */
+            has_server: boolean;
+            session_id: string;
+            title?: string | null;
+            /** Format: int64 */
+            user_id: number;
+            username: string;
+        };
         DecideRequest: {
             /**
              * @description The player switches between variants itself (hls.js): ask for a multi-variant master
@@ -3692,6 +3818,8 @@ export interface components {
         ErrorBody: {
             error: string;
         };
+        /** @enum {string} */
+        EventLevel: "info" | "warn" | "error";
         Feed: {
             /** @description Up to five featured titles (first page only). */
             billboard: components["schemas"]["FeedTitle"][];
@@ -4562,6 +4690,20 @@ export interface components {
             /** Format: int64 */
             tmdb_id: number;
         };
+        PipelineStep: {
+            /** @description e.g. `at 1920×804`, `1920×1080 → 854×480`, `low power · 4000 kbps`. */
+            detail?: string | null;
+            device: components["schemas"]["StepDevice"];
+            /** @description The last error names one of this step's filters. */
+            failed: boolean;
+            /** @description Runs here because a hardware step failed earlier (#316). */
+            fallback: boolean;
+            /** @description ffmpeg filter names this step is made of (to match `[Parsed_<name>_N]` in errors). */
+            filters: string[];
+            kind: components["schemas"]["StepKind"];
+            /** @description e.g. `tonemap_vaapi`, `zscale + tonemap (hable)`, `h264_vaapi`. */
+            name: string;
+        };
         /** @enum {string} */
         PlaySource: "library" | "iptv";
         /** @enum {string} */
@@ -4991,6 +5133,17 @@ export interface components {
             id: number;
             path: string;
         };
+        SaveDebugReport: {
+            /**
+             * @description The player's half: its stats, hls.js events, what the panel showed. Any JSON object, at
+             *     most 256 KB.
+             */
+            client: Record<string, never>;
+        };
+        SavedDebugReport: {
+            /** @description Four characters (no 0/O, 1/I, 2/Z, 5/S, 8/B), e.g. `7K4Q`. */
+            code: string;
+        };
         SearchAll: {
             /** @description TMDB movies/shows that are not in your library (status/progress as in discovery). */
             discover: components["schemas"]["DiscoverCardDto"][];
@@ -5047,6 +5200,21 @@ export interface components {
             poster_url?: string | null;
             title: string;
         };
+        ServerDebug: {
+            cpus: number;
+            /** @description Hardware steps disabled for every file after failing (#316). */
+            degraded: string[];
+            /** @description Backend in use, e.g. `vaapi`. */
+            hwaccel: string;
+            /** @description 1, 5 and 15 minute load averages (Linux). */
+            load?: number[] | null;
+            process_cap: number;
+            /** @description ffmpeg/ffprobe processes running and the budget. */
+            processes: number;
+            transcode_cap: number;
+            /** @description Transcodes running (VOD sessions and live TV) and the server-wide cap (0 = none). */
+            transcodes: number;
+        };
         /** @description Server-to-client event. */
         ServerEvent: {
             /** Format: int64 */
@@ -5098,6 +5266,43 @@ export interface components {
             /** @enum {string} */
             type: "scan_progress";
         };
+        /** @description Live debug snapshot of one playback session. */
+        SessionDebug: {
+            client_paused: boolean;
+            /** @description Variant of the most recent segment request. */
+            delivering?: string | null;
+            /** @description ffmpeg's own words (stderr lines in errors and fallbacks) are included: admins only. */
+            details: boolean;
+            /** @description Oldest first, at most [`MAX_EVENTS`]. */
+            events: components["schemas"]["DebugEvent"][];
+            /** @description No keyframe index: ffmpeg's growing EVENT playlist is served (not seekable). */
+            fallback_playlist: boolean;
+            /**
+             * Format: int64
+             * @description Unix milliseconds when this snapshot was taken.
+             */
+            generated_at_ms: number;
+            mode: components["schemas"]["PlaybackMode"];
+            /**
+             * Format: double
+             * @description Playhead used for `ahead_s`: the `position_s` query parameter, else the last progress ping.
+             */
+            position_s: number;
+            /** @description The decision's reasons (as on the decide response). */
+            reasons: string[];
+            /**
+             * Format: int32
+             * @description Nominal segment length (seconds).
+             */
+            segment_secs: number;
+            server: components["schemas"]["ServerDebug"];
+            session_id: string;
+            source: components["schemas"]["SourceDebug"];
+            /** Format: int64 */
+            started_at: number;
+            /** @description Every ffmpeg variant, the primary first; empty for direct play. */
+            variants: components["schemas"]["VariantDebug"][];
+        };
         SessionDto: {
             client?: string | null;
             /** @description This is the session making the request. */
@@ -5148,6 +5353,20 @@ export interface components {
             url: string;
             user_agent?: string | null;
             username?: string | null;
+        };
+        SourceDebug: {
+            /** @description e.g. `eac3 · 6 ch · eng`. */
+            audio?: string | null;
+            /** Format: int32 */
+            bitrate_kbps?: number | null;
+            container?: string | null;
+            /** Format: double */
+            duration_s?: number | null;
+            /** @description The file is a provider (remote) file: no colour probe. */
+            remote: boolean;
+            /** @description e.g. `subrip · eng`, `hdmv_pgs_subtitle · eng · external`. */
+            subtitle?: string | null;
+            video?: null | components["schemas"]["SourceVideo"];
         };
         SourceDto: {
             /** Format: int64 */
@@ -5278,6 +5497,60 @@ export interface components {
             /** Format: int64 */
             source_id: number;
         };
+        SourceVideo: {
+            /** Format: int64 */
+            bit_depth?: number | null;
+            codec?: string | null;
+            /** Format: int64 */
+            coded_height?: number | null;
+            /** Format: int64 */
+            coded_width?: number | null;
+            /** Format: int32 */
+            dv_compat_id?: number | null;
+            /** Format: int32 */
+            dv_profile?: number | null;
+            /**
+             * @description Anomalies worth a flag: `matrix_missing`, `hdr_tags_8bit`, `no_mastering`, `no_light_level`,
+             *     `light_level_zero`.
+             */
+            flags: string[];
+            /** Format: double */
+            fps?: number | null;
+            /** @description HDR kind the scanner stored. */
+            hdr: components["schemas"]["Hdr"];
+            /** Format: int64 */
+            height?: number | null;
+            /** @description Content light level metadata present. */
+            light_level?: boolean | null;
+            /** @description Mastering-display metadata present (stream or first frame). */
+            mastering?: boolean | null;
+            /**
+             * Format: double
+             * @description Peak luminance of the mastering display (nits).
+             */
+            mastering_peak_nits?: number | null;
+            matrix?: string | null;
+            /**
+             * Format: int32
+             * @description Content light level `(MaxCLL, MaxFALL)` when present.
+             */
+            max_cll?: number | null;
+            /** Format: int32 */
+            max_fall?: number | null;
+            pix_fmt?: string | null;
+            primaries?: string | null;
+            /** @description The first-frame probe ran (the fields below are filled from it). */
+            probed: boolean;
+            profile?: string | null;
+            range?: string | null;
+            transfer?: string | null;
+            /** Format: int64 */
+            width?: number | null;
+        };
+        /** @enum {string} */
+        StepDevice: "gpu" | "cpu";
+        /** @enum {string} */
+        StepKind: "source" | "decode" | "tonemap" | "scale" | "upload" | "download" | "burn_in" | "encode" | "copy" | "filter";
         SubtitleAction: {
             /** @enum {string} */
             type: "none";
@@ -5415,6 +5688,74 @@ export interface components {
             role: components["schemas"]["RoleDto"];
             username: string;
         };
+        VariantDebug: {
+            /**
+             * Format: double
+             * @description `converted_until_s` minus the playhead.
+             */
+            ahead_s?: number | null;
+            /**
+             * Format: double
+             * @description Media time up to which segments are finished (the end of the last one).
+             */
+            converted_until_s?: number | null;
+            /**
+             * Format: double
+             * @description ffmpeg's CPU use (100 = one core). Linux only.
+             */
+            cpu_percent?: number | null;
+            /** @description Hardware steps given up on this variant, oldest first. */
+            fallbacks: components["schemas"]["DebugFallback"][];
+            /**
+             * Format: double
+             * @description Frames per second ffmpeg reports.
+             */
+            fps?: number | null;
+            /** Format: int32 */
+            height: number;
+            id: string;
+            label: string;
+            last_error?: null | components["schemas"]["DebugError"];
+            /**
+             * Format: double
+             * @description Seconds since the player last asked for one of its files.
+             */
+            last_request_s: number;
+            /**
+             * Format: double
+             * @description Seconds since the newest segment of this run was finished.
+             */
+            last_segment_age_s?: number | null;
+            /** @description The steps the current (or last) run performs, in order. */
+            pipeline: components["schemas"]["PipelineStep"][];
+            /**
+             * Format: int32
+             * @description ffmpeg (re)starts after the first.
+             */
+            restarts: number;
+            /**
+             * Format: double
+             * @description Seconds since this run started.
+             */
+            run_age_s?: number | null;
+            /**
+             * Format: int32
+             * @description Segments this run has finished.
+             */
+            segments_done: number;
+            /**
+             * Format: double
+             * @description Converted seconds of media per second, over the last 10 s of the run. `None` before ffmpeg
+             *     reported progress, and while paused.
+             */
+            speed?: number | null;
+            state: components["schemas"]["VariantState"];
+            /**
+             * Format: int32
+             * @description Output size (0 when unknown, e.g. a copied picture).
+             */
+            width: number;
+        };
         /** @description One variant of the session's master playlist (#111), in master order (ascending bandwidth). */
         VariantOption: {
             /**
@@ -5439,6 +5780,8 @@ export interface components {
             /** Format: int32 */
             width: number;
         };
+        /** @enum {string} */
+        VariantState: "running" | "paused" | "idle" | "failed";
         /** @description State of one variant for the admin dashboard. */
         VariantStatus: {
             /**
@@ -5971,6 +6314,56 @@ export interface operations {
                 };
             };
             /** @description No renderer answered */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    admin_debug_reports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DebugReportSummary"][];
+                };
+            };
+        };
+    };
+    admin_debug_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report code, e.g. `7K4Q` */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10659,6 +11052,89 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    session_debug: {
+        parameters: {
+            query?: {
+                /** @description The player's playhead (seconds), for "converted ahead"; else the last progress ping. */
+                position_s?: number | null;
+            };
+            header?: never;
+            path: {
+                /** @description Session id from decide */
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionDebug"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    save_debug_report: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Session id from decide */
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveDebugReport"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedDebugReport"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

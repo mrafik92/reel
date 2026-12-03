@@ -14,6 +14,7 @@
 //! ```
 
 pub mod codecs;
+pub mod debug;
 pub mod decision;
 pub mod error;
 pub mod ffmpeg;

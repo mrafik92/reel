@@ -3,6 +3,7 @@
 pub mod auth;
 mod browse;
 pub mod cast;
+mod debug_reports;
 pub mod device_link;
 pub mod dto;
 pub mod enrich;
@@ -800,6 +801,10 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(playback::admin_sessions))
         .routes(routes!(playback::admin_kill_session))
         .routes(routes!(playback::admin_hwaccel))
+        .routes(routes!(debug_reports::session_debug))
+        .routes(routes!(debug_reports::save_debug_report))
+        .routes(routes!(debug_reports::admin_debug_reports))
+        .routes(routes!(debug_reports::admin_debug_report))
         .routes(routes!(trickplay::settings, trickplay::update_settings))
         .routes(routes!(trickplay::index))
         .routes(routes!(trickplay::sprite))
