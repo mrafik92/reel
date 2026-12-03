@@ -775,7 +775,8 @@ html.reel-avplay-active .subs__text {
   flex-direction: column;
   width: 30rem;
   max-width: calc(100% - 2rem);
-  max-height: calc(100% - 9rem);
+  /* ends above the bottom controls (they stay up on desktop while it's open) */
+  max-height: calc(100% - 15rem);
   box-sizing: border-box;
   overflow: hidden;
   border: 1px solid var(--line);

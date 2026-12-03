@@ -118,7 +118,7 @@ Backlog → To do → Implementing → Reviewing → **Deployed** (automatic, `d
 
 | Var | Value | Purpose |
 |---|---|---|
-| `REEL_DATA_DIR` | `/appdata` | DB, caches, signing key |
+| `REEL_DATA_DIR` | `/appdata` | DB, caches, signing key, saved stream debug reports (`debug-reports/`, newest 200, #450) |
 | `REEL_PUBLIC_URL` | `https://reel.rafikii.co` | Invite links; never derive URLs from Host. Also the passkey relying party and the provider redirect URI: **changing the hostname invalidates every passkey** |
 | `REEL_AUDIT_RETENTION_DAYS` | unset (`90`) | Audit rows older than this many days are deleted at startup and roughly every six hours. Values below one day use one day. SQLite reuses freed pages for future writes |
 | `REEL_REQUIRE_ADMIN_2FA` | unset (on) | An admin needs a passkey or authenticator app for admin actions (#146). `false`/`0` is the recovery lever if an admin can't enroll; it doesn't remove a factor from login |
