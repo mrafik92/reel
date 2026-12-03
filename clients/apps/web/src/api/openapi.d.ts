@@ -4012,6 +4012,11 @@ export interface components {
             device: string;
             /** @description Low-power encoders to use (`-low_power 1`); the regular encoders otherwise. */
             low_power?: components["schemas"]["LowPower"];
+            /**
+             * @description OpenCL on the same GPU passed a startup tone-map test (`tonemap_opencl` on frames mapped
+             *     from VAAPI). Tone-maps HDR without mastering metadata on the GPU (#449).
+             */
+            opencl?: boolean;
             /** @enum {string} */
             type: "vaapi";
         } | {

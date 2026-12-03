@@ -137,6 +137,11 @@ encode (`{"h264": true, "hevc": true}` on an N100); VOD transcodes use them with
 fails at runtime the session retries with the regular encoder and `degraded` shows `vaapi-lp`. Set
 `REEL_VAAPI_LOW_POWER=0` to keep the regular encoders.
 
+On Intel the image also ships the OpenCL compute runtime (`intel-opencl-icd`). `selected.opencl: true` means ffmpeg's
+`tonemap_opencl` passed its startup test on the same render node, so HDR files without mastering metadata (which
+`tonemap_vaapi` refuses) are still tone-mapped on the GPU; `false` puts those files on the CPU, and `notes` says why.
+It needs no extra device or group. Set `REEL_OPENCL_TONEMAP=0` to turn it off.
+
 `selected.type == "software"` means no hardware path passed the test; `notes` says why (missing device,
 permission denied → check the group ids, driver init failed …). From inside the container you can also
 run `docker compose exec reel vainfo`. IPTV transcode status is under `GET /api/v1/admin/iptv/hub`

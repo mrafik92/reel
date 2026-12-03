@@ -16,6 +16,12 @@ const lowPower = (h: HwAccel) => {
   const codecs = [lp?.h264 && "H.264", lp?.hevc && "HEVC"].filter(Boolean);
   return codecs.length ? codecs.join(", ") : "";
 };
+/** HDR → SDR tone-mapping on VA-API: `tonemap_vaapi` needs mastering metadata on the frames; files
+ * without it use OpenCL when the startup test passed, else the CPU (#449). */
+const toneMapping = (h: HwAccel) =>
+  "opencl" in h && h.opencl
+    ? "GPU (VA-API; OpenCL for HDR without mastering metadata)"
+    : "GPU (VA-API); HDR without mastering metadata on the CPU";
 
 export default function Hardware(): JSX.Element {
   return (
@@ -53,6 +59,8 @@ function Transcoding(): JSX.Element {
                 <Show when={h().selected.type === "vaapi"}>
                   <dt>Low-power encoders</dt>
                   <dd>{lowPower(h().selected) || "Not used"}</dd>
+                  <dt>HDR tone-mapping</dt>
+                  <dd>{toneMapping(h().selected)}</dd>
                 </Show>
                 <dt>ffmpeg hwaccels</dt>
                 <dd><For each={h().ffmpeg_hwaccels}>{(x) => <code>{x}</code>}</For></dd>

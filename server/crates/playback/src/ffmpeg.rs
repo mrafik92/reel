@@ -62,6 +62,9 @@ pub struct BuildParams<'a> {
     /// Decode in software even where the backend could decode in hardware; frames are uploaded
     /// for the hardware filters and encoder. Set after a hardware decode failed (#316).
     pub sw_decode: bool,
+    /// Don't tone-map with `tonemap_vaapi`: it failed on this file, whose frames carry no mastering
+    /// metadata (#449). OpenCL tone-maps instead, else the CPU (see [`tonemapper`]).
+    pub skip_vaapi_tonemap: bool,
     pub start_segment: u32,
     pub segment_secs: u32,
     pub out_dir: &'a Path,
@@ -109,6 +112,66 @@ pub fn protocol_whitelist(remote: bool) -> &'static str {
 /// is taken to be one of these.
 fn baked_dv5(p: &BuildParams<'_>) -> bool {
     p.source_hdr == Hdr::Hdr10 && p.source_bit_depth == Some(8)
+}
+
+/// Where an encode tone-maps HDR to SDR (#449).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tonemap {
+    /// `tonemap_vaapi` on the hardware-decoded frames. Fastest, but it needs mastering display
+    /// metadata on the frames.
+    Vaapi,
+    /// `tonemap_opencl` on the hardware-decoded frames, mapped to OpenCL and back: no metadata
+    /// needed, the frames stay on the GPU.
+    OpenCl,
+    /// zscale + hable on the CPU: after a GPU decode and downscale, or after a software decode.
+    Cpu,
+}
+
+impl Tonemap {
+    /// Shown next to the encoder in the session status.
+    pub fn label(self) -> &'static str {
+        match self {
+            Tonemap::Vaapi => "VAAPI tone-map",
+            Tonemap::OpenCl => "OpenCL tone-map",
+            Tonemap::Cpu => "CPU tone-map",
+        }
+    }
+}
+
+/// Largest picture a fallback tone-map (OpenCL or the CPU) works at; a larger output is scaled up
+/// on the GPU afterwards. On the N100, `tonemap_opencl` at 2160p runs below real time (0.6–0.9×),
+/// at 1080p then scaled to 2160p 1.6× (#449).
+pub const FALLBACK_TONEMAP_MAX: (u32, u32) = (1920, 1080);
+
+/// Size a fallback tone-map works at: the output size, or the largest even size inside
+/// [`FALLBACK_TONEMAP_MAX`] with the same aspect.
+pub fn fallback_tonemap_size(w: u32, h: u32) -> (u32, u32) {
+    let (mw, mh) = FALLBACK_TONEMAP_MAX;
+    if w <= mw && h <= mh {
+        return (w, h);
+    }
+    let scale = (mw as f64 / w as f64).min(mh as f64 / h as f64);
+    let even = |v: f64| ((v.round() as u32) & !1).max(2);
+    (even(w as f64 * scale), even(h as f64 * scale))
+}
+
+/// Where this run tone-maps (`None`: it doesn't). With a hardware VAAPI decode: `tonemap_vaapi`,
+/// unless it failed on the file; then OpenCL when it passed the startup test; else the CPU after a
+/// GPU downscale. Every other backend, and a software decode, tone-map on the CPU.
+pub fn tonemapper(p: &BuildParams<'_>) -> Option<Tonemap> {
+    let VideoAction::Encode { tonemap: true, .. } = p.decision.video else {
+        return None;
+    };
+    if !matches!(p.hwaccel, HwAccel::Vaapi { .. }) || !decodes_in_hardware(p) {
+        return Some(Tonemap::Cpu);
+    }
+    Some(if !p.skip_vaapi_tonemap {
+        Tonemap::Vaapi
+    } else if p.hwaccel.opencl() {
+        Tonemap::OpenCl
+    } else {
+        Tonemap::Cpu
+    })
 }
 
 /// Software HDR → SDR chain. The input transfer, primaries and matrix are pinned from the probed
@@ -649,6 +712,21 @@ fn vaapi_tonemap(w: u32, h: u32) -> Vec<String> {
     chain
 }
 
+/// OpenCL tone-map to a `w`×`h` SDR picture, all on the GPU (#449): scaled (still 10-bit) to the
+/// output size, at most [`FALLBACK_TONEMAP_MAX`], mapped to OpenCL for `tonemap_opencl`, mapped back
+/// to VAAPI for the encoder, and scaled up to the output size only when that is larger. Unlike
+/// `tonemap_vaapi` (#447), it runs at full speed at sizes that aren't multiples of 8 (1920×804:
+/// 3.2× on the N100).
+fn opencl_tonemap(w: u32, h: u32) -> Vec<String> {
+    let (tw, th) = fallback_tonemap_size(w, h);
+    let mut chain = vec![format!("scale_vaapi=w={tw}:h={th}:format=p010")];
+    chain.extend(crate::hwaccel::opencl_tonemap_chain());
+    if (tw, th) != (w, h) {
+        chain.push(format!("scale_vaapi=w={w}:h={h}:format=nv12"));
+    }
+    chain
+}
+
 /// Returns (pre-overlay chain, post chain). For text burn-in the subtitles filter sits between them.
 fn filter_chains(
     p: &BuildParams<'_>,
@@ -660,13 +738,24 @@ fn filter_chains(
     let mut pre: Vec<String> = Vec::new();
     let mut post: Vec<String> = Vec::new();
     match p.hwaccel {
-        HwAccel::Vaapi { .. } if hwdec => {
-            if tonemap {
-                pre.extend(vaapi_tonemap(w, h));
-            } else {
-                pre.push(format!("scale_vaapi=w={w}:h={h}:format=nv12"));
+        HwAccel::Vaapi { .. } if hwdec => match tonemapper(p).filter(|_| tonemap) {
+            Some(Tonemap::OpenCl) => pre.extend(opencl_tonemap(w, h)),
+            Some(Tonemap::Cpu) => {
+                // the GPU decodes and downscales; only the output-size picture goes through the CPU
+                let (tw, th) = fallback_tonemap_size(w, h);
+                pre.push(format!("scale_vaapi=w={tw}:h={th}:format=p010"));
+                pre.push("hwdownload".into());
+                pre.push("format=p010le".into());
+                pre.push(sw_tonemap(p));
+                pre.push("format=nv12".into());
+                pre.push("hwupload".into());
+                if (tw, th) != (w, h) {
+                    pre.push(format!("scale_vaapi=w={w}:h={h}:format=nv12"));
+                }
             }
-        }
+            Some(Tonemap::Vaapi) => pre.extend(vaapi_tonemap(w, h)),
+            None => pre.push(format!("scale_vaapi=w={w}:h={h}:format=nv12")),
+        },
         HwAccel::Qsv { .. } if hwdec => {
             pre.push(format!("scale_qsv=w={w}:h={h}:format=nv12"));
         }
@@ -743,6 +832,7 @@ mod tests {
             source_bit_depth: None,
             burn_in: None,
             sw_decode: false,
+            skip_vaapi_tonemap: false,
             start_segment: start,
             segment_secs: 4,
             out_dir: Path::new("/tmp/o"),
@@ -931,6 +1021,146 @@ mod tests {
         );
     }
 
+    fn vaapi_cl() -> HwAccel {
+        HwAccel::Vaapi {
+            device: "/dev/dri/renderD128".into(),
+            low_power: crate::hwaccel::LowPower::default(),
+            opencl: true,
+        }
+    }
+
+    fn enc_size(w: u32, h: u32, tonemap: bool) -> VideoAction {
+        VideoAction::Encode {
+            codec: "h264".into(),
+            width: w,
+            height: h,
+            bitrate_kbps: 4000,
+            tonemap,
+        }
+    }
+
+    const CL: &str = "hwmap=derive_device=opencl,tonemap_opencl=tonemap=hable:desat=0:peak=10:format=nv12:p=bt709:t=bt709:m=bt709:r=tv,hwmap=derive_device=vaapi:reverse=1";
+
+    #[test]
+    fn tonemap_vaapi_is_preferred_even_with_opencl() {
+        let hw = vaapi_cl();
+        let d = dec(enc(true), aac());
+        let p = params(&d, &hw, 0);
+        assert_eq!(tonemapper(&p), Some(Tonemap::Vaapi));
+        let got = s(build_args(&p));
+        assert!(got.contains(",tonemap_vaapi="), "{got}");
+        assert!(!got.contains("opencl"), "{got}");
+        // no tone mapping: nothing to choose
+        let d = dec(enc(false), aac());
+        assert_eq!(tonemapper(&params(&d, &hw, 0)), None);
+    }
+
+    #[test]
+    fn opencl_tonemaps_on_the_gpu_after_tonemap_vaapi_failed() {
+        // #449: HDR10 without mastering metadata on its frames
+        let hw = vaapi_cl();
+        let d = dec(enc(true), aac());
+        let mut p = params(&d, &hw, 0);
+        p.skip_vaapi_tonemap = true;
+        assert_eq!(tonemapper(&p), Some(Tonemap::OpenCl));
+        let got = s(build_args(&p));
+        // decoded on the GPU; the frames never leave it
+        assert!(
+            got.contains("-hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi"),
+            "{got}"
+        );
+        assert!(
+            got.contains(&format!(
+                "-vf scale_vaapi=w=1280:h=720:format=p010,{CL} -c:v h264_vaapi"
+            )),
+            "{got}"
+        );
+        assert!(
+            !got.contains("hwdownload") && !got.contains("zscale"),
+            "{got}"
+        );
+    }
+
+    #[test]
+    fn opencl_tonemaps_any_height_without_aligning_it() {
+        // unlike tonemap_vaapi (#447), tonemap_opencl runs at full speed at 1920×804
+        assert_eq!(
+            opencl_tonemap(1920, 804),
+            [
+                "scale_vaapi=w=1920:h=804:format=p010".to_string(),
+                "hwmap=derive_device=opencl".into(),
+                "tonemap_opencl=tonemap=hable:desat=0:peak=10:format=nv12:p=bt709:t=bt709:m=bt709:r=tv".into(),
+                "hwmap=derive_device=vaapi:reverse=1".into(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_4k_output_is_tonemapped_at_1080p_and_scaled_up_on_the_gpu() {
+        assert_eq!(fallback_tonemap_size(3840, 2160), (1920, 1080));
+        assert_eq!(fallback_tonemap_size(3840, 1604), (1920, 802));
+        assert_eq!(fallback_tonemap_size(1920, 1080), (1920, 1080));
+        assert_eq!(fallback_tonemap_size(1280, 720), (1280, 720));
+        assert_eq!(fallback_tonemap_size(2048, 858), (1920, 804));
+        assert_eq!(fallback_tonemap_size(1440, 1440), (1080, 1080));
+        let chain = opencl_tonemap(3840, 2160);
+        assert_eq!(chain[0], "scale_vaapi=w=1920:h=1080:format=p010");
+        assert_eq!(chain[4], "scale_vaapi=w=3840:h=2160:format=nv12");
+        assert_eq!(chain.len(), 5);
+    }
+
+    #[test]
+    fn without_opencl_the_cpu_tonemaps_the_gpu_downscaled_picture() {
+        // #449: GPU decode and scale to the output size, CPU tone-map there, upload for the encoder
+        let hw = HwAccel::vaapi("/dev/dri/renderD128");
+        let d = dec(enc(true), aac());
+        let mut p = params(&d, &hw, 0);
+        p.skip_vaapi_tonemap = true;
+        assert_eq!(tonemapper(&p), Some(Tonemap::Cpu));
+        let got = s(build_args(&p));
+        assert!(got.contains("-hwaccel vaapi"), "{got}");
+        assert!(
+            got.contains(&format!(
+                "-vf scale_vaapi=w=1280:h=720:format=p010,hwdownload,format=p010le,{},format=nv12,hwupload -c:v h264_vaapi",
+                sw_tonemap(&p)
+            )),
+            "{got}"
+        );
+        // a 4K output: tone-mapped at 1080p, scaled up after the upload
+        let d = dec(enc_size(3840, 2160, true), aac());
+        let mut p = params(&d, &hw, 0);
+        p.skip_vaapi_tonemap = true;
+        let got = s(build_args(&p));
+        assert!(
+            got.contains(&format!(
+                "-vf scale_vaapi=w=1920:h=1080:format=p010,hwdownload,format=p010le,{},format=nv12,hwupload,scale_vaapi=w=3840:h=2160:format=nv12 -c:v",
+                sw_tonemap(&p)
+            )),
+            "{got}"
+        );
+    }
+
+    #[test]
+    fn a_software_decode_tonemaps_on_the_cpu_even_with_opencl() {
+        let hw = vaapi_cl();
+        let d = dec(enc(true), aac());
+        let mut p = params(&d, &hw, 0);
+        p.sw_decode = true;
+        p.skip_vaapi_tonemap = true;
+        assert_eq!(tonemapper(&p), Some(Tonemap::Cpu));
+        let got = s(build_args(&p));
+        assert!(!got.contains("opencl"), "{got}");
+        assert!(
+            got.contains(&format!("-vf {},format=nv12,hwupload", sw_tonemap(&p))),
+            "{got}"
+        );
+        // other backends always tone-map on the CPU
+        assert_eq!(
+            tonemapper(&params(&d, &HwAccel::Software, 0)),
+            Some(Tonemap::Cpu)
+        );
+    }
+
     #[test]
     fn vaapi_software_decode_uploads_frames_for_the_vaapi_encoder() {
         // #316: a source the GPU can't decode is decoded on the CPU and uploaded
@@ -972,6 +1202,7 @@ mod tests {
         HwAccel::Vaapi {
             device: "/dev/dri/renderD128".into(),
             low_power: crate::hwaccel::LowPower { h264, hevc },
+            opencl: false,
         }
     }
 

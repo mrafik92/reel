@@ -591,6 +591,8 @@ pub(crate) fn mark_failed(steps: &mut [PipelineStep], error: &str) {
 pub fn failed_step_label(step: &str) -> String {
     match step {
         crate::hwaccel::VAAPI_LOW_POWER => "low-power encoder".into(),
+        crate::hwaccel::VAAPI_TONEMAP => "VAAPI tone-map".into(),
+        crate::hwaccel::OPENCL_TONEMAP => "OpenCL tone-map".into(),
         crate::hwaccel::VAAPI_HW_DECODE | crate::hwaccel::QSV_HW_DECODE => {
             "GPU decode and GPU filters".into()
         }

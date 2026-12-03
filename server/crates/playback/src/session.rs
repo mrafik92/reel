@@ -271,6 +271,8 @@ struct Variant {
     hw: Mutex<HwAccel>,
     /// The current (or next) run decodes in software and uploads the frames (#316).
     sw_decode: AtomicBool,
+    /// Where the current run tone-maps, if it does (#449).
+    tonemap: Mutex<Option<ffmpeg::Tonemap>>,
     last_req: AtomicU32,
     /// Incremented on every ffmpeg (re)start; in-flight post-processing of files from an older
     /// run is discarded.
@@ -322,6 +324,7 @@ impl Variant {
             dir,
             hw: Mutex::new(hw),
             sw_decode: AtomicBool::new(sw_decode),
+            tonemap: Mutex::new(None),
             last_req: AtomicU32::new(0),
             epoch: std::sync::atomic::AtomicU64::new(0),
             run_delta: Mutex::new(None),
@@ -435,19 +438,30 @@ impl Session {
 }
 
 /// `hw` after runtime degradation: software when the backend failed, without the low-power
-/// encoders when they failed ([`crate::hwaccel::VAAPI_LOW_POWER`]).
+/// encoders when they failed ([`crate::hwaccel::VAAPI_LOW_POWER`]), without OpenCL tone-mapping
+/// when it failed ([`crate::hwaccel::OPENCL_TONEMAP`]).
 fn effective(hw: &HwAccel, degraded: &[String]) -> HwAccel {
     if degraded.iter().any(|d| d == hw.name()) {
         return HwAccel::Software;
     }
-    if degraded
-        .iter()
-        .any(|d| d == crate::hwaccel::VAAPI_LOW_POWER)
+    let failed = |step: &str| degraded.iter().any(|d| d == step);
+    let mut hw = hw.clone();
+    if failed(crate::hwaccel::VAAPI_LOW_POWER)
         && let Some(regular) = hw.without_low_power()
     {
-        return regular;
+        hw = regular;
     }
-    hw.clone()
+    if failed(crate::hwaccel::OPENCL_TONEMAP)
+        && let Some(no_cl) = hw.without_opencl()
+    {
+        hw = no_cl;
+    }
+    hw
+}
+
+/// `tonemap_vaapi` failed on the file (no mastering metadata on its frames, #449).
+fn skips_vaapi_tonemap(degraded: &[String]) -> bool {
+    degraded.iter().any(|d| d == crate::hwaccel::VAAPI_TONEMAP)
 }
 
 /// The backend decodes in software after its hardware decode was marked failed (#316).
@@ -456,20 +470,47 @@ fn sw_decode(hw: &HwAccel, degraded: &[String]) -> bool {
         .is_some_and(|step| degraded.iter().any(|d| d == step))
 }
 
-/// Encoder label for status display, noting a software decode.
-fn encoder_label(hw: &HwAccel, sw_decode: bool, codec: &str) -> String {
-    let label = hw.encoder_label(codec);
+/// Encoder label for status display, noting a software decode and where the run tone-maps.
+fn encoder_label(
+    hw: &HwAccel,
+    sw_decode: bool,
+    codec: &str,
+    tonemap: Option<ffmpeg::Tonemap>,
+) -> String {
+    let mut label = hw.encoder_label(codec);
     if sw_decode && hw.decode_step().is_some() {
-        format!("{label}, software decode")
-    } else {
-        label
+        label.push_str(", software decode");
     }
+    if let Some(t) = tonemap {
+        label.push_str(", ");
+        label.push_str(t.label());
+    }
+    label
 }
 
-/// The step to give up after a hardware ffmpeg failed before producing output, one per failure:
-/// the low-power encoder, then the hardware decode (when this run used it), then the backend
-/// (#113, #316).
-fn failed_step(cur: &HwAccel, codec: &str, hw_decoded: bool) -> &'static str {
+/// The step to give up after a hardware ffmpeg failed before producing output, one per failure.
+/// A GPU tone-map that ffmpeg names in its error goes first (`tonemap_vaapi` refuses frames without
+/// mastering metadata; then OpenCL, then the CPU, #449). Otherwise: the low-power encoder, then the
+/// hardware decode (when this run used it), then the backend (#113, #316).
+fn failed_step(
+    cur: &HwAccel,
+    codec: &str,
+    hw_decoded: bool,
+    tonemap: Option<ffmpeg::Tonemap>,
+    log: &str,
+) -> &'static str {
+    let log = log.to_ascii_lowercase();
+    match tonemap {
+        Some(ffmpeg::Tonemap::Vaapi) if log.contains("tonemap_vaapi") => {
+            return crate::hwaccel::VAAPI_TONEMAP;
+        }
+        Some(ffmpeg::Tonemap::OpenCl)
+            if cur.opencl() && (log.contains("opencl") || log.contains("hwmap")) =>
+        {
+            return crate::hwaccel::OPENCL_TONEMAP;
+        }
+        _ => {}
+    }
     if cur.without_low_power().is_some() && cur.low_power().for_codec(codec) {
         return crate::hwaccel::VAAPI_LOW_POWER;
     }
@@ -517,7 +558,8 @@ impl Degradation {
                 self.files.push((file, vec![step.to_string()]));
             }
         }
-        if self.global.iter().any(|x| x == step) {
+        // a missing-metadata failure belongs to the file, never to the GPU
+        if step == crate::hwaccel::VAAPI_TONEMAP || self.global.iter().any(|x| x == step) {
             return false;
         }
         let failed_on = self
@@ -715,10 +757,16 @@ impl SessionManager {
     /// Backend for a session of `file_id` and whether it decodes in software: the global
     /// degradations plus the steps that already failed on that file (#316).
     pub fn hwaccel_for_file(&self, file_id: i64) -> (HwAccel, bool) {
+        let (hw, sw, _) = self.hw_plan_for_file(file_id);
+        (hw, sw)
+    }
+
+    /// [`Self::hwaccel_for_file`] plus whether `tonemap_vaapi` failed on the file (#449).
+    fn hw_plan_for_file(&self, file_id: i64) -> (HwAccel, bool, bool) {
         let steps = self.degraded.lock().unwrap().steps(file_id);
         let hw = effective(&self.hw, &steps);
         let sw = sw_decode(&hw, &steps);
-        (hw, sw)
+        (hw, sw, skips_vaapi_tonemap(&steps))
     }
 
     /// Hardware steps that failed at runtime on enough different files that no session uses them.
@@ -1358,14 +1406,18 @@ impl SessionManager {
         let shown_v = s.variants.get(shown);
         let decision = shown_v.map_or(&s.decision, |v| &v.decision);
         // clone: a guard taken inside the struct literal would live until its end (and deadlock)
-        let (hw, hw_sw_decode) = shown_v
+        let (hw, hw_sw_decode, hw_tonemap) = shown_v
             .map(|v| {
                 (
                     v.hw.lock().unwrap().clone(),
                     v.sw_decode.load(Ordering::Relaxed),
+                    *v.tonemap.lock().unwrap(),
                 )
             })
-            .unwrap_or_else(|| self.hwaccel_for_file(s.file.id));
+            .unwrap_or_else(|| {
+                let (hw, sw) = self.hwaccel_for_file(s.file.id);
+                (hw, sw, None)
+            });
         let variants = if s.adaptive {
             s.variants
                 .iter()
@@ -1373,6 +1425,7 @@ impl SessionManager {
                 .map(|(v, (alive, paused))| {
                     let vhw = v.hw.lock().unwrap().clone();
                     let vsw = v.sw_decode.load(Ordering::Relaxed);
+                    let vtm = *v.tonemap.lock().unwrap();
                     let meta = v.meta.clone();
                     VariantStatus {
                         id: v.id.clone(),
@@ -1384,7 +1437,7 @@ impl SessionManager {
                         bandwidth_kbps: meta.as_ref().map_or(0, |m| m.average_kbps),
                         encoder: match &v.decision.video {
                             VideoAction::Encode { codec, .. } => {
-                                Some(encoder_label(&vhw, vsw, codec))
+                                Some(encoder_label(&vhw, vsw, codec, vtm))
                             }
                             _ => None,
                         },
@@ -1425,7 +1478,9 @@ impl SessionManager {
             },
             hwaccel: hw.name().into(),
             encoder: match &decision.video {
-                VideoAction::Encode { codec, .. } => Some(encoder_label(&hw, hw_sw_decode, codec)),
+                VideoAction::Encode { codec, .. } => {
+                    Some(encoder_label(&hw, hw_sw_decode, codec, hw_tonemap))
+                }
                 _ => None,
             },
             active,
@@ -1881,20 +1936,33 @@ impl SessionManager {
                             && p.started.elapsed() < self.cfg.hw_startup_grace
                             && !v.have_started(&s.plan, p.start_segment)
                     }) {
-                        let step = failed_step(&cur, codec, p.hw_decoded);
+                        let tonemap = *v.tonemap.lock().unwrap();
+                        let step = failed_step(&cur, codec, p.hw_decoded, tonemap, &v.log.tail(10));
                         let global = self.degraded.lock().unwrap().record(
                             s.file.id,
                             step,
                             self.cfg.hw_degrade_files,
                         );
-                        let (next, next_sw) = self.hwaccel_for_file(s.file.id);
+                        let (next, next_sw, next_skip_vaapi) = self.hw_plan_for_file(s.file.id);
+                        // where the next run tone-maps (as ffmpeg::tonemapper picks it)
+                        let next_tm = tonemap.map(|_| {
+                            if next_sw || !matches!(next, HwAccel::Vaapi { .. }) {
+                                ffmpeg::Tonemap::Cpu
+                            } else if !next_skip_vaapi {
+                                ffmpeg::Tonemap::Vaapi
+                            } else if next.opencl() {
+                                ffmpeg::Tonemap::OpenCl
+                            } else {
+                                ffmpeg::Tonemap::Cpu
+                            }
+                        });
                         tracing::warn!(
                             session = %id,
                             variant = %v.id,
                             file_id = s.file.id,
                             backend = cur.name(),
                             failed = step,
-                            next = %encoder_label(&next, next_sw, codec),
+                            next = %encoder_label(&next, next_sw, codec, next_tm),
                             "hardware ffmpeg failed before producing output; retrying: {}",
                             v.log.tail(5)
                         );
@@ -1907,7 +1975,7 @@ impl SessionManager {
                         }
                         let (failed, next) = (
                             debug::failed_step_label(step),
-                            encoder_label(&next, next_sw, codec),
+                            encoder_label(&next, next_sw, codec, next_tm),
                         );
                         s.events.push(
                             EventLevel::Warn,
@@ -2029,7 +2097,7 @@ impl SessionManager {
         *v.run_delta.lock().unwrap() = None;
         remove_stale(dir, start_segment, v.gop_mode(&s.plan)).await;
         // the file's (or every file's) failed hardware steps may have grown since the last run
-        let (hw, sw) = self.hwaccel_for_file(s.file.id);
+        let (hw, sw, skip_vaapi_tonemap) = self.hw_plan_for_file(s.file.id);
         *v.hw.lock().unwrap() = hw.clone();
         v.sw_decode.store(sw, Ordering::Relaxed);
         let params = BuildParams {
@@ -2045,13 +2113,15 @@ impl SessionManager {
                 None
             },
             sw_decode: sw,
+            skip_vaapi_tonemap,
             start_segment,
             segment_secs: self.cfg.segment_secs,
             out_dir: dir,
         };
         p.hw_decoded = ffmpeg::decodes_in_hardware(&params);
+        *v.tonemap.lock().unwrap() = ffmpeg::tonemapper(&params);
         let mut steps = ffmpeg::describe_pipeline(&params, s.src_size);
-        mark_fallbacks(&mut steps, &self.hw, &hw, sw);
+        mark_fallbacks(&mut steps, &self.hw, &hw, sw, skip_vaapi_tonemap);
         let run = v.runs.fetch_add(1, Ordering::SeqCst) + 1;
         let first = matches!(why, "start" | "seek");
         if !first {
@@ -2197,10 +2267,23 @@ fn log_file_name(path: &str) -> String {
 
 /// Mark the steps that run where they do because a hardware step failed earlier (#316):
 /// `configured` is the detected backend, `hw`/`sw_decode` what this run uses.
-fn mark_fallbacks(steps: &mut [PipelineStep], configured: &HwAccel, hw: &HwAccel, sw_decode: bool) {
+fn mark_fallbacks(
+    steps: &mut [PipelineStep],
+    configured: &HwAccel,
+    hw: &HwAccel,
+    sw_decode: bool,
+    skip_vaapi_tonemap: bool,
+) {
     use crate::debug::{StepDevice, StepKind};
     let backend = *configured != HwAccel::Software && *hw == HwAccel::Software;
     let decode = backend || (sw_decode && hw.decode_step().is_some());
+    // #449's ladder: tonemap_vaapi → tonemap_opencl → CPU, per file
+    let lost_opencl = configured.opencl() && !hw.opencl();
+    let tonemap_moved = |s: &PipelineStep| {
+        skip_vaapi_tonemap
+            || (lost_opencl && s.device == StepDevice::Cpu)
+            || (decode && s.device == StepDevice::Cpu)
+    };
     let lost_low_power = |s: &PipelineStep| {
         let lp = |h: &HwAccel| h.low_power().h264 || h.low_power().hevc;
         lp(configured) && !lp(hw) && s.kind == StepKind::Encode && s.device == StepDevice::Gpu
@@ -2208,7 +2291,7 @@ fn mark_fallbacks(steps: &mut [PipelineStep], configured: &HwAccel, hw: &HwAccel
     for s in steps.iter_mut() {
         s.fallback = match s.kind {
             StepKind::Decode => decode,
-            StepKind::Tonemap => decode && s.device == StepDevice::Cpu,
+            StepKind::Tonemap => tonemap_moved(s),
             StepKind::Encode => (backend && !s.name.ends_with("(audio)")) || lost_low_power(s),
             _ => false,
         };
@@ -3059,6 +3142,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tonemap_fallback_marks_opencl_and_cpu_without_blaming_decode() {
+        use crate::debug::{StepDevice, StepKind};
+        let configured = HwAccel::Vaapi {
+            device: "/d".into(),
+            low_power: Default::default(),
+            opencl: true,
+        };
+        let step = |kind, device, name: &str| PipelineStep {
+            kind,
+            device,
+            name: name.into(),
+            detail: None,
+            filters: Vec::new(),
+            fallback: false,
+            failed: false,
+        };
+        for (hw, device, name, skip, expected) in [
+            (
+                configured.clone(),
+                StepDevice::Gpu,
+                "tonemap_vaapi",
+                false,
+                false,
+            ),
+            (
+                configured.clone(),
+                StepDevice::Gpu,
+                "tonemap_opencl",
+                true,
+                true,
+            ),
+            (
+                configured.without_opencl().unwrap(),
+                StepDevice::Cpu,
+                "tonemap",
+                true,
+                true,
+            ),
+        ] {
+            let mut steps = vec![
+                step(StepKind::Decode, StepDevice::Gpu, "h264"),
+                step(StepKind::Tonemap, device, name),
+                step(StepKind::Encode, StepDevice::Gpu, "h264_vaapi"),
+            ];
+            mark_fallbacks(&mut steps, &configured, &hw, false, skip);
+            assert_eq!(steps[1].fallback, expected, "{name}");
+            assert!(!steps[0].fallback, "decode still runs on the GPU");
+            assert!(!steps[2].fallback, "encoder is unchanged");
+        }
+        assert_eq!(
+            debug::failed_step_label(crate::hwaccel::VAAPI_TONEMAP),
+            "VAAPI tone-map"
+        );
+        assert_eq!(
+            debug::failed_step_label(crate::hwaccel::OPENCL_TONEMAP),
+            "OpenCL tone-map"
+        );
+    }
+
+    #[test]
     fn failed_step_order_is_low_power_then_decode_then_backend() {
         use crate::hwaccel::{LowPower, QSV_HW_DECODE, VAAPI_HW_DECODE, VAAPI_LOW_POWER};
         let lp = HwAccel::Vaapi {
@@ -3067,19 +3210,101 @@ mod tests {
                 h264: true,
                 hevc: false,
             },
+            opencl: false,
         };
-        assert_eq!(failed_step(&lp, "h264", true), VAAPI_LOW_POWER);
+        let step = |hw: &HwAccel, codec: &str, hw_decoded: bool| {
+            failed_step(hw, codec, hw_decoded, None, "Error while filtering")
+        };
+        assert_eq!(step(&lp, "h264", true), VAAPI_LOW_POWER);
         // no low-power HEVC encoder: the decode goes first
-        assert_eq!(failed_step(&lp, "hevc", true), VAAPI_HW_DECODE);
+        assert_eq!(step(&lp, "hevc", true), VAAPI_HW_DECODE);
         let regular = HwAccel::vaapi("/d");
-        assert_eq!(failed_step(&regular, "h264", true), VAAPI_HW_DECODE);
+        assert_eq!(step(&regular, "h264", true), VAAPI_HW_DECODE);
         // already decoding in software (or burning in): the backend itself
-        assert_eq!(failed_step(&regular, "h264", false), "vaapi");
+        assert_eq!(step(&regular, "h264", false), "vaapi");
         let qsv = HwAccel::Qsv {
             device: "/d".into(),
         };
-        assert_eq!(failed_step(&qsv, "h264", true), QSV_HW_DECODE);
-        assert_eq!(failed_step(&HwAccel::Nvenc, "h264", true), "nvenc");
+        assert_eq!(step(&qsv, "h264", true), QSV_HW_DECODE);
+        assert_eq!(step(&HwAccel::Nvenc, "h264", true), "nvenc");
+    }
+
+    #[test]
+    fn a_failed_gpu_tonemap_steps_down_to_opencl_then_the_cpu() {
+        use crate::hwaccel::{
+            LowPower, OPENCL_TONEMAP, VAAPI_HW_DECODE, VAAPI_LOW_POWER, VAAPI_TONEMAP,
+        };
+        use ffmpeg::Tonemap;
+        let hw = HwAccel::Vaapi {
+            device: "/d".into(),
+            low_power: LowPower {
+                h264: true,
+                hevc: true,
+            },
+            opencl: true,
+        };
+        // #449: the error names tonemap_vaapi, so the low-power encoder isn't blamed
+        let log = "[Parsed_tonemap_vaapi_0 @ 0x1] No mastering display data from input | Error while filtering: Invalid argument";
+        assert_eq!(
+            failed_step(&hw, "h264", true, Some(Tonemap::Vaapi), log),
+            VAAPI_TONEMAP
+        );
+        let log = "[hwmap @ 0x1] Failed to map frame: -38";
+        assert_eq!(
+            failed_step(&hw, "h264", true, Some(Tonemap::OpenCl), log),
+            OPENCL_TONEMAP
+        );
+        let log = "[Parsed_tonemap_opencl_2 @ 0x1] Failed to enqueue kernel: -5.";
+        assert_eq!(
+            failed_step(&hw, "h264", true, Some(Tonemap::OpenCl), log),
+            OPENCL_TONEMAP
+        );
+        // an error that names no tone-mapper keeps the old order
+        assert_eq!(
+            failed_step(
+                &hw,
+                "h264",
+                true,
+                Some(Tonemap::OpenCl),
+                "Error while filtering"
+            ),
+            VAAPI_LOW_POWER
+        );
+        let regular = hw.without_low_power().unwrap();
+        assert_eq!(
+            failed_step(&regular, "h264", true, Some(Tonemap::Cpu), "tonemap_vaapi"),
+            VAAPI_HW_DECODE
+        );
+
+        // the ladder for one file: tonemap_vaapi → OpenCL → CPU after a GPU downscale
+        let mut steps = vec![VAAPI_TONEMAP.to_string()];
+        assert!(skips_vaapi_tonemap(&steps));
+        assert!(effective(&hw, &steps).opencl());
+        steps.push(OPENCL_TONEMAP.to_string());
+        let next = effective(&hw, &steps);
+        assert!(!next.opencl() && next.low_power().h264);
+        assert_eq!(
+            encoder_label(&next, false, "h264", Some(Tonemap::Cpu)),
+            "h264_vaapi (low power), CPU tone-map"
+        );
+        assert_eq!(
+            encoder_label(&hw, false, "h264", Some(Tonemap::OpenCl)),
+            "h264_vaapi (low power), OpenCL tone-map"
+        );
+    }
+
+    #[test]
+    fn missing_mastering_metadata_never_skips_tonemap_vaapi_for_every_file() {
+        let mut d = Degradation::default();
+        for f in 0..5 {
+            assert!(!d.record(f, crate::hwaccel::VAAPI_TONEMAP, 2));
+        }
+        assert!(d.global.is_empty());
+        assert!(skips_vaapi_tonemap(&d.steps(3)));
+        assert!(!skips_vaapi_tonemap(&d.steps(99)));
+        // a broken OpenCL runtime does go global
+        assert!(!d.record(1, crate::hwaccel::OPENCL_TONEMAP, 2));
+        assert!(d.record(2, crate::hwaccel::OPENCL_TONEMAP, 2));
     }
 
     #[test]
@@ -3120,14 +3345,14 @@ mod tests {
         assert_eq!(effective(&hw, &steps), hw);
         assert!(sw_decode(&hw, &steps));
         assert_eq!(
-            encoder_label(&hw, true, "h264"),
+            encoder_label(&hw, true, "h264", None),
             "h264_vaapi, software decode"
         );
         let steps = vec!["vaapi-decode".to_string(), "vaapi".to_string()];
         let next = effective(&hw, &steps);
         assert_eq!(next, HwAccel::Software);
         assert!(!sw_decode(&next, &steps));
-        assert_eq!(encoder_label(&next, true, "h264"), "libx264");
+        assert_eq!(encoder_label(&next, true, "h264", None), "libx264");
     }
 
     #[test]
