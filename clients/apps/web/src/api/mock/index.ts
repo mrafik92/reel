@@ -14,6 +14,8 @@ import { enrichSummaries, genreCounts, lanes, libraryRecs, matches, searchAll, s
 import { searchVod, vodIdsFor } from "./vod";
 import { mockAdaptive, mockQuality, mockSelected, mockUserCap } from "./select";
 import { createMockWatch } from "./watch";
+import { mockDebug, rememberScenario } from "./debug";
+import type { DebugReportSummary, SessionDebug } from "../types";
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const latency = () => sleep(120 + Math.random() * 220);
@@ -259,6 +261,8 @@ export function createMockApi(): MockApi {
   const dlc: DownloadClient[] = [{ id: 1, kind: "qbittorrent", url: "http://qbittorrent:8080", username: "admin", password_set: true }];
   const notes: NotificationTarget[] = [{ id: 1, kind: "discord", config: { webhook_url: "https://discord.com/api/webhooks/••••" } as never, events: ["available", "failed"] }];
   const playback = new Map<string, AdminSession>();
+  rememberScenario();
+  const debugReports: { summary: DebugReportSummary; server: SessionDebug | null; client: Record<string, unknown> }[] = [];
   // Dev hook: end every session the way the server's idle reaper does (#95), e.g. from Playwright.
   (globalThis as { reelMockReap?: () => number }).reelMockReap = () => {
     const n = playback.size;
@@ -604,6 +608,23 @@ export function createMockApi(): MockApi {
     async stopPlayback(sid) {
       playback.delete(sid);
     },
+    async sessionDebug(sid, positionS) {
+      await latency();
+      const s = playback.get(sid);
+      if (!s) throw new ApiError(404, "Not found");
+      return mockDebug(s, positionS);
+    },
+    async saveDebugReport(sid, client) {
+      await sleep(400);
+      const s = playback.get(sid);
+      const code = Array.from({ length: 4 }, () => "ACDEFGHJKLMNPQRTUVWXY34679"[Math.floor(Math.random() * 26)]).join("");
+      debugReports.unshift({
+        summary: { code, created_at_ms: Date.now(), user_id: 1, username: "rafik", session_id: sid, title: s?.item_title ?? undefined, has_server: !!s },
+        server: s ? mockDebug(s, undefined) : null,
+        client,
+      });
+      return { code };
+    },
 
     // Discover & requests
     async discover(list, media = "all", page = 1) {
@@ -805,6 +826,11 @@ export function createMockApi(): MockApi {
       if (n.kind === "webhook") throw new ApiError(502, "Webhook returned HTTP 404");
     },
     sessions: async () => (await latency(), Array.from(playback.values()).map((s) => ({ ...s }))),
+    adminDebugReports: async () => (await latency(), debugReports.map((r) => r.summary)),
+    async adminDebugReport(code) {
+      await latency();
+      return need(debugReports.find((r) => r.summary.code === code.toUpperCase()), "Report") as unknown as Record<string, unknown>;
+    },
     async killSession(sid) {
       await latency();
       playback.delete(sid);

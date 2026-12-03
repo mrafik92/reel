@@ -3,6 +3,7 @@
 import { parseVtt, type VttCue } from "./platform/vtt";
 import { RecoveryPolicy, failureKind, hlsConfig, recoveryReason, type FailureKind, type RecoveryAction } from "./recovery";
 import { REFUSED_MS, abrConfig, fragmentKbps, planLevels, refusalLimits, variantIdOf, type VariantOptions, type VariantSelect } from "./abr";
+import { DiagRecorder, levelLabel, type PlayerDiag } from "./diag";
 
 /** Sidecar text track (WebVTT) to attach to the stream. */
 export interface ExternalTextTrack {
@@ -92,6 +93,8 @@ export interface PlayerAdapter {
    * (preserved by default), and a new source starts at `defaultPlaybackRate`, the viewer's speed.
    */
   setRate?(rate: number): boolean;
+  /** What the player sees of the stream (Stream info, #450): segment timing, level switches, errors. */
+  debugInfo?(): PlayerDiag;
 }
 
 /** `setRate` on a `<video>` element (hls.js, direct play, native HLS, webOS). */
@@ -217,12 +220,17 @@ export class HlsJsAdapter implements PlayerAdapter {
   private refusedTimer?: ReturnType<typeof setTimeout>;
   /** The fragment requested last, since when and how often (request-loop guard, #246). */
   private repeat?: { key: string; since: number; n: number };
+  /** Stream info diagnostics (#450); kept across recovery rebuilds, reset on a new source. */
+  private diag = new DiagRecorder();
 
   /** `maxAttempts`: recovery attempts before a fatal `error` (default 8). */
   constructor(private video: HTMLVideoElement, o: { maxAttempts?: number } = {}) {
     this.policy = new RecoveryPolicy({ maxAttempts: o.maxAttempts });
     wireVideoEvents(video, this.ev, () => this.onElementError());
-    video.addEventListener("waiting", () => this.armStall());
+    video.addEventListener("waiting", () => {
+      if (!video.seeking) this.diag.stalled();
+      this.armStall();
+    });
     video.addEventListener("stalled", () => this.armStall());
     video.addEventListener("playing", () => this.clearStall());
     video.addEventListener("pause", () => this.clearStall());
@@ -273,6 +281,7 @@ export class HlsJsAdapter implements PlayerAdapter {
     this.wantPlay = !!opts.autoplay;
     this.levelId = undefined;
     this.refused.clear();
+    this.diag.reset("browser video");
     // Own copy: `selectVariant` updates the selection a rebuild starts from.
     if (opts.variants) this.opts = { ...opts, variants: { ...opts.variants } };
     await this.attach(opts.startPositionSec);
@@ -308,8 +317,12 @@ export class HlsJsAdapter implements PlayerAdapter {
           : undefined,
       });
       this.hls = hls;
+      this.diag.engine = `hls.js ${Hls.version ?? ""} · MSE`.replace("  ", " ");
+      const label = (level: number) => levelLabel(hls.levels[level], this.levelIds[level]);
       hls.on(Hls.Events.ERROR, (_e, d) => {
-        if (hls !== this.hls || this.startup === "failed") return;
+        if (hls !== this.hls) return;
+        this.diag.error(d.details, d.fatal, d.response?.code);
+        if (this.startup === "failed") return;
         if (!d.fatal) {
           // The server refused a variant (transcode cap, process budget): keep ABR off it a while.
           if (variants && d.response?.code === 429 && d.frag?.type === "main") this.refuseLevel(d.frag.level);
@@ -332,6 +345,7 @@ export class HlsJsAdapter implements PlayerAdapter {
         if (hls !== this.hls) return;
         this.startup = "media";
         this.fragLoading = { sn: d.frag.sn, at: Date.now() };
+        if (d.frag.type === "main") this.diag.fragLoading(d.frag.sn, label(d.frag.level));
         if (variants && d.frag.type === "main") this.noteFragLoading(d.frag.level, d.frag.sn);
       });
       hls.on(Hls.Events.FRAG_LOADED, (_e, d) => {
@@ -340,6 +354,10 @@ export class HlsJsAdapter implements PlayerAdapter {
         this.fragLoadedAt = Date.now();
         const kbps = d.frag.type === "main" ? fragmentKbps(d.frag.stats) : undefined;
         if (kbps) this.ev.emit("throughput", { kbps });
+        if (d.frag.type === "main") {
+          this.diag.fragLoaded(d.frag.sn, label(d.frag.level), d.frag.duration, d.frag.stats);
+          this.diag.bandwidthKbps = Math.round(hls.bandwidthEstimate / 1000) || undefined;
+        }
       });
       if (variants) {
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -361,6 +379,10 @@ export class HlsJsAdapter implements PlayerAdapter {
           this.ev.emit("variant", { id: this.levelId, ids: this.levelIds.filter((x): x is string => !!x) });
         });
       }
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_e, d) => {
+        if (hls !== this.hls) return;
+        this.diag.switched(label(d.level), Math.round(hls.bandwidthEstimate / 1000) || undefined);
+      });
       const playlist = (what: string | undefined) => () => {
         if (hls === this.hls) this.playlistLoading = what ? { what, at: Date.now() } : undefined;
       };
@@ -380,6 +402,7 @@ export class HlsJsAdapter implements PlayerAdapter {
       hls.loadSource(url);
       hls.attachMedia(v);
     } else {
+      this.diag.engine = nativeHls ? "native HLS" : isHls ? "browser HLS" : "browser video (progressive)";
       v.src = url; // direct play or native HLS (Safari, TV browsers)
       if (start && start > 0) {
         const seek = () => {
@@ -542,6 +565,7 @@ export class HlsJsAdapter implements PlayerAdapter {
     const plan = planLevels(this.levelIds, { select: sel });
     if (!plan) return false;
     v.select = sel;
+    this.diag.chosen(plan.pin < 0);
     this.applyLevelLimits();
     if (plan.pin >= 0) {
       // Already loading that level (ABR picked it): just stop switching, keep the buffer.
@@ -623,6 +647,9 @@ export class HlsJsAdapter implements PlayerAdapter {
   }
   setRate(rate: number): boolean {
     return !this.destroyed && setVideoRate(this.video, rate);
+  }
+  debugInfo(): PlayerDiag {
+    return this.diag.snapshot();
   }
   destroy(): void {
     this.destroyed = true;
@@ -797,6 +824,9 @@ export class WebOsAdapter implements PlayerAdapter {
   }
   seek(positionSec: number): void {
     this.video.currentTime = positionSec;
+  }
+  debugInfo(): PlayerDiag {
+    return { engine: "webOS video (native)", segments: [], switches: [], errors: [] };
   }
   setRate(rate: number): boolean {
     return setVideoRate(this.video, rate);
@@ -1076,6 +1106,9 @@ export class AvPlayAdapter implements PlayerAdapter {
     );
   }
   /** AVPlay's `setSpeed` takes whole speeds only (no 0.95 / 1.05): callers seek instead. */
+  debugInfo(): PlayerDiag {
+    return { engine: "Tizen AVPlay (native)", segments: [], switches: [], errors: [] };
+  }
   setRate(_rate: number): boolean {
     return false;
   }

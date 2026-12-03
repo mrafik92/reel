@@ -763,49 +763,246 @@ html.tv .subs__text {
 html.reel-avplay-active .subs__text {
   background: rgba(0, 0, 0, 0.5);
 }
-.stream-info {
+/* ---------- Stream info (#450) --------------------------------------------
+   Everything inside .si is in em, so .si's font-size is the one knob (desktop .92rem,
+   TV 1rem). Smallest text .78em. Weights 600/700 only; no flex gap (Chromium 63). */
+.si {
   position: absolute;
   top: 7rem;
   right: var(--gutter);
   z-index: 3;
-  width: 26rem;
-  padding: 1.4rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  width: 30rem;
+  max-width: calc(100% - 2rem);
+  max-height: calc(100% - 9rem);
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
   background: rgba(var(--bg-1-rgb), 0.94);
-  border: 1px solid var(--line);
+  box-shadow: 0 0.125rem 0.375rem rgba(0, 0, 0, 0.35), 0 0.875rem 2.125rem rgba(0, 0, 0, 0.6);
   font-size: 0.92rem;
+  line-height: 1.4;
   animation: toast-in 240ms var(--ease-out) both;
+  --lbl: var(--ink-3);
+  --lbl-track: 0.12em;
+  --si-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
-.stream-info header strong {
+.si * { box-sizing: border-box; }
+.si__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 1.4em 1.5em 0.8em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.si .eyebrow { margin: 0; font-size: 0.82em; }
+.si .mono { font-family: var(--si-mono); font-size: 0.92em; }
+.si section { margin: 0; }
+.si__eyerow { display: flex; align-items: center; justify-content: space-between; }
+.si__live { display: flex; align-items: center; color: var(--ink-3); font-size: 0.8em; font-weight: 600; }
+.si__dot { width: 0.5em; height: 0.5em; margin-right: 0.45em; border-radius: 50%; background: var(--ink-3); }
+.si__live.is-stale { color: var(--warn); }
+.si__live.is-stale .si__dot { background: var(--warn); }
+.si__title { display: block; margin: 0.3em 0 0.35em; font-weight: 700; font-size: 1.45em; line-height: 1.1; }
+.si__why { margin: 0 0 0.9em; color: var(--ink-2); font-size: 0.92em; line-height: 1.35; }
+
+.si__health { display: flex; align-items: flex-start; padding: 0.75em 0.9em; border: 1px solid; border-radius: var(--radius); }
+.si__glyph {
+  flex: none;
+  width: 1.5em;
+  height: 1.5em;
+  margin: 0.1em 0.7em 0 0;
+  border-radius: 50%;
+  color: #141414;
+  font-size: 0.95em;
+  font-weight: 700;
+  line-height: 1.5em;
+  text-align: center;
+}
+.si__word { display: block; font-size: 0.78em; font-weight: 700; letter-spacing: var(--lbl-track); text-transform: uppercase; }
+.si__health b { display: block; margin-top: 0.1em; font-size: 1.1em; line-height: 1.25; }
+.si__sub { display: block; margin-top: 0.2em; color: var(--ink-2); font-size: 0.9em; line-height: 1.35; }
+.si__health.is-ok { background: rgba(var(--ok-rgb), 0.08); border-color: rgba(var(--ok-rgb), 0.3); }
+.si__health.is-ok .si__glyph { background: var(--ok); }
+.si__health.is-ok .si__word { color: var(--ok); }
+.si__health.is-warn { background: rgba(var(--warn-rgb), 0.08); border-color: rgba(var(--warn-rgb), 0.35); }
+.si__health.is-warn .si__glyph { background: var(--warn); }
+.si__health.is-warn .si__word { color: var(--warn); }
+.si__health.is-danger { background: rgba(var(--danger-rgb), 0.1); border-color: rgba(var(--danger-rgb), 0.4); }
+.si__health.is-danger .si__glyph { background: var(--danger); }
+.si__health.is-danger .si__word { color: var(--danger); }
+
+/* The error is a neutral box: the banner is the only tinted container */
+.si__err { margin-top: 0.6em; padding: 0.6em 0.75em; border-radius: var(--radius); background: rgba(0, 0, 0, 0.35); }
+.si__errhead { display: flex; align-items: baseline; justify-content: space-between; font-size: 0.9em; }
+.si__errhead b { color: var(--danger); }
+.si__errhead span { color: var(--ink-3); font-size: 0.87em; }
+.si__err code,
+.si__fb code {
   display: block;
-  margin: 0.3rem 0 0.9rem;
-  font: 700 1.6rem/1.1 var(--font-display);
-}
-.stream-info dl {
-  display: grid;
-  grid-template-columns: 6rem 1fr;
-  grid-gap: 0.45rem 0.8rem;
-  margin: 0 0 0.9rem;
-}
-.stream-info dt {
-  color: var(--ink-3);
-  font-weight: 700;
-}
-.stream-info dd {
-  margin: 0;
-}
-.stream-info ul {
-  margin: 0.3rem 0 0.8rem;
-  padding-left: 1.1rem;
+  margin-top: 0.3em;
   color: var(--ink-2);
+  font-family: var(--si-mono);
+  font-size: 0.8em;
+  line-height: 1.4;
+  word-break: break-word;
 }
-.stream-info__label {
+.si__fb code { padding: 0.3em 0.5em; border-radius: 0.35em; background: rgba(0, 0, 0, 0.35); }
+
+.si__tiles { display: flex; margin: 0.6em 0 0.2em; }
+.si__tile { flex: 1 1 0; min-width: 0; margin-left: 0.5em; padding: 0.5em 0.6em 0.45em; border-radius: 0.6em; background: rgba(255, 255, 255, 0.06); }
+.si__tile:first-child { margin-left: 0; }
+.si__tk { display: block; color: var(--lbl); font-size: 0.78em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.si__tv { display: block; margin: 0.05em 0; font-size: 1.4em; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.si__tv small { font-size: 0.55em; font-weight: 600; }
+.si__tn { display: block; color: var(--ink-3); font-size: 0.78em; line-height: 1.2; }
+.si__tile.is-ok .si__tv { color: var(--ok); }
+.si__tile.is-warn .si__tv { color: var(--warn); }
+.si__tile.is-danger .si__tv { color: var(--danger); }
+
+.si__h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 1.1em 0 0.5em;
+  padding-top: 0.8em;
+  border-top: 1px solid var(--ink-5);
+  color: var(--lbl);
+  font-size: 0.78em;
   font-weight: 700;
-  color: var(--ink-3);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
 }
-.stream-info__hint {
-  color: var(--ink-3);
-  font-size: 0.8rem;
+.si__h span { color: var(--ink-2); font-size: 1.08em; font-weight: 600; letter-spacing: 0; text-transform: none; }
+
+/* Pipeline: one row per step, same label column as the dl rows */
+.si__steps { overflow: hidden; border-radius: 0.5em; }
+.si__step { display: flex; align-items: baseline; padding: 0.35em 0.55em 0.35em 0.5em; border-left: 0.2em solid transparent; }
+.si__step + .si__step { border-top: 1px solid var(--ink-5); }
+.si__stepk { flex: none; width: 5.6em; color: var(--lbl); font-size: 0.9em; font-weight: 700; }
+.si__stepv { flex: 1 1 auto; min-width: 0; font-size: 0.9em; }
+.si__stepv b { font-weight: 600; }
+.si__stepv span { color: var(--ink-2); }
+.si__steptag em {
+  padding: 0.1em 0.4em;
+  border-radius: 0.3em;
+  font-size: 0.78em;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.si__step.is-warn { border-left-color: var(--warn); background: rgba(var(--warn-rgb), 0.07); }
+.si__step.is-warn em { background: rgba(var(--warn-rgb), 0.2); color: var(--warn); }
+.si__step.is-danger { border-left-color: var(--danger); background: rgba(var(--danger-rgb), 0.1); }
+.si__step.is-danger em { background: rgba(var(--danger-rgb), 0.25); color: var(--danger); }
+.si__stats { margin: 0.45em 0 0.35em; color: var(--ink-2); font-size: 0.87em; font-variant-numeric: tabular-nums; }
+.si__fb { display: flex; margin: 0.35em 0; font-size: 0.87em; }
+.si__fb > div { min-width: 0; }
+.si__fb b { display: block; color: var(--warn); font-weight: 600; }
+.si__t { flex: none; width: 5.4em; padding-top: 0.1em; color: var(--ink-3); font-family: var(--si-mono); font-size: 0.9em; }
+.si__others,
+.si__reasons { margin: 0.3em 0 0; padding: 0; list-style: none; color: var(--ink-3); font-size: 0.87em; }
+.si__reasons li { margin-top: 0.2em; }
+
+.si__dl { display: grid; grid-template-columns: 6.2em 1fr; grid-gap: 0.3em 0.7em; margin: 0; font-size: 0.9em; }
+.si__dl dt { color: var(--lbl); font-weight: 700; }
+.si__dl dd { min-width: 0; margin: 0; word-break: break-word; }
+.si .f { font-weight: 600; }
+.si .f--warn { color: var(--warn); }
+.si .f--danger { color: var(--danger); font-weight: 700; }
+.si .f--ok { color: var(--ok); }
+
+.si__events { margin: 0; padding: 0; list-style: none; font-size: 0.87em; }
+.si__events li { display: flex; align-items: baseline; margin: 0.25em 0; }
+.si__g { flex: none; width: 1.1em; font-weight: 700; }
+.si__who { flex: none; width: 5em; margin-right: 0.3em; color: var(--ink-3); font-size: 0.85em; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.si__et { min-width: 0; }
+.si__events li.is-warn .si__g,
+.si__events li.is-warn .si__et { color: var(--warn); }
+.si__events li.is-danger .si__g,
+.si__events li.is-danger .si__et { color: var(--danger); font-weight: 600; }
+
+.si__foot { position: relative; flex: none; padding: 0.8em 1.5em 0.9em; border-top: 1px solid var(--line); background: rgba(var(--bg-1-rgb), 0.98); }
+.si__actions { display: flex; align-items: center; }
+.si__btn {
+  margin-right: 0.5em;
+  padding: 0.6em 0.95em;
+  border: 0;
+  border-radius: 0.45em;
+  background: var(--btn-2);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.9em;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.si__btn:hover { background: var(--btn-2-hover); }
+.si__btn.is-primary { background: #fff; color: #000; }
+.si__btn.is-primary:hover { background: rgba(255, 255, 255, 0.8); }
+.si__btn:disabled { opacity: 0.6; cursor: default; }
+.si__sid { margin-left: auto; color: var(--ink-3); font-size: 0.8em; }
+.si__toast { margin: 0.5em 0 0; font-size: 0.85em; }
+.si__toast.is-ok { color: var(--ok); }
+.si__toast.is-danger { color: var(--danger); }
+.si__keys { display: flex; align-items: center; justify-content: space-between; margin: 0.55em 0 0; color: var(--ink-3); font-size: 0.82em; }
+.si__keys .keycap { margin-right: 0.2em; }
+
+/* TV: one action, white fill = focus as everywhere on TV; brighter labels; scroll cues.
+   The controls step aside while it's open, so it can use the whole height. */
+.si--tv { top: 3rem; bottom: 3rem; width: 28rem; max-height: none; font-size: 1rem; --lbl: var(--ink-2); --lbl-track: 0.08em; }
+.si--tv .si__scroll { overflow: hidden; }
+.si--tv .si__btn { padding: 0.6em 1em; transition: transform 0.14s; }
+.si--tv .si__btn:focus { background: #fff; color: #000; outline: none; transform: scale(1.06); box-shadow: 0 0 0 0.14rem #141414, 0 0 0 0.32rem #fff; }
+.si--tv .si__sid { margin-left: 1em; }
+.si--tv .si__keys { justify-content: flex-start; }
+.si__fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--foot-h, 6.2em);
+  height: 2.5em;
+  background: linear-gradient(rgba(var(--bg-1-rgb), 0), rgba(var(--bg-1-rgb), 0.98));
+  pointer-events: none;
+}
+.si__rail { position: absolute; top: 1.2em; right: 0.35em; bottom: calc(var(--foot-h, 6.2em) + 1em); width: 0.2em; border-radius: 0.1em; background: var(--ink-5); }
+.si__rail i { position: absolute; left: 0; right: 0; border-radius: 0.1em; background: var(--ink-3); }
+.si__sent { display: flex; align-items: center; justify-content: space-between; }
+.si__sentk { display: block; color: var(--ok); font-size: 0.8em; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.si__code { display: block; font-family: var(--si-mono); font-size: 1.8em; font-weight: 700; letter-spacing: 0.15em; line-height: 1.15; }
+.si__where { margin: 0.35em 0 0; color: var(--ink-2); font-size: 0.82em; }
+/* Admin → Now playing: the same sections inline under a session */
+.si--inline {
+  position: static;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  margin-top: 0.6rem;
+  padding: 0 1em 1em;
+  overflow: visible;
+  box-shadow: none;
+  background: rgba(0, 0, 0, 0.2);
+  animation: none;
+}
+.report__code { flex: none; width: 4.5rem; font-size: 1.15rem; font-weight: 700; letter-spacing: 0.12em; }
+.report__json {
+  max-height: 28rem;
+  margin: 0.6rem 0 0;
+  padding: 0.8rem;
+  overflow: auto;
+  border-radius: var(--radius);
+  background: rgba(0, 0, 0, 0.35);
+  color: var(--ink-2);
+  font: 400 0.8rem/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+@media (max-width: 760px) {
+  .si { top: 4.5rem; right: 0.5rem; left: 0.5rem; width: auto; max-width: none; font-size: 0.85rem; }
 }
 
 /* ---------- Admin -------------------------------------------------------- */
