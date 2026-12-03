@@ -160,6 +160,11 @@ code {
 .topbar.is-solid::after {
   opacity: 1;
 }
+/* TV has no blur behind the bar, so see-through glass leaves the page's text readable through the tabs
+   as it scrolls under them (#454): the solid bar is opaque there. */
+html.tv .topbar::after {
+  background: rgb(var(--bg-1-rgb));
+}
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   html:not(.tv) .topbar::after {
     background: var(--glass-raised);
