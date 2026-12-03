@@ -52,12 +52,15 @@ ARG TARGETARCH
 
 # ffmpeg (Debian's build includes VAAPI, QSV, NVENC/NVDEC loaders, libx264/x265, libvpx …) plus the
 # userspace drivers: Intel iHD (Gen8+, non-free) and i965 (older) on amd64, Mesa VA for AMD.
+# intel-opencl-icd is Intel's OpenCL compute runtime (Gen8+, incl. Alder Lake-N): ffmpeg's
+# tonemap_opencl tone-maps HDR without mastering metadata on the GPU with it (#449). ~230 MiB, mostly
+# the LLVM/Clang libraries its kernel compiler needs; without it those files tone-map on the CPU.
 RUN set -eux; \
     sed -i 's/^Components: main$/Components: main non-free non-free-firmware/' /etc/apt/sources.list.d/debian.sources; \
     apt-get update; \
     pkgs="ffmpeg ca-certificates curl libssl3 tzdata libva-drm2 vainfo mesa-va-drivers"; \
     if [ "$TARGETARCH" = "amd64" ]; then \
-        pkgs="$pkgs intel-media-va-driver-non-free i965-va-driver"; \
+        pkgs="$pkgs intel-media-va-driver-non-free i965-va-driver intel-opencl-icd"; \
     fi; \
     apt-get install -y --no-install-recommends $pkgs; \
     rm -rf /var/lib/apt/lists/*

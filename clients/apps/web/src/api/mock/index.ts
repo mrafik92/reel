@@ -817,8 +817,8 @@ export function createMockApi(): MockApi {
     async hwaccel() {
       await latency();
       return {
-        selected: { type: "vaapi", device: "/dev/dri/renderD128", low_power: { h264: true, hevc: true } },
-        available: [{ type: "vaapi", device: "/dev/dri/renderD128", low_power: { h264: true, hevc: true } }, { type: "qsv", device: "/dev/dri/renderD128" }, { type: "software" }],
+        selected: { type: "vaapi", device: "/dev/dri/renderD128", low_power: { h264: true, hevc: true }, opencl: true },
+        available: [{ type: "vaapi", device: "/dev/dri/renderD128", low_power: { h264: true, hevc: true }, opencl: true }, { type: "qsv", device: "/dev/dri/renderD128" }, { type: "software" }],
         degraded: ["AV1 encode not supported by this GPU"],
         ffmpeg_hwaccels: ["vaapi", "qsv", "drm", "opencl", "vulkan"],
         notes: ["Intel UHD Graphics 770 (iHD driver 24.1)", "HDR → SDR tone mapping via tonemap_vaapi"],

@@ -12426,6 +12426,10 @@
                 "$ref": "#/components/schemas/LowPower",
                 "description": "Low-power encoders to use (`-low_power 1`); the regular encoders otherwise."
               },
+              "opencl": {
+                "type": "boolean",
+                "description": "OpenCL on the same GPU passed a startup tone-map test (`tonemap_opencl` on frames mapped\nfrom VAAPI). Tone-maps HDR without mastering metadata on the GPU (#449)."
+              },
               "type": {
                 "type": "string",
                 "enum": [
