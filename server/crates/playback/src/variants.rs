@@ -551,6 +551,7 @@ mod tests {
                 h264: true,
                 hevc: true,
             },
+            opencl: false,
         }
     }
 

@@ -84,6 +84,7 @@ fn tonemapping_a_source_without_a_matrix_tag_produces_segments() {
             source_bit_depth: depth,
             burn_in: None,
             sw_decode: false,
+            skip_vaapi_tonemap: false,
             start_segment: 0,
             segment_secs: 1,
             out_dir: &out,

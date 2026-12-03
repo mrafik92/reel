@@ -772,6 +772,7 @@ async fn failing_low_power_encoder_steps_down_to_regular_vaapi_then_software_dec
             h264: true,
             hevc: true,
         },
+        opencl: false,
     };
     let mut cfg = SessionConfig::new(tmp.path());
     cfg.hw_degrade_files = 1;
