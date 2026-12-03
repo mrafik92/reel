@@ -24,12 +24,17 @@
  * - `data-nav-skip`      excluded from navigation.
  * - `data-autofocus`     preferred landing spot when nothing is focused.
  *
+ * On TV the page scrolls only to follow focus. So that nothing above a page's first focus stop is
+ * out of reach (#454, `navScroll.ts`): Up with no stop above scrolls the page up before it leaves
+ * for the top bar, and a stop that fits on the first screen shows the page from its top.
+ *
  * Replaces `@noriginmedia/norigin-spatial-navigation`, which is React-hook based
  * and requires `react` at runtime.
  */
 
 import { exitApp, onRemoteKey, type RemoteKeyEvent } from "./platform/keys";
 import { reelShell } from "./platform/detect";
+import { revealUp, showsFromTop } from "./navScroll";
 
 export type Direction = "up" | "down" | "left" | "right";
 export type MediaKey = "playpause" | "play" | "pause" | "stop" | "ff" | "rw" | "next" | "prev";
@@ -120,8 +125,24 @@ export function moveFocus(dir: Direction, opts: { repeat?: boolean } = {}): bool
     return (main && focusFirst(main)) || focusFirst(scope);
   }
   const target = findNext(cur, dir, scope);
+  if (dir === "up" && revealAbove(cur, target, scope)) return true;
   if (!target) return false;
   focusElement(target, { smooth: !opts.repeat });
+  return true;
+}
+
+/**
+ * TV (#454): Up from the page with no focus stop above it (the move would leave for the top bar, or
+ * go nowhere) first scrolls the page up to what is hidden there; true when it did. Focus stays where
+ * it is. Only the page itself: not a trapped dialog, an inner scroller or a fixed layer.
+ */
+function revealAbove(cur: HTMLElement, target: HTMLElement | null, scope: Element): boolean {
+  if (!state?.tv || scope !== document.body) return false;
+  if (target && !target.closest("[data-nav-top]")) return false;
+  if (cur.closest('[data-nav-top],[data-nav-scroll="y"]') || isInFixedLayer(cur)) return false;
+  const dy = revealUp(window.pageYOffset, window.innerHeight);
+  if (!dy) return false;
+  window.scrollTo(0, window.pageYOffset - dy);
   return true;
 }
 
@@ -475,6 +496,12 @@ function scrollIntoViewSmart(el: HTMLElement, smooth: boolean): void {
   }
   const r = el.getBoundingClientRect();
   const margin = Math.min(vh * 0.18, 160);
+  // TV (#454): a stop on the first screen shows the page from its top, so what sits above it (a
+  // header's heading, picture and text above its button) shows with it.
+  if (tv && window.pageYOffset > 0 && showsFromTop(window.pageYOffset + r.bottom, vh, margin)) {
+    window.scrollTo({ top: 0, behavior });
+    return;
+  }
   if (r.top < margin) window.scrollTo({ top: Math.max(0, window.pageYOffset + r.top - margin), behavior });
   else if (r.bottom > vh - margin)
     window.scrollTo({ top: window.pageYOffset + r.bottom - vh + margin, behavior });
