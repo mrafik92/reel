@@ -581,6 +581,119 @@ fn build_inner(p: &BuildParams<'_>, plan: Option<&crate::plan::SegmentPlan>) -> 
     a
 }
 
+/// The video filters a run applies, in order, one filter per item (the burn-in step as a bare
+/// `subtitles` / `overlay`). Empty when the video is copied.
+pub fn video_filters(p: &BuildParams<'_>) -> Vec<String> {
+    let VideoAction::Encode {
+        width,
+        height,
+        tonemap,
+        ..
+    } = &p.decision.video
+    else {
+        return Vec::new();
+    };
+    let (pre, post) = filter_chains(p, decodes_in_hardware(p), *width, *height, *tonemap);
+    let mut out: Vec<String> = pre
+        .iter()
+        .flat_map(|c| crate::debug::split_chain(c))
+        .collect();
+    if let Some(b) = &p.burn_in {
+        out.push(if b.image { "overlay" } else { "subtitles" }.to_string());
+    }
+    out.extend(post.iter().flat_map(|c| crate::debug::split_chain(c)));
+    out
+}
+
+/// What a run does, step by step, for the Stream info panel (#450): decode, the filters read off
+/// [`video_filters`] (so a new filter in [`filter_chains`] shows up by itself), encode, and the
+/// audio when it is re-encoded. `src` is the source picture size.
+pub fn describe_pipeline(
+    p: &BuildParams<'_>,
+    src: Option<(u32, u32)>,
+) -> Vec<crate::debug::PipelineStep> {
+    use crate::debug::{PipelineStep, StepDevice, StepKind};
+    let step = |kind, device, name: String, detail: Option<String>| PipelineStep {
+        kind,
+        device,
+        name,
+        detail,
+        filters: Vec::new(),
+        fallback: false,
+        failed: false,
+    };
+    let mut out = Vec::new();
+    match &p.decision.video {
+        VideoAction::Encode {
+            codec,
+            bitrate_kbps,
+            width,
+            height,
+            ..
+        } => {
+            let src_codec = p.source_video_codec.unwrap_or("video");
+            let depth = p
+                .source_bit_depth
+                .map_or(String::new(), |b| format!(" {b}-bit"));
+            if decodes_in_hardware(p) {
+                out.push(step(
+                    StepKind::Decode,
+                    StepDevice::Gpu,
+                    p.hwaccel.name().to_string(),
+                    Some(format!("{src_codec}{depth}")),
+                ));
+            } else {
+                out.push(step(
+                    StepKind::Decode,
+                    StepDevice::Cpu,
+                    src_codec.to_string(),
+                    Some(format!("{src_codec}{depth}")),
+                ));
+            }
+            out.extend(crate::debug::filter_steps(&video_filters(p), src));
+            let lp = p.hwaccel.low_power().for_codec(codec);
+            let mut detail = vec![format!("{width}×{height}"), format!("{bitrate_kbps} kbps")];
+            if lp {
+                detail.insert(0, "low power".into());
+            }
+            out.push(step(
+                StepKind::Encode,
+                if *p.hwaccel == HwAccel::Software {
+                    StepDevice::Cpu
+                } else {
+                    StepDevice::Gpu
+                },
+                p.hwaccel.video_encoder(codec).to_string(),
+                Some(detail.join(" · ")),
+            ));
+        }
+        VideoAction::Copy => out.push(step(
+            StepKind::Copy,
+            StepDevice::Cpu,
+            "video copied".into(),
+            Some(format!(
+                "{} · no re-encode",
+                p.source_video_codec.unwrap_or("video")
+            )),
+        )),
+        _ => {}
+    }
+    if let AudioAction::Encode {
+        codec,
+        channels,
+        bitrate_kbps,
+    } = &p.decision.audio
+    {
+        out.push(step(
+            StepKind::Encode,
+            StepDevice::Cpu,
+            format!("{codec} (audio)"),
+            Some(format!("{channels} ch · {bitrate_kbps} kbps")),
+        ));
+    }
+    out
+}
+
 /// GPU tone-map to a `w`×`h` SDR picture. The iHD driver's HDR tone-mapping crawls (~1 fps, waiting
 /// on the GPU) when the surface height isn't a multiple of 8, as with 1920×804 or 3840×1604 films
 /// (#447). So the decoded frame is first scaled, still 10-bit, to the output size with both sides

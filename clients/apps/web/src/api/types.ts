@@ -47,6 +47,15 @@ export type NotificationTarget = S["NotificationDto"];
 export type CreateNotification = S["CreateNotification"];
 export type AdminSession = S["AdminSession"];
 export type HwAccelStatus = S["HwAccelStatus"];
+// Stream debugging (#450)
+export type SessionDebug = S["SessionDebug"];
+export type VariantDebug = S["VariantDebug"];
+export type PipelineStep = S["PipelineStep"];
+export type DebugEvent = S["DebugEvent"];
+export type SourceDebug = S["SourceDebug"];
+export type SourceVideo = S["SourceVideo"];
+export type DebugReportSummary = S["DebugReportSummary"];
+export type SavedDebugReport = S["SavedDebugReport"];
 export type HwAccel = S["HwAccel"];
 export type CreateLibrary = S["CreateLibrary"];
 export type SessionDto = S["SessionDto"];

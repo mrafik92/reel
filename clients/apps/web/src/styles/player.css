@@ -754,14 +754,6 @@ html[data-input="key"] .pvol__bar:focus {
   box-shadow: none;
 }
 
-/* ---------- Stream info: one plain sentence on what happened and why (#87) ---------- */
-.stream-info__why {
-  margin: 0.4rem 0 0.7rem;
-  color: var(--ink-2);
-  font-size: 0.9rem;
-  line-height: 1.35;
-}
-
 /* ---------- Sizes ------------------------------------------------------------------- */
 html.tv .pc__top {
   padding-top: 2rem;

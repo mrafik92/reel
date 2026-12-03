@@ -34,6 +34,8 @@ import { overlayStep, type OverlayEvent } from "../lib/playerOverlay";
 import { skipMarkerAt } from "../lib/skipMarkers";
 import { episodeSegment, resumePosition, segmentAfter } from "../lib/episodeSegments";
 import { TracksMenu } from "../components/player/TracksMenu";
+import { StreamInfo, type StreamInfoApi } from "../components/player/StreamInfo";
+import { ElementStats, type Row } from "../lib/streamDebug";
 import { ReportProblem } from "../components/ReportProblem";
 import { playHref, toPath } from "../lib/links";
 import { createDoubleTap, createTapToggle, pointerKind, zoneOf, type TapResult } from "../lib/tap";
@@ -243,6 +245,9 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   void loadPrefs();
 
   let video!: HTMLVideoElement;
+  /** Stream info (#450): this element's stalls, buffer and first-frame wait, per session. */
+  let elStats: ElementStats | undefined;
+  let infoApi: StreamInfoApi | undefined;
   let root!: HTMLDivElement;
   let playBtn!: HTMLButtonElement;
   let scrubApi: ScrubberApi | undefined;
@@ -432,6 +437,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     }
     setSession(d);
     setVariantId(undefined);
+    elStats?.reset();
     if (qualityOptions(d).length) setQualityOk(true);
     const sel = selectedOf(d);
     if (sel) {
@@ -1298,6 +1304,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   };
 
   onMount(() => {
+    elStats = new ElementStats(video);
+    onCleanup(() => elStats?.destroy());
     if (!file) {
       setError({ title: "Nothing to play", body: "This title has no playable file yet.", retry: false });
       setBuffering(false);
@@ -1397,6 +1405,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
 
     const onKey = (e: KeyboardEvent) => {
       if (picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet()) return;
+      if (info() && infoApi?.key(e)) return;
       const k = e.key;
       const c = cast();
       if (c) {
@@ -1599,7 +1608,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       ref={root}
       class="player__stage"
       classList={{
-        "is-chrome": visible() || !playing() || scrub() != null,
+        // TV: the Stream info panel takes the remote; the controls step aside (#450).
+        "is-chrome": (visible() || !playing() || scrub() != null) && !(TV && info()),
         "is-paused": !playing(),
         "is-native-plane": nativePlane(),
         "is-seekmode": scrub() != null,
@@ -1696,11 +1706,17 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         {(s) => (
           <StreamInfo
             session={s()}
-            file={file}
-            selection={selection()}
-            asked={quality()}
-            playing={variantOf(s(), variantId())}
-            estimate={bandwidthEstimate()}
+            title={`${modeLabel()}${variantOf(s(), variantId()) ? ` · ${variantOf(s(), variantId())!.label}` : ""}`}
+            why={explainStream(s(), quality())}
+            decision={decisionRows(s(), file, quality(), variantOf(s(), variantId()), bandwidthEstimate())}
+            reasons={[...(selection()?.reason.split(/;\s*/).filter(Boolean).map((r) => r.charAt(0).toUpperCase() + r.slice(1)) ?? []), ...s().decision.reasons]}
+            tv={TV}
+            variantId={variantId()}
+            item={{ id: Number(props.item.id), title: props.item.title }}
+            estimateKbps={bandwidthEstimate()}
+            element={() => elStats?.snapshot() ?? { bufferAheadS: 0, stalls: 0, stallMs: 0, longestStallMs: 0, position: video.currentTime || 0 }}
+            player={() => adapter?.debugInfo?.()}
+            ref={(a) => (infoApi = a)}
             onClose={() => setInfo(false)}
           />
         )}
@@ -2137,83 +2153,37 @@ function actionText(a: { type: string; codec?: string; channels?: number; width?
   }
 }
 
-/** Debug overlay: how the server decided to deliver this stream, and why. */
-function StreamInfo(props: {
-  session: DecideResponse;
-  file?: MediaFile;
-  selection?: Selected;
-  asked: Quality;
-  /** Multi-variant sessions: the variant being played. */
-  playing?: VariantOption;
-  /** This device's bandwidth estimate (kbit/s). */
-  estimate?: number;
-  onClose: () => void;
-}): JSX.Element {
-  const d = () => props.session.decision;
-  const q = () => props.session.quality;
-  const adaptive = () => isAdaptive(props.session);
-  return (
-    <aside class="stream-info" aria-label="Stream info">
-      <header>
-        <p class="eyebrow eyebrow--accent">Stream info</p>
-        <strong>{MODE_LABEL[props.session.mode] ?? props.session.mode}</strong>
-        <p class="stream-info__why">{explainStream(props.session, props.asked)}</p>
-      </header>
-      <dl>
-        <Show when={adaptive()}>
-          <dt>Playing</dt>
-          <dd>
-            {props.playing
-              ? `${props.playing.label} · ${props.playing.width}×${props.playing.height} · ${fmtMbps(props.playing.average_kbps)}${props.playing.transcode ? " · converted" : ""}`
-              : "Starting…"}
-          </dd>
-          <dt>Versions</dt>
-          <dd>{props.session.variants!.map((v) => v.label).join(" · ")}</dd>
-        </Show>
-        <Show when={props.estimate}>
-          <dt>Connection</dt>
-          <dd>~{fmtMbps(props.estimate)} (measured on this device)</dd>
-        </Show>
-        <Show when={q()}>
-          <dt>{adaptive() ? "Best" : "Quality"}</dt>
-          <dd>
-            {QUALITY_NAME[q()!]}
-            {props.session.bitrate_kbps ? ` · ${fmtMbps(props.session.bitrate_kbps)}` : ""}
-            {props.asked !== q() && !adaptive() ? ` (asked for ${QUALITY_NAME[props.asked]})` : ""}
-          </dd>
-        </Show>
-        <Show when={userLimitKbps()}>
-          <dt>Limit</dt>
-          <dd>{fmtMbps(userLimitKbps())} (your account)</dd>
-        </Show>
-        <dt>Video</dt>
-        <dd>{actionText(d().video as never)}</dd>
-        <dt>Audio</dt>
-        <dd>{actionText(d().audio as never)}</dd>
-        <dt>Subtitles</dt>
-        <dd>{actionText(d().subtitle as never)}</dd>
-        <Show when={props.file}>
-          <dt>Source</dt>
-          <dd>{props.file!.container.toUpperCase()}{props.file!.video ? ` · ${props.file!.video.codec.toUpperCase()} ${props.file!.video.width}×${props.file!.video.height}` : ""}</dd>
-        </Show>
-        <dt>Session</dt>
-        <dd class="mono">{props.session.session_id.slice(0, 12)}</dd>
-      </dl>
-      <Show when={props.selection?.reason}>
-        <p class="stream-info__label">Track choice</p>
-        <ul>
-          <For each={props.selection!.reason.split(/;\s*/).filter(Boolean)}>{(r) => <li>{r.charAt(0).toUpperCase() + r.slice(1)}</li>}</For>
-        </ul>
-      </Show>
-      <Show when={d().reasons.length}>
-        <p class="stream-info__label">Server's reasons</p>
-        <ul>
-          <For each={d().reasons}>{(r) => <li>{r}</li>}</For>
-        </ul>
-      </Show>
-      <p class="stream-info__hint"><span class="keycap">i</span> or <span class="keycap">Back</span> to close</p>
-    </aside>
-  );
+/** Stream info's Decision rows: what the server chose for this device, and the limits it used. */
+function decisionRows(session: DecideResponse, file: MediaFile | undefined, asked: Quality, playing?: VariantOption, estimate?: number): Row[] {
+  const d = session.decision;
+  const q = session.quality;
+  const adaptive = isAdaptive(session);
+  const rows: Row[] = [];
+  if (adaptive) {
+    rows.push({
+      k: "Playing",
+      v: playing
+        ? `${playing.label} · ${playing.width}×${playing.height} · ${fmtMbps(playing.average_kbps)}${playing.transcode ? " · converted" : ""}`
+        : "Starting…",
+    });
+    rows.push({ k: "Versions", v: session.variants!.map((v) => v.label).join(" · ") });
+  }
+  if (estimate) rows.push({ k: "Connection", v: `~${fmtMbps(estimate)} (measured on this device)` });
+  if (q) {
+    rows.push({
+      k: adaptive ? "Best" : "Quality",
+      v: `${QUALITY_NAME[q]}${session.bitrate_kbps ? ` · ${fmtMbps(session.bitrate_kbps)}` : ""}${asked !== q && !adaptive ? ` (asked for ${QUALITY_NAME[asked]})` : ""}`,
+    });
+  }
+  const limit = userLimitKbps();
+  if (limit) rows.push({ k: "Limit", v: `${fmtMbps(limit)} (your account)` });
+  rows.push({ k: "Video", v: actionText(d.video as never) });
+  rows.push({ k: "Audio", v: actionText(d.audio as never) });
+  rows.push({ k: "Subtitles", v: actionText(d.subtitle as never) });
+  if (file) {
+    rows.push({ k: "File", v: `${file.container.toUpperCase()}${file.video ? ` · ${file.video.codec.toUpperCase()} ${file.video.width}×${file.video.height}` : ""}` });
+  }
+  return rows;
 }
 
 /** A phone held upright (never on TV): the room layout puts the picture on top (#388). */

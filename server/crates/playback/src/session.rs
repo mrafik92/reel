@@ -1,5 +1,9 @@
 //! Transcode / remux session manager.
 
+use crate::debug::{
+    self, DebugError, DebugFallback, EventLevel, Events, PipelineStep, Progress, SessionDebug,
+    SourceDebug, SourceVideo, VariantDebug, VariantState,
+};
 use crate::decision::{
     AudioAction, PlaybackDecision, PlaybackMode, SubtitleAction, VideoAction, is_image_subtitle,
     normalize_codec,
@@ -287,6 +291,17 @@ struct Variant {
     permit: Mutex<Option<ProcPermit>>,
     /// Last request for one of its files (playlist, init, segment).
     last_used: Mutex<Instant>,
+    /// Debug state (#450): ffmpeg's `-progress` of the current run.
+    progress: Arc<Mutex<Progress>>,
+    /// ffmpeg runs started, and restarts that weren't a first start or a seek.
+    runs: AtomicU32,
+    restarts: AtomicU32,
+    /// What the current (or last) run does.
+    pipeline: Mutex<Vec<PipelineStep>>,
+    last_error: Mutex<Option<DebugError>>,
+    fallbacks: Mutex<Vec<DebugFallback>>,
+    /// Previous CPU sample of ffmpeg: (when, clock ticks, pid).
+    cpu: Mutex<Option<(Instant, u64, u32)>>,
 }
 
 impl Variant {
@@ -297,6 +312,13 @@ impl Variant {
             admitted: AtomicBool::new(false),
             permit: Mutex::new(None),
             last_used: Mutex::new(Instant::now()),
+            progress: Arc::new(Mutex::new(Progress::default())),
+            runs: AtomicU32::new(0),
+            restarts: AtomicU32::new(0),
+            pipeline: Mutex::new(Vec::new()),
+            last_error: Mutex::new(None),
+            fallbacks: Mutex::new(Vec::new()),
+            cpu: Mutex::new(None),
             id: id.to_string(),
             decision,
             dir,
@@ -393,6 +415,13 @@ struct Session {
     delivering: Mutex<Option<String>>,
     /// The primary variant first; empty for direct play.
     variants: Vec<Arc<Variant>>,
+    /// Debug (#450): event ring, source details, and whether the colour probe ran.
+    events: Events,
+    source: Mutex<SourceDebug>,
+    /// Decoded picture size of the source video.
+    src_size: Option<(u32, u32)>,
+    video_idx: Option<i64>,
+    probed: tokio::sync::Mutex<bool>,
 }
 
 impl Session {
@@ -1028,7 +1057,15 @@ impl SessionManager {
             },
             p => p,
         };
+        let source = source_debug(&req, video, remote);
+        let src_size = video.and_then(|v| Some((v.width? as u32, v.height? as u32)));
+        let video_idx = video.map(|v| v.idx);
         let session = Arc::new(Session {
+            events: Events::default(),
+            source: Mutex::new(source),
+            src_size,
+            video_idx,
+            probed: tokio::sync::Mutex::new(false),
             id: id.clone(),
             user_id: req.user_id,
             device_id: req.device_id,
@@ -1115,6 +1152,29 @@ impl SessionManager {
             self.indexer
                 .acquire(&self.cfg, session.file.id, &session.file.path);
         }
+        let versions = if session.adaptive {
+            let labels: Vec<String> = session
+                .variants
+                .iter()
+                .map(|v| {
+                    v.meta
+                        .as_ref()
+                        .map_or_else(|| v.id.clone(), |m| m.label.clone())
+                })
+                .collect();
+            format!(" · versions {}", labels.join(", "))
+        } else {
+            String::new()
+        };
+        session.events.push(
+            EventLevel::Info,
+            "start",
+            None,
+            format!(
+                "Session started · {}{versions}",
+                debug::start_summary(&session.decision, &[])
+            ),
+        );
 
         if let (Some(dir), Some(primary)) = (&dir, start_v.as_ref()) {
             // map the resume position through the plan (real keyframe boundaries in copy mode)
@@ -1133,7 +1193,8 @@ impl SessionManager {
                         .await?;
                 }
                 let mut p = primary.proc.lock().await;
-                self.start_ffmpeg(&session, primary, &mut p, start).await
+                self.start_ffmpeg(&session, primary, &mut p, start, "start")
+                    .await
             }
             .await;
             if let Err(e) = res {
@@ -1144,6 +1205,20 @@ impl SessionManager {
         if dir.is_some() {
             self.spawn_throttle(Arc::downgrade(&session), self.cfg.max_session_disk_bytes);
         }
+        // one INFO line per session (#450): what is played, how and through which pipeline
+        let pipeline = start_v
+            .as_ref()
+            .map(|v| v.pipeline.lock().unwrap().clone())
+            .unwrap_or_default();
+        tracing::info!(
+            session = %id,
+            user = session.user_id,
+            file_id = session.file.id,
+            file = %log_file_name(&session.file.path),
+            variant = start_v.as_ref().map_or("", |v| v.id.as_str()),
+            "session started: {}{versions}",
+            debug::start_summary(&session.decision, &pipeline)
+        );
         Ok(self.info_of(&session).await)
     }
 
@@ -1261,9 +1336,6 @@ impl SessionManager {
                         trim_behind(&v.dir, keep_from).await;
                     }
                 }
-                if max_ahead == 0 {
-                    continue;
-                }
                 for v in &s.variants {
                     let mut p = v.proc.lock().await;
                     let alive = p
@@ -1271,6 +1343,12 @@ impl SessionManager {
                         .as_mut()
                         .is_some_and(|c| matches!(c.try_wait(), Ok(None)));
                     if !alive {
+                        continue;
+                    }
+                    if !p.paused {
+                        check_slow(&s, v, p.started.elapsed());
+                    }
+                    if max_ahead == 0 {
                         continue;
                     }
                     let head = v.head(&s.plan, p.start_segment);
@@ -1281,12 +1359,14 @@ impl SessionManager {
                             tracing::debug!(session = %s.id, variant = %v.id, ahead, "pausing ffmpeg (read-ahead limit)");
                             signal(c, Sig::Stop);
                             p.paused = true;
+                            v.progress.lock().unwrap().reset();
                         }
                     } else if p.paused && ahead <= resume_at {
                         if let Some(c) = p.child.as_ref() {
                             signal(c, Sig::Cont);
                         }
                         p.paused = false;
+                        v.progress.lock().unwrap().reset();
                     }
                 }
             }
@@ -1567,6 +1647,12 @@ impl SessionManager {
                 continue;
             }
             tracing::info!(session = %s.id, variant = %v.id, "stopping idle variant");
+            s.events.push(
+                EventLevel::Info,
+                "variant_stop",
+                Some(&v.id),
+                "Stopped: nobody watched this version".into(),
+            );
             self.release_variant(&v, &mut p).await;
             stopped.push((s.id.clone(), v.id.clone()));
         }
@@ -1668,10 +1754,14 @@ impl SessionManager {
                 matches!(p.child.as_mut().map(|c| c.try_wait()), Some(Ok(Some(st))) if !st.success())
             };
             if failed || Instant::now() >= deadline {
-                return Err(PlaybackError::segment_unavailable(format!(
-                    "no playlist from ffmpeg: {}",
-                    primary.log.tail(5)
-                )));
+                return Err(note_error(
+                    &s,
+                    primary,
+                    PlaybackError::segment_unavailable(format!(
+                        "no playlist from ffmpeg: {}",
+                        primary.log.tail(5)
+                    )),
+                ));
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -1789,6 +1879,12 @@ impl SessionManager {
                         Ok(()) => true,
                         Err(e) => {
                             tracing::warn!(session = %id, segment = n, error = %e, "discarding invalid segment");
+                            s.events.push(
+                                EventLevel::Warn,
+                                "invalid_segment",
+                                Some(&v.id),
+                                format!("Segment {n} failed its check and is redone"),
+                            );
                             let _ = tokio::fs::remove_file(&path).await;
                             false
                         }
@@ -1806,6 +1902,12 @@ impl SessionManager {
                     Ok(false) => {}
                     Err(AssembleError::Invalid(e)) => {
                         tracing::warn!(session = %id, segment = n, error = %e, "discarding invalid GOP data");
+                        s.events.push(
+                            EventLevel::Warn,
+                            "invalid_segment",
+                            Some(&v.id),
+                            format!("Segment {n} failed its check and is redone"),
+                        );
                         force_restart = true;
                     }
                     Err(AssembleError::Fatal(e)) => return Err(e),
@@ -1841,14 +1943,26 @@ impl SessionManager {
                             step,
                             self.cfg.hw_degrade_files,
                         );
-                        let (next, next_sw, _) = self.hw_plan_for_file(s.file.id);
+                        let (next, next_sw, next_skip_vaapi) = self.hw_plan_for_file(s.file.id);
+                        // where the next run tone-maps (as ffmpeg::tonemapper picks it)
+                        let next_tm = tonemap.map(|_| {
+                            if next_sw || !matches!(next, HwAccel::Vaapi { .. }) {
+                                ffmpeg::Tonemap::Cpu
+                            } else if !next_skip_vaapi {
+                                ffmpeg::Tonemap::Vaapi
+                            } else if next.opencl() {
+                                ffmpeg::Tonemap::OpenCl
+                            } else {
+                                ffmpeg::Tonemap::Cpu
+                            }
+                        });
                         tracing::warn!(
                             session = %id,
                             variant = %v.id,
                             file_id = s.file.id,
                             backend = cur.name(),
                             failed = step,
-                            next = %encoder_label(&next, next_sw, codec, None),
+                            next = %encoder_label(&next, next_sw, codec, next_tm),
                             "hardware ffmpeg failed before producing output; retrying: {}",
                             v.log.tail(5)
                         );
@@ -1859,6 +1973,28 @@ impl SessionManager {
                                 "hardware step failed on several files; skipped for every file until restart"
                             );
                         }
+                        let (failed, next) = (
+                            debug::failed_step_label(step),
+                            encoder_label(&next, next_sw, codec, next_tm),
+                        );
+                        s.events.push(
+                            EventLevel::Warn,
+                            "fallback",
+                            Some(&v.id),
+                            format!(
+                                "ffmpeg failed before any output: dropped the {failed}; now {next}"
+                            ),
+                        );
+                        let mut fb = v.fallbacks.lock().unwrap();
+                        fb.push(DebugFallback {
+                            at_ms: debug::now_ms(),
+                            failed,
+                            next,
+                            reason: Some(v.log.tail(5)),
+                        });
+                        if fb.len() > 10 {
+                            fb.remove(0);
+                        }
                         fallback = true;
                     }
                 }
@@ -1868,6 +2004,7 @@ impl SessionManager {
                         signal(c, Sig::Cont);
                     }
                     p.paused = false;
+                    v.progress.lock().unwrap().reset();
                 }
                 let must_restart = if fallback || force_restart {
                     true
@@ -1885,38 +2022,68 @@ impl SessionManager {
                 if must_restart {
                     if !fallback {
                         if restarts >= 2 {
-                            return Err(PlaybackError::segment_unavailable(format!(
-                                "ffmpeg failed: {}",
-                                v.log.tail(5)
-                            )));
+                            return Err(note_error(
+                                &s,
+                                &v,
+                                PlaybackError::segment_unavailable(format!(
+                                    "ffmpeg failed: {}",
+                                    v.log.tail(5)
+                                )),
+                            ));
                         }
                         restarts += 1;
                     }
                     if s.adaptive {
                         // a variant that was idle (never started, or stopped) is admitted again:
                         // caps and process budget re-checked (429 → the player switches)
-                        self.admit_variant(&s, &v)?;
+                        if let Err(e) = self.admit_variant(&s, &v) {
+                            s.events.push(
+                                EventLevel::Warn,
+                                "variant_refused",
+                                Some(&v.id),
+                                format!("Couldn't start: {e}"),
+                            );
+                            return Err(e);
+                        }
                     }
-                    tracing::info!(session = %id, variant = %v.id, segment = target, "restarting ffmpeg");
-                    self.start_ffmpeg(&s, &v, &mut p, target).await?;
+                    let why = if fallback {
+                        "fallback"
+                    } else if force_restart {
+                        "invalid segment"
+                    } else if failed {
+                        "ffmpeg failed"
+                    } else if alive {
+                        "seek"
+                    } else if p.child.is_none() {
+                        "start"
+                    } else {
+                        "ffmpeg exited"
+                    };
+                    tracing::info!(session = %id, variant = %v.id, segment = target, why, "restarting ffmpeg");
+                    self.start_ffmpeg(&s, &v, &mut p, target, why).await?;
                     force_restart = false;
                 }
             }
             if Instant::now() >= deadline {
-                return Err(PlaybackError::segment_unavailable(format!(
-                    "timeout waiting for {name}"
-                )));
+                return Err(note_error(
+                    &s,
+                    &v,
+                    PlaybackError::segment_unavailable(format!("timeout waiting for {name}")),
+                ));
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 
+    /// Start (or restart) a variant's ffmpeg at `start_segment`. `why`: `start`, `seek`,
+    /// `fallback`, `invalid segment`, `ffmpeg failed` or `ffmpeg exited` (debug events, #450).
     async fn start_ffmpeg(
         &self,
         s: &Session,
         v: &Variant,
         p: &mut Proc,
         start_segment: u32,
+        why: &str,
     ) -> Result<(), PlaybackError> {
         if let Some(mut c) = p.child.take() {
             let _ = c.kill().await;
@@ -1953,6 +2120,33 @@ impl SessionManager {
         };
         p.hw_decoded = ffmpeg::decodes_in_hardware(&params);
         *v.tonemap.lock().unwrap() = ffmpeg::tonemapper(&params);
+        let mut steps = ffmpeg::describe_pipeline(&params, s.src_size);
+        mark_fallbacks(&mut steps, &self.hw, &hw, sw, skip_vaapi_tonemap);
+        let run = v.runs.fetch_add(1, Ordering::SeqCst) + 1;
+        let first = matches!(why, "start" | "seek");
+        if !first {
+            v.restarts.fetch_add(1, Ordering::SeqCst);
+        }
+        s.events.push(
+            if first {
+                EventLevel::Info
+            } else {
+                EventLevel::Warn
+            },
+            if run == 1 { "ffmpeg_start" } else { "restart" },
+            Some(&v.id),
+            format!(
+                "ffmpeg {} at segment {start_segment} · {}",
+                match why {
+                    "start" => "started".to_string(),
+                    "seek" => "restarted for a seek".to_string(),
+                    other => format!("restarted ({other})"),
+                },
+                debug::pipeline_text(&steps)
+            ),
+        );
+        *v.pipeline.lock().unwrap() = steps;
+        v.progress.lock().unwrap().new_run(run);
         // encodes always follow the plan's keyframe times (fixed or source keyframes); copy needs
         // a keyframe plan (else it's the EVENT fallback)
         let args = if v.gop_mode(&s.plan) || (v.encodes_video() && !s.event_mode) {
@@ -1960,14 +2154,27 @@ impl SessionManager {
         } else {
             ffmpeg::build_args(&params)
         };
+        // `-progress` (global option, first): speed and fps for the debug snapshot (#450)
         let mut child = Command::new(&self.cfg.ffmpeg_path)
+            .args(["-progress", "pipe:1"])
             .args(&args)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
             .spawn()
-            .map_err(|_| PlaybackError::ffmpeg("cannot start ffmpeg"))?;
+            .map_err(|_| note_error(s, v, PlaybackError::ffmpeg("cannot start ffmpeg")))?;
+        if let Some(out) = child.stdout.take() {
+            let progress = v.progress.clone();
+            tokio::spawn(async move {
+                use tokio::io::AsyncBufReadExt;
+                // read to the end: a full pipe would stall ffmpeg
+                let mut lines = tokio::io::BufReader::new(out).lines();
+                while let Ok(Some(l)) = lines.next_line().await {
+                    progress.lock().unwrap().line_of(run, &l, Instant::now());
+                }
+            });
+        }
         // stderr may contain URLs, credentials and paths: it is redacted line by line before it is
         // stored anywhere, and only a bounded tail is kept in memory
         if let Some(err) = child.stderr.take() {
@@ -2002,6 +2209,378 @@ impl SessionManager {
         p.start_segment = start_segment;
         p.started = Instant::now();
         Ok(())
+    }
+}
+
+// ───────────────────────── debug snapshot (#450) ─────────────────────────
+
+/// Source details known without probing: the decision's streams as the scanner stored them.
+fn source_debug(req: &StartRequest, video: Option<&StreamInfo>, remote: bool) -> SourceDebug {
+    let find = |kind: StreamKind, idx: Option<i64>| {
+        req.streams
+            .iter()
+            .find(|s| s.kind == kind && Some(s.idx) == idx)
+    };
+    let audio = find(StreamKind::Audio, req.decision.audio_index);
+    let sub = find(StreamKind::Subtitle, req.decision.subtitle_index);
+    SourceDebug {
+        container: req.file.container.clone(),
+        duration_s: req.file.duration_s,
+        bitrate_kbps: req.file.bitrate.map(|b| (b / 1000) as u32),
+        remote,
+        video: video.map(|v| {
+            let mut sv = SourceVideo {
+                codec: v.codec.clone(),
+                profile: v.profile.clone(),
+                width: v.width,
+                height: v.height,
+                bit_depth: v.bit_depth,
+                hdr: v.hdr,
+                ..Default::default()
+            };
+            sv.flags = debug::flags(&sv);
+            sv
+        }),
+        audio: audio.map(|a| {
+            debug::describe_stream(a.codec.as_deref(), a.channels, a.language.as_deref(), false)
+        }),
+        subtitle: sub.map(|t| {
+            debug::describe_stream(
+                t.codec.as_deref(),
+                None,
+                t.language.as_deref(),
+                t.external_path.is_some(),
+            )
+        }),
+    }
+}
+
+/// File name for the "session started" log line: never a provider URL.
+fn log_file_name(path: &str) -> String {
+    if crate::ffmpeg::is_remote(path) {
+        return "(remote file)".into();
+    }
+    Path::new(path)
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+}
+
+/// Mark the steps that run where they do because a hardware step failed earlier (#316):
+/// `configured` is the detected backend, `hw`/`sw_decode` what this run uses.
+fn mark_fallbacks(
+    steps: &mut [PipelineStep],
+    configured: &HwAccel,
+    hw: &HwAccel,
+    sw_decode: bool,
+    skip_vaapi_tonemap: bool,
+) {
+    use crate::debug::{StepDevice, StepKind};
+    let backend = *configured != HwAccel::Software && *hw == HwAccel::Software;
+    let decode = backend || (sw_decode && hw.decode_step().is_some());
+    // #449's ladder: tonemap_vaapi → tonemap_opencl → CPU, per file
+    let lost_opencl = configured.opencl() && !hw.opencl();
+    let tonemap_moved = |s: &PipelineStep| {
+        skip_vaapi_tonemap
+            || (lost_opencl && s.device == StepDevice::Cpu)
+            || (decode && s.device == StepDevice::Cpu)
+    };
+    let lost_low_power = |s: &PipelineStep| {
+        let lp = |h: &HwAccel| h.low_power().h264 || h.low_power().hevc;
+        lp(configured) && !lp(hw) && s.kind == StepKind::Encode && s.device == StepDevice::Gpu
+    };
+    for s in steps.iter_mut() {
+        s.fallback = match s.kind {
+            StepKind::Decode => decode,
+            StepKind::Tonemap => tonemap_moved(s),
+            StepKind::Encode => (backend && !s.name.ends_with("(audio)")) || lost_low_power(s),
+            _ => false,
+        };
+    }
+}
+
+/// Record a segment/playlist failure on the variant (last error, event) and pass it on.
+fn note_error(s: &Session, v: &Variant, e: PlaybackError) -> PlaybackError {
+    if let PlaybackError::SegmentUnavailable(d) | PlaybackError::Ffmpeg(d) = &e {
+        let mut last = v.last_error.lock().unwrap();
+        let count = last
+            .as_ref()
+            .filter(|x| x.detail.as_deref() == Some(d.detail()))
+            .map_or(1, |x| x.count + 1);
+        *last = Some(DebugError {
+            diag: d.id.clone(),
+            at_ms: debug::now_ms(),
+            count,
+            detail: Some(d.detail().to_string()),
+        });
+        // our own words before the first `:` (never ffmpeg's: those are for admins)
+        let what = d.detail().split(':').next().unwrap_or("error").trim();
+        s.events.push(
+            EventLevel::Error,
+            "error",
+            Some(&v.id),
+            format!("{what} · diag {}", d.id),
+        );
+    }
+    e
+}
+
+/// Throttle tick: flag a running variant converting below [`debug::SLOW_SPEED`] over
+/// [`debug::SLOW_WINDOW`] (or with no output at all by then), once per run, with a WARN line.
+fn check_slow(s: &Session, v: &Variant, run_age: Duration) {
+    if run_age < debug::SLOW_WINDOW {
+        return;
+    }
+    let now = Instant::now();
+    let mut pr = v.progress.lock().unwrap();
+    if pr.slow_flagged {
+        return;
+    }
+    let msg = if !pr.has_samples() {
+        format!("Slow: no output after {} s", run_age.as_secs())
+    } else if pr.span(now) >= debug::SLOW_WINDOW
+        && let Some(sp) = pr.speed(now, debug::SLOW_WINDOW)
+        && sp < debug::SLOW_SPEED
+    {
+        format!(
+            "Slow: {sp:.2}× real time for {} s",
+            debug::SLOW_WINDOW.as_secs()
+        )
+    } else {
+        return;
+    };
+    pr.slow_flagged = true;
+    drop(pr);
+    tracing::warn!(session = %s.id, variant = %v.id, "transcode slower than playback: {msg}");
+    s.events.push(EventLevel::Error, "slow", Some(&v.id), msg);
+}
+
+impl SessionManager {
+    /// Live debug snapshot of a session (#450). `position_s`: the player's playhead, for
+    /// `ahead_s`. `details`: include ffmpeg's (redacted) stderr lines; admins only. The first call
+    /// of a session also probes the source's colour tags and HDR metadata once.
+    pub async fn debug(
+        &self,
+        id: &str,
+        position_s: Option<f64>,
+        details: bool,
+    ) -> Result<SessionDebug, PlaybackError> {
+        let s = self.get(id)?;
+        self.ensure_probe(&s).await;
+        let (pos, client_paused) = {
+            let m = s.meta.lock().unwrap();
+            (position_s.unwrap_or(m.position_s), m.client_paused)
+        };
+        let mut variants = Vec::with_capacity(s.variants.len());
+        for v in &s.variants {
+            variants.push(self.variant_debug(&s, v, pos, details).await);
+        }
+        let mut source = s.source.lock().unwrap().clone();
+        if let Some(v) = source.video.as_mut() {
+            v.flags = debug::flags(v);
+        }
+        Ok(SessionDebug {
+            session_id: s.id.clone(),
+            mode: s.decision.mode,
+            generated_at_ms: debug::now_ms(),
+            started_at: s.started_at,
+            position_s: pos,
+            client_paused,
+            fallback_playlist: s.event_mode,
+            segment_secs: self.cfg.segment_secs,
+            delivering: if s.adaptive {
+                s.delivering.lock().unwrap().clone()
+            } else {
+                None
+            },
+            variants,
+            source,
+            server: self.server_debug(),
+            events: s.events.all(),
+            reasons: s.decision.reasons.clone(),
+            details,
+        })
+    }
+
+    fn server_debug(&self) -> debug::ServerDebug {
+        debug::ServerDebug {
+            load: debug::loadavg(),
+            cpus: std::thread::available_parallelism().map_or(1, |n| n.get()),
+            transcodes: self.transcode_counts(0).1 + self.external_counts(0).1,
+            transcode_cap: self.cfg.max_global_transcodes,
+            processes: self.media.processes_in_use(),
+            process_cap: self.media.max_processes(),
+            hwaccel: self.effective_hwaccel().name().to_string(),
+            degraded: self.degraded_backends(),
+        }
+    }
+
+    async fn variant_debug(
+        &self,
+        s: &Session,
+        v: &Variant,
+        pos: f64,
+        details: bool,
+    ) -> VariantDebug {
+        let (state, run_age, start_seg, pid) = {
+            let mut p = v.proc.lock().await;
+            let started = p.child.is_some();
+            let state = match p.child.as_mut().map(|c| c.try_wait()) {
+                Some(Ok(None)) if p.paused => VariantState::Paused,
+                Some(Ok(None)) => VariantState::Running,
+                Some(Ok(Some(st))) if !st.success() => VariantState::Failed,
+                _ => VariantState::Idle,
+            };
+            let pid = match state {
+                VariantState::Running | VariantState::Paused => {
+                    p.child.as_ref().and_then(|c| c.id())
+                }
+                _ => None,
+            };
+            (
+                state,
+                started.then(|| p.started.elapsed()),
+                p.start_segment,
+                pid,
+            )
+        };
+        let ran = v.runs.load(Ordering::SeqCst) > 0;
+        let (mut converted_until, mut segments_done, mut last_age) = (None, 0, None);
+        if ran {
+            let head = v.head(&s.plan, start_seg);
+            segments_done = head.saturating_sub(start_seg);
+            converted_until = Some(if head >= s.total_segments {
+                s.file.duration_s.unwrap_or(0.0)
+            } else {
+                s.plan.start(head)
+            });
+            if segments_done > 0 {
+                let newest = if v.gop_mode(&s.plan) {
+                    ffmpeg::gop_name(s.plan.first_gop(head).saturating_sub(1))
+                } else {
+                    ffmpeg::segment_name(head - 1)
+                };
+                last_age = tokio::fs::metadata(v.dir.join(newest))
+                    .await
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.elapsed().ok())
+                    .map(|d| d.as_secs_f64());
+            }
+        }
+        let now = Instant::now();
+        let (speed, fps) = {
+            let pr = v.progress.lock().unwrap();
+            let speed = match state {
+                VariantState::Running => pr.speed(now, debug::SPEED_WINDOW).or_else(|| {
+                    // alive for a while without a single progress report: nothing converts
+                    (!pr.has_samples() && run_age.is_some_and(|a| a >= debug::SPEED_WINDOW))
+                        .then_some(0.0)
+                }),
+                _ => None,
+            };
+            (speed, pr.fps())
+        };
+        let cpu_percent = pid.and_then(|pid| {
+            let ticks = debug::proc_ticks(pid)?;
+            let mut prev = v.cpu.lock().unwrap();
+            let pct = match *prev {
+                Some((at, t0, p0)) if p0 == pid && now.duration_since(at).as_secs_f64() >= 0.5 => {
+                    ticks.saturating_sub(t0) as f64
+                        / debug::CLK_TCK
+                        / now.duration_since(at).as_secs_f64()
+                }
+                // first look: the average over the run
+                _ => {
+                    let age = run_age?.as_secs_f64();
+                    (age > 0.0).then(|| ticks as f64 / debug::CLK_TCK / age)?
+                }
+            };
+            *prev = Some((now, ticks, pid));
+            Some((pct * 100.0).round())
+        });
+        let mut pipeline = v.pipeline.lock().unwrap().clone();
+        let mut last_error = v.last_error.lock().unwrap().clone();
+        if let Some(e) = &last_error
+            && (state == VariantState::Failed || segments_done == 0)
+            && let Some(d) = &e.detail
+        {
+            debug::mark_failed(&mut pipeline, d);
+        }
+        let mut fallbacks = v.fallbacks.lock().unwrap().clone();
+        if !details {
+            if let Some(e) = last_error.as_mut() {
+                e.detail = None;
+            }
+            for f in &mut fallbacks {
+                f.reason = None;
+            }
+        }
+        let (label, width, height) = match (&v.meta, &v.decision.video) {
+            (Some(m), _) => (m.label.clone(), m.width, m.height),
+            (None, VideoAction::Encode { width, height, .. }) => {
+                (format!("{height}p"), *width, *height)
+            }
+            _ => (
+                "original".into(),
+                s.src_size.map_or(0, |x| x.0),
+                s.src_size.map_or(0, |x| x.1),
+            ),
+        };
+        VariantDebug {
+            id: v.id.clone(),
+            label,
+            width,
+            height,
+            state,
+            pipeline,
+            speed: speed.map(|x| (x * 100.0).round() / 100.0),
+            fps,
+            converted_until_s: converted_until,
+            ahead_s: converted_until.map(|c| ((c - pos) * 10.0).round() / 10.0),
+            last_segment_age_s: last_age.map(|x| (x * 10.0).round() / 10.0),
+            segments_done,
+            run_age_s: run_age.map(|d| (d.as_secs_f64() * 10.0).round() / 10.0),
+            cpu_percent,
+            restarts: v.restarts.load(Ordering::SeqCst),
+            last_request_s: (v.last_used.lock().unwrap().elapsed().as_secs_f64() * 10.0).round()
+                / 10.0,
+            last_error,
+            fallbacks,
+        }
+    }
+
+    /// Probe the source video's first frame once per session (colour tags, HDR metadata, coded
+    /// size): local files only, only with a free process slot (else the next poll tries again).
+    async fn ensure_probe(&self, s: &Session) {
+        let Some(idx) = s.video_idx else { return };
+        if s.source.lock().unwrap().remote {
+            return;
+        }
+        let Ok(mut done) = s.probed.try_lock() else {
+            return; // another poll is probing
+        };
+        if *done {
+            return;
+        }
+        let Ok(_permit) = self.media.try_proc() else {
+            return;
+        };
+        *done = true;
+        let mut cmd = crate::media::low_priority_command(&self.cfg.ffprobe_path);
+        cmd.args(debug::probe_args(&s.file.path, idx))
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        let out = match tokio::time::timeout(Duration::from_secs(8), cmd.output()).await {
+            Ok(Ok(o)) if o.status.success() => o,
+            _ => return,
+        };
+        if let Ok(j) = serde_json::from_slice::<serde_json::Value>(&out.stdout)
+            && let Some(v) = s.source.lock().unwrap().video.as_mut()
+        {
+            debug::apply_probe(v, &j);
+        }
     }
 }
 
@@ -2561,6 +3140,66 @@ fn counts_as_transcode(s: &Session) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tonemap_fallback_marks_opencl_and_cpu_without_blaming_decode() {
+        use crate::debug::{StepDevice, StepKind};
+        let configured = HwAccel::Vaapi {
+            device: "/d".into(),
+            low_power: Default::default(),
+            opencl: true,
+        };
+        let step = |kind, device, name: &str| PipelineStep {
+            kind,
+            device,
+            name: name.into(),
+            detail: None,
+            filters: Vec::new(),
+            fallback: false,
+            failed: false,
+        };
+        for (hw, device, name, skip, expected) in [
+            (
+                configured.clone(),
+                StepDevice::Gpu,
+                "tonemap_vaapi",
+                false,
+                false,
+            ),
+            (
+                configured.clone(),
+                StepDevice::Gpu,
+                "tonemap_opencl",
+                true,
+                true,
+            ),
+            (
+                configured.without_opencl().unwrap(),
+                StepDevice::Cpu,
+                "tonemap",
+                true,
+                true,
+            ),
+        ] {
+            let mut steps = vec![
+                step(StepKind::Decode, StepDevice::Gpu, "h264"),
+                step(StepKind::Tonemap, device, name),
+                step(StepKind::Encode, StepDevice::Gpu, "h264_vaapi"),
+            ];
+            mark_fallbacks(&mut steps, &configured, &hw, false, skip);
+            assert_eq!(steps[1].fallback, expected, "{name}");
+            assert!(!steps[0].fallback, "decode still runs on the GPU");
+            assert!(!steps[2].fallback, "encoder is unchanged");
+        }
+        assert_eq!(
+            debug::failed_step_label(crate::hwaccel::VAAPI_TONEMAP),
+            "VAAPI tone-map"
+        );
+        assert_eq!(
+            debug::failed_step_label(crate::hwaccel::OPENCL_TONEMAP),
+            "OpenCL tone-map"
+        );
+    }
 
     #[test]
     fn failed_step_order_is_low_power_then_decode_then_backend() {

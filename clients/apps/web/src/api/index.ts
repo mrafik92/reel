@@ -13,6 +13,7 @@ import type {
   AccountSecurity, DeviceLinkInfo, DevicePairing, DeviceSession, MfaChallenge, MfaLogin, RecoveryCodes, TotpEnrollment,
   CreateReport, ReportCreated, ReportDto, ReportStatus,
   CreateRoom, InvitablePerson, JoinRoom, RoomJoined, RoomSummary, RoomView,
+  DebugReportSummary, SavedDebugReport, SessionDebug,
 } from "./types";
 
 export { ApiError, isAborted, getToken, setToken, onUnauthorized } from "./http";
@@ -113,6 +114,10 @@ export interface Api {
   trickplay(fileId: Id, signal?: AbortSignal): Promise<TrickplayIndex>;
   progress(sessionId: string, body: { position_s: number; paused?: boolean }, keepalive?: boolean): Promise<void>;
   stopPlayback(sessionId: string, keepalive?: boolean): Promise<void>;
+  /** Live debug snapshot of a session (#450): the owner or an admin. */
+  sessionDebug(sessionId: string, positionS?: number, signal?: AbortSignal): Promise<SessionDebug>;
+  /** Save a debug report (the player's half; the server adds its snapshot). Returns its code. */
+  saveDebugReport(sessionId: string, client: Record<string, unknown>): Promise<SavedDebugReport>;
 
   // Watch together (#376, design doc §4.2)
   /** Everyone who can open that file, online first (404 when the caller can't). */
@@ -179,6 +184,9 @@ export interface Api {
   sessions(): Promise<AdminSession[]>;
   killSession(id: string): Promise<void>;
   hwaccel(): Promise<HwAccelStatus>;
+  /** Saved debug reports, newest first (#450). */
+  adminDebugReports(): Promise<DebugReportSummary[]>;
+  adminDebugReport(code: string): Promise<Record<string, unknown>>;
   trickplaySettings(): Promise<TrickplaySettings>;
   setTrickplaySettings(settings: TrickplaySettings): Promise<TrickplaySettings>;
 }
@@ -270,6 +278,9 @@ const httpApi: Api = {
   trickplay: (id, signal) => http.get(`/playback/${id}/trickplay`, undefined, { signal }),
   progress: (sid, body, keepalive) => http.post(`/playback/${encodeURIComponent(sid)}/progress`, body, { keepalive }),
   stopPlayback: (sid, keepalive) => http.del(`/playback/${encodeURIComponent(sid)}`, { keepalive }),
+  sessionDebug: (sid, positionS, signal) =>
+    http.get(`/playback/${encodeURIComponent(sid)}/debug`, positionS != null ? { position_s: Math.round(positionS * 10) / 10 } : undefined, { signal }),
+  saveDebugReport: (sid, client) => http.post(`/playback/${encodeURIComponent(sid)}/debug-report`, { client }),
 
   discover: (list, media = "all", page = 1) => http.get(`/discover/${list}`, { media, page }),
   discoverSearch: (q, media = "all") => http.get("/discover/search", { q, media }),
@@ -320,6 +331,8 @@ const httpApi: Api = {
   sessions: () => http.get("/admin/sessions"),
   killSession: (id) => http.del(`/admin/sessions/${encodeURIComponent(id)}`),
   hwaccel: () => http.get("/admin/hwaccel"),
+  adminDebugReports: () => http.get("/admin/debug-reports"),
+  adminDebugReport: (code) => http.get(`/admin/debug-reports/${encodeURIComponent(code)}`),
   trickplaySettings: () => http.get("/admin/trickplay"),
   setTrickplaySettings: (settings) => http.patch("/admin/trickplay", settings),
 };

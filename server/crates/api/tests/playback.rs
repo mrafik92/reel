@@ -35,6 +35,7 @@ struct Fx {
     app: Router,
     _dir: tempfile::TempDir,
     pool: sqlx::SqlitePool,
+    state: AppState,
 }
 
 async fn call(app: &Router, req: Request<Body>) -> Response<Body> {
@@ -124,6 +125,7 @@ async fn fixture() -> Option<Fx> {
                 app,
                 _dir: dir,
                 pool: db,
+                state,
             });
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -490,4 +492,104 @@ async fn decide_reports_quality_and_redecide_replaces_the_session() {
             .0,
         404
     );
+}
+
+/// Debug snapshot and saved debug reports (#450): owner or admin only, ffmpeg's lines for admins.
+#[tokio::test]
+async fn session_debug_and_debug_reports() {
+    let Some(fx) = fixture().await else { return };
+    let (_, fid) = movie(&fx, "Needs Audio").await;
+    let (s, v) = send(
+        &fx.app,
+        "POST",
+        &decide_uri(fid),
+        Some(json!({"preset":"web_chrome"})),
+    )
+    .await;
+    assert_eq!(s, 200, "{v}");
+    let sid = v["session_id"].as_str().unwrap().to_string();
+    let dbg = format!("/api/v1/playback/{sid}/debug?position_s=0");
+    let (s, d) = get(&fx.app, &dbg).await;
+    assert_eq!(s, 200, "{d}");
+    assert_eq!(d["session_id"], sid.as_str());
+    assert_eq!(d["mode"], "audio_transcode");
+    assert_eq!(d["details"], true);
+    assert_eq!(d["variants"][0]["pipeline"][0]["kind"], "copy", "{d}");
+    assert_eq!(d["events"][0]["kind"], "start");
+    assert!(d["server"]["cpus"].as_u64().unwrap() >= 1);
+
+    // another user: not their session
+    use reel_auth::{Limits, NewUser, Role};
+    fx.state
+        .auth
+        .create_user(NewUser {
+            username: "zed".into(),
+            password: "another long password".into(),
+            role: Role::User,
+            limits: Limits::default(),
+            library_ids: vec![],
+            all_libraries: true,
+        })
+        .await
+        .unwrap();
+    let t = fx
+        .state
+        .auth
+        .login("zed", "another long password", Default::default())
+        .await
+        .unwrap()
+        .token;
+    let zed = common::with_token(app(fx.state.clone()), &t);
+    assert_eq!(get(&zed, &dbg).await.0, 404);
+    let report = format!("/api/v1/playback/{sid}/debug-report");
+    let body = || Some(json!({"client": {"buffer_s": 0.3, "stalls": 6}}));
+    assert_eq!(send(&zed, "POST", &report, body()).await.0, 404);
+    assert_eq!(get(&zed, "/api/v1/admin/debug-reports").await.0, 403);
+    // their own session: readable, without ffmpeg's own lines
+    let (_, zfid) = movie(&fx, "Chrome Ok").await;
+    let (s, zv) = send(
+        &zed,
+        "POST",
+        &decide_uri(zfid),
+        Some(json!({"preset":"web_chrome"})),
+    )
+    .await;
+    assert_eq!(s, 200, "{zv}");
+    let zsid = zv["session_id"].as_str().unwrap();
+    let (s, zd) = get(&zed, &format!("/api/v1/playback/{zsid}/debug")).await;
+    assert_eq!(s, 200, "{zd}");
+    assert_eq!(zd["details"], false);
+    assert_eq!(zd["variants"], json!([]));
+
+    // a report: saved with the server snapshot, listed and readable by an admin
+    let bad = Some(json!({"client": [1, 2]}));
+    assert_eq!(send(&fx.app, "POST", &report, bad).await.0, 400);
+    let (s, r) = send(&fx.app, "POST", &report, body()).await;
+    assert_eq!(s, 200, "{r}");
+    let code = r["code"].as_str().unwrap().to_string();
+    assert_eq!(code.len(), 4);
+    let (s, list) = get(&fx.app, "/api/v1/admin/debug-reports").await;
+    assert_eq!(s, 200);
+    assert_eq!(list[0]["code"], code.as_str());
+    assert_eq!(list[0]["title"], "Needs Audio");
+    assert_eq!(list[0]["has_server"], true);
+    let (s, full) = get(
+        &fx.app,
+        &format!("/api/v1/admin/debug-reports/{}", code.to_lowercase()),
+    )
+    .await;
+    assert_eq!(s, 200);
+    assert_eq!(full["client"]["stalls"], 6);
+    assert_eq!(full["server"]["session_id"], sid.as_str());
+    assert_eq!(
+        get(&fx.app, "/api/v1/admin/debug-reports/..%2Fx").await.0,
+        404
+    );
+    // a session that is gone still takes the player's half
+    let gone = "/api/v1/playback/00000000-0000-0000-0000-000000000000/debug-report";
+    let (s, r) = send(&zed, "POST", gone, body()).await;
+    assert_eq!(s, 200, "{r}");
+    let (_, list) = get(&fx.app, "/api/v1/admin/debug-reports").await;
+    assert_eq!(list[0]["has_server"], false);
+    assert_eq!(list[0]["username"], "zed");
 }

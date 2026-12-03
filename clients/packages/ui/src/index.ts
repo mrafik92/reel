@@ -1,5 +1,6 @@
 export * from "./player";
 export * from "./abr";
+export * from "./diag";
 export * from "./profile";
 export * from "./progress";
 export * from "./navigation";
