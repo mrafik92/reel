@@ -631,6 +631,24 @@ pub fn describe_pipeline(
     out
 }
 
+/// GPU tone-map to a `w`×`h` SDR picture. The iHD driver's HDR tone-mapping crawls (~1 fps, waiting
+/// on the GPU) when the surface height isn't a multiple of 8, as with 1920×804 or 3840×1604 films
+/// (#447). So the decoded frame is first scaled, still 10-bit, to the output size with both sides
+/// rounded down to a multiple of 8, tone-mapped there (also cheaper than at the source size), and
+/// only scaled to the exact output size afterwards when that differs.
+fn vaapi_tonemap(w: u32, h: u32) -> Vec<String> {
+    let align = |v: u32| (v / 8 * 8).max(8);
+    let (tw, th) = (align(w), align(h));
+    let mut chain = vec![
+        format!("scale_vaapi=w={tw}:h={th}:format=p010"),
+        "tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709".to_string(),
+    ];
+    if (tw, th) != (w, h) {
+        chain.push(format!("scale_vaapi=w={w}:h={h}:format=nv12"));
+    }
+    chain
+}
+
 /// Returns (pre-overlay chain, post chain). For text burn-in the subtitles filter sits between them.
 fn filter_chains(
     p: &BuildParams<'_>,
@@ -644,9 +662,10 @@ fn filter_chains(
     match p.hwaccel {
         HwAccel::Vaapi { .. } if hwdec => {
             if tonemap {
-                pre.push("tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709".into());
+                pre.extend(vaapi_tonemap(w, h));
+            } else {
+                pre.push(format!("scale_vaapi=w={w}:h={h}:format=nv12"));
             }
-            pre.push(format!("scale_vaapi=w={w}:h={h}:format=nv12"));
         }
         HwAccel::Qsv { .. } if hwdec => {
             pre.push(format!("scale_qsv=w={w}:h={h}:format=nv12"));
@@ -859,7 +878,57 @@ mod tests {
         assert!(got.starts_with(&format!(
             "{HEAD} -init_hw_device vaapi=va:/dev/dri/renderD128 -filter_hw_device va -hwaccel vaapi -hwaccel_device va -hwaccel_output_format vaapi -copyts"
         )));
-        assert!(got.contains("-vf tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709,scale_vaapi=w=1280:h=720:format=nv12 -c:v h264_vaapi -profile:v high -rc_mode VBR -b:v 4000k -maxrate 4800k -bufsize 8000k"));
+        // scaled (10-bit) to the output size first, then tone-mapped there
+        assert!(got.contains("-vf scale_vaapi=w=1280:h=720:format=p010,tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709 -c:v h264_vaapi -profile:v high -rc_mode VBR -b:v 4000k -maxrate 4800k -bufsize 8000k"), "{got}");
+    }
+
+    #[test]
+    fn vaapi_tonemap_runs_on_a_surface_aligned_to_8() {
+        // #447: tonemap_vaapi crawls at ~1 fps when the height isn't a multiple of 8 (1920×804)
+        assert_eq!(
+            vaapi_tonemap(1920, 804),
+            [
+                "scale_vaapi=w=1920:h=800:format=p010",
+                "tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709",
+                "scale_vaapi=w=1920:h=804:format=nv12",
+            ]
+        );
+        assert_eq!(
+            vaapi_tonemap(1918, 1604)[0],
+            "scale_vaapi=w=1912:h=1600:format=p010"
+        );
+        assert_eq!(vaapi_tonemap(1280, 536).len(), 2, "aligned: no final scale");
+        assert_eq!(vaapi_tonemap(4, 4)[0], "scale_vaapi=w=8:h=8:format=p010");
+
+        let hw = HwAccel::vaapi("/dev/dri/renderD128");
+        let d = dec(
+            VideoAction::Encode {
+                codec: "h264".into(),
+                width: 1920,
+                height: 804,
+                bitrate_kbps: 4000,
+                tonemap: true,
+            },
+            aac(),
+        );
+        let got = s(build_args(&params(&d, &hw, 0)));
+        assert!(got.contains("-vf scale_vaapi=w=1920:h=800:format=p010,tonemap_vaapi=format=nv12:p=bt709:t=bt709:m=bt709,scale_vaapi=w=1920:h=804:format=nv12 -c:v h264_vaapi"), "{got}");
+        // without tone mapping the single scale is unchanged
+        let d = dec(
+            VideoAction::Encode {
+                codec: "h264".into(),
+                width: 1920,
+                height: 804,
+                bitrate_kbps: 4000,
+                tonemap: false,
+            },
+            aac(),
+        );
+        let got = s(build_args(&params(&d, &hw, 0)));
+        assert!(
+            got.contains("-vf scale_vaapi=w=1920:h=804:format=nv12 -c:v h264_vaapi"),
+            "{got}"
+        );
     }
 
     #[test]
