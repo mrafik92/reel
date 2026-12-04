@@ -15,6 +15,14 @@ describe("resolveLegend", () => {
     expect(resolveLegend([page, row]).map((i) => i.key)).toEqual(["red", "green", "yellow", "blue"]);
   });
 
+  test("the Play key comes before the colour keys", () => {
+    const g = group([{ key: "yellow", label: "My List" }, { key: "play", label: "Resume S1:E7" }]);
+    expect(resolveLegend([g])).toEqual([
+      { key: "play", label: "Resume S1:E7" },
+      { key: "yellow", label: "My List" },
+    ]);
+  });
+
   test("only actions that apply now are shown, with their current label", () => {
     let tuned = false;
     let fav = false;

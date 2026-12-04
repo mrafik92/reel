@@ -123,6 +123,41 @@
   html:not(.tv) .row--feed .card--feed > .card__caption {
     display: none;
   }
+  /* Continue watching (#456): the episode and time left under the poster, and a ▶ that resumes. */
+  html:not(.tv) .row--feed .card--feed > .card__caption--resume {
+    display: block;
+    min-height: 0;
+    padding-top: 0.35rem;
+  }
+  html:not(.tv) .card__caption--resume > .card__title {
+    display: none;
+  }
+  html:not(.tv) .fresume__state {
+    margin: 0;
+    font-size: 0.75rem;
+  }
+  html:not(.tv) .fresume {
+    display: flex;
+  }
+}
+/* Desktop and TV resume from the hover card or the Play key. */
+.fresume {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  /* px: a touch target of at least 44 px whatever the root size */
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 1.1rem;
 }
 
 /* ---------- Desktop hover card for the new Home's titles (#355) ---------- */
@@ -179,6 +214,23 @@
 }
 .preview .preview__fmeta .fmeta__age {
   color: var(--ink);
+}
+/* Continue watching (#456): the episode above the metadata line. */
+.preview__ep {
+  display: flex;
+  align-items: baseline;
+  margin: 0 0 0.25rem;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 700 0.9rem/1.35 var(--font-body);
+  color: var(--ink);
+}
+.preview__ep > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.preview__ep > .epcode {
+  margin-right: 0.45rem;
 }
 
 /* ---------- TV: every row takes the screen (#354) ---------- */
@@ -386,6 +438,21 @@ html.tv .nexthome--tv {
 .fcard__bar {
   border-radius: 0 0 0.6rem 0.6rem;
 }
+/* Continue watching (#456): the episode in the tagline's place, the time left in the badge's. */
+.fcard__quote--ep {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fcard__left {
+  position: absolute;
+  right: 1.1rem;
+  bottom: 1.1rem;
+  font: 700 0.85rem/1 var(--font-body);
+  white-space: nowrap;
+  text-shadow: 0 0.06rem 0.4rem rgba(0, 0, 0, 0.8);
+}
 
 /* The metadata line: `Movie · Action · 2026 · 2h 16m · [R]`. */
 .fmeta {
@@ -442,6 +509,32 @@ html.tv .nexthome--tv {
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+
+/* Continue watching (#456): the episode above the metadata line, and two lines of its synopsis. */
+.tvdetail__ep {
+  display: flex;
+  align-items: baseline;
+  margin: 0 0 0.15rem;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 700 1.2rem/1.35 var(--font-body);
+  color: var(--ink);
+}
+.tvdetail__ep > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.epcode {
+  flex-shrink: 0;
+  margin-right: 0.55rem;
+  padding: 0 0.35rem;
+  border-radius: 0.3rem;
+  background: rgba(var(--ink-rgb), 0.14);
+  font-weight: 700;
+}
+.tvdetail__syn--short {
+  -webkit-line-clamp: 2;
 }
 
 /* ---------- The billboard (#171, design doc §3.2) ---------- */

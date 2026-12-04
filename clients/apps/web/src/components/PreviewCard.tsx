@@ -8,10 +8,10 @@ import { itemHref, playHref } from "../lib/links";
 import { closePreview, keepPreview, leavePreview, previewScrolled, previewTarget, type PreviewTarget } from "../lib/preview";
 import { previewPlacement, previewWidth, qualityBadge, translateXOf, type PreviewKind } from "../lib/previewGeometry";
 import { toast } from "../lib/toast";
-import { focusBadge, myListRefOf, type FeedTitle } from "../lib/feed";
+import { episodeHeading, focusBadge, myListRefOf, type FeedTitle } from "../lib/feed";
 import { toggleMyList } from "../lib/mylist";
 import { titleOfSearch } from "../lib/titlePop";
-import { BadgeGlyph, MetaLine } from "./next/FocusCard";
+import { BadgeGlyph, EpisodeHeading, MetaLine } from "./next/FocusCard";
 
 /** The card's exit (CSS `.preview` transition). */
 const LEAVE_MS = 130;
@@ -328,14 +328,15 @@ function FeedPreview(props: { title: FeedTitle; hover: boolean }): JSX.Element {
   const ref = myListRefOf(t);
   const p = t.progress && t.progress > 0.005 && t.progress < 0.995 ? t.progress : 0;
   const [logoOk, setLogoOk] = createSignal(false);
-  // Continue watching links to the player; More info always opens the title.
-  const info = t.item_id != null ? itemHref({ id: t.item_id, kind: t.kind }) : t.href;
+  // The card and More info open the title; ▶ plays (in Continue watching it resumes, #456).
+  const info = t.href;
+  const episode = episodeHeading(t);
   return (
     <>
       <a class="preview__art" href={t.href} tabindex="-1">
         <Img src={t.backdrop_url ?? t.poster_url} width={780} eager class={t.backdrop_url ? undefined : "preview__img--poster"} fallback={<div class="preview__noart" />} />
         <span class="preview__shade" />
-        <Show when={t.tagline}>
+        <Show when={t.tagline && !episode}>
           <span class="preview__quote" dir="auto">{t.tagline}</span>
         </Show>
         <span class="preview__mark">
@@ -374,8 +375,9 @@ function FeedPreview(props: { title: FeedTitle; hover: boolean }): JSX.Element {
             </a>
           </div>
         </Show>
+        <EpisodeHeading title={t} class="preview__ep" />
         <MetaLine title={t} class="preview__fmeta" />
-        <p class="preview__synopsis" dir="auto">{t.overview ?? ""}</p>
+        <p class="preview__synopsis" dir="auto">{(episode && t.episode_overview) || t.overview || ""}</p>
       </div>
     </>
   );

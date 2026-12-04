@@ -3840,6 +3840,10 @@ export interface components {
         FeedPlay: {
             /** Format: int64 */
             episode_no?: number | null;
+            /** @description An episode in Continue watching: its synopsis, up to 240 characters (#456). */
+            episode_overview?: string | null;
+            /** @description An episode in Continue watching: its name (#456). */
+            episode_title?: string | null;
             /**
              * Format: int64
              * @description Library item id, or IPTV movie / episode id.

@@ -38,6 +38,7 @@ import { StreamInfo, type StreamInfoApi } from "../components/player/StreamInfo"
 import { ElementStats, type Row } from "../lib/streamDebug";
 import { ReportProblem } from "../components/ReportProblem";
 import { playHref, toPath } from "../lib/links";
+import { previousPlace, titleLeave } from "../lib/navTrail";
 import { createDoubleTap, createTapToggle, pointerKind, zoneOf, type TapResult } from "../lib/tap";
 import { CastSheet } from "../components/casting/CastSheet";
 import { CastRemote } from "../components/casting/CastRemote";
@@ -200,6 +201,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   const [scrub, setScrub] = createSignal<number | null>(null);
   const [picker, setPicker] = createSignal<"tracks" | "report" | null>(null);
   const [series, setSeries] = createSignal<string>();
+  /** A library episode's show, for the way to its page (#456). */
+  const [showId, setShowId] = createSignal<number | undefined>(props.item.series?.id ?? undefined);
   const [session, setSession] = createSignal<DecideResponse>();
   const [info, setInfo] = createSignal(false);
   /**
@@ -288,7 +291,10 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   if (props.item.kind === "episode" && props.item.parent_id != null) {
     api.item(props.item.parent_id)
       .then((season) => (season.parent_id != null ? api.item(season.parent_id) : season))
-      .then((show) => setSeries(show.title), () => undefined);
+      .then((show) => {
+        setSeries(show.title);
+        setShowId(show.id);
+      }, () => undefined);
   }
 
   // Multi-episode files (#25): this episode's stretch of the file, and the one after it.
@@ -1248,6 +1254,24 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     if (window.history.length > 1) window.history.back();
     else navigate(props.source ? props.source.back : `/item/${props.item.id}`);
   };
+  /**
+   * The page of what is playing (#456): the series for an episode, else the movie. IPTV hands it in as
+   * `back`. Undefined while a library episode's show is still being looked up.
+   */
+  const titlePage = (): string | undefined => {
+    if (props.source) return props.source.back;
+    if (props.item.kind !== "episode") return href(`/item/${props.item.id}`);
+    const show = showId();
+    return show != null ? href(`/item/${show}`) : undefined;
+  };
+  /** Open it in the player's place; progress is saved as on Back, when the player closes. */
+  const openTitle = (e?: Event) => {
+    const to = titlePage();
+    if (!to) return;
+    e?.preventDefault();
+    if (titleLeave(toPath(to), previousPlace()) === "back" && window.history.length > 1) window.history.back();
+    else navigate(toPath(to), { replace: true });
+  };
   // Full screen goes on the route's wrapper when there is one, so "Next" keeps it (#247).
   const fs = playerFullscreen({ doc: document, host: useContext(FullscreenHost), own: () => root });
   const fullscreen = fs.toggle;
@@ -1755,7 +1779,17 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         <header class="pc__top">
           <CtlButton icon="back" label="Back" onClick={exit} />
           <div class="pc__titles">
-            <h1 class="pc__title">{heading().title}</h1>
+            {/* Off TV the title opens its page (#456); on TV that is the Episodes / Details button. */}
+            <Show when={!TV && titlePage()} fallback={<h1 class="pc__title">{heading().title}</h1>}>
+              {(to) => (
+                <h1 class="pc__title">
+                  <a class="pc__title-link" href={to()} title={props.item.kind === "episode" ? "All episodes" : "Details"} onClick={openTitle}>
+                    {heading().title}
+                    <Icon name="forward" class="pc__title-go" />
+                  </a>
+                </h1>
+              )}
+            </Show>
             <Show when={heading().line || room()}>
               <p class="pc__line">{[heading().line, room() ? "Watching together" : ""].filter(Boolean).join(" · ")}</p>
             </Show>
@@ -1851,6 +1885,16 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
             <div class="pc__side pc__side--end">
               <Show when={nextEp()}>
                 {(n) => <CtlButton class="pc__next" icon="next" label={`Next: ${episodeCode(n())}`} text="Next episode" onClick={playNext} />}
+              </Show>
+              {/* The series' or the movie's page (#456). Phones use the title in the top bar. */}
+              <Show when={titlePage()}>
+                <CtlButton
+                  class="pc__titlepage"
+                  icon={props.item.kind === "episode" ? "list" : "info"}
+                  label={props.item.kind === "episode" ? (series() ? `All episodes of ${series()}` : "All episodes") : `About ${props.item.title}`}
+                  text={props.item.kind === "episode" ? "Episodes" : "Details"}
+                  onClick={() => openTitle()}
+                />
               </Show>
               <CtlButton
                 class="pc__tracks"

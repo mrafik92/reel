@@ -12224,6 +12224,20 @@
             ],
             "format": "int64"
           },
+          "episode_overview": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An episode in Continue watching: its synopsis, up to 240 characters (#456)."
+          },
+          "episode_title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An episode in Continue watching: its name (#456)."
+          },
           "id": {
             "type": "integer",
             "format": "int64",

@@ -74,9 +74,9 @@ export function episodeOf(p: WireFeedPlay | null | undefined): string {
 }
 
 /**
- * One title as the cards show it. In Continue watching OK resumes (the card's link is the player);
- * elsewhere it opens the title. A title without a `play` (an IPTV series whose episodes were never
- * listed) plays by opening its page.
+ * One title as the cards show it. OK / a click opens the title everywhere, also in Continue watching
+ * (#456): there the Play key and the hover card's ▶ resume, and the card names the episode. A title
+ * without a `play` (an IPTV series whose episodes were never listed) plays by opening its page.
  */
 export function fromWireTitle(t: WireFeedTitle, rowKind?: WireRowKind | null): FeedTitle {
   const page = titleHref(t);
@@ -103,10 +103,13 @@ export function fromWireTitle(t: WireFeedTitle, rowKind?: WireRowKind | null): F
     progress: t.progress,
     remaining_s: t.remaining_s,
     episode: t.kind === "show" ? episodeOf(t.play) || null : null,
+    episode_title: t.kind === "show" ? t.play?.episode_title ?? null : null,
+    episode_overview: t.kind === "show" ? t.play?.episode_overview ?? null : null,
+    resumes,
     in_list: t.in_list,
     // The server writes the rating chip as "★ 7.9 on TMDB"; the client draws its own star.
     badges: t.badges.slice(0, 3).map((b) => (b.kind === "rating" ? { kind: b.kind, label: b.label.replace(/^★\s*/, "") } : b)),
-    href: resumes ? play : page,
+    href: page,
     play_href: play,
   };
 }

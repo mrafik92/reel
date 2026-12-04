@@ -19,6 +19,7 @@ import { TitlePop } from "../components/TitlePop";
 import { InviteCards } from "../components/watch/InviteCard";
 import { JoinCodeDialog } from "../components/watch/JoinCodeDialog";
 import { PHONE_QUERY, POP_DEPTH, parseTitleParam, popDecision, popOf, titleParam, titlePath } from "../lib/titlePop";
+import { notePlace } from "../lib/navTrail";
 import "../styles/browse.css";
 
 interface NavItem {
@@ -154,6 +155,8 @@ export function Shell(props: ParentProps): JSX.Element {
     const state = { ...((e.options?.state as Record<string, unknown> | undefined) ?? {}), [POP_DEPTH]: d.depth };
     navigate(d.url, { replace: !!e.options?.replace, scroll: false, state });
   });
+  // The page before this one, for the player's way to the title page (#456).
+  createEffect(() => notePlace({ pathname: loc.pathname, search: loc.search }));
   // The open title, by its `?title=` value. A phone opening such an address gets the title page.
   const popKey = createMemo(() => {
     const ref = popOf(loc);

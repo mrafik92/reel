@@ -556,7 +556,7 @@ async fn rows_and_paging() {
     assert_eq!(
         cont[0]["play"],
         json!({"source": "iptv", "id": 40, "vod_kind": "episode", "series_id": 21,
-               "position_s": 700.0, "season_no": 1, "episode_no": 1})
+               "position_s": 700.0, "season_no": 1, "episode_no": 1, "episode_title": "Episode 1"})
     );
     assert_eq!(cont[0]["remaining_s"], 2000);
     assert_eq!(cont[1]["title"], "The Matrix");
@@ -1349,6 +1349,54 @@ async fn source_filter_continue_watching() {
                 .all(|t| t["title"] != "The Matrix")
         );
     }
+}
+
+/// Continue watching names the episode it resumes and carries its synopsis (#456): the library
+/// item's, the IPTV provider's, else TMDB's cached episode.
+#[tokio::test]
+async fn continue_watching_episode_details() {
+    let e = env(None).await;
+    sqlx::raw_sql(
+        "UPDATE media_items SET overview = 'Jonas finds a door.' WHERE id = 4;
+         UPDATE vod_episodes SET overview = 'Gereon arrives.' WHERE id = 40;
+         INSERT INTO vod_episodes (id, series_pk, ext_id, season_no, episode_no, title, runtime_s)
+            VALUES (42, 20, 3, 1, 1, 'Dark S01E01', 3000);
+         INSERT INTO tmdb_episodes (tmdb_id, season_no, episode_no, name, overview)
+            VALUES (70523, 1, 1, 'Secrets', 'A boy goes missing.');
+         INSERT INTO watch_state (user_id, item_id, position_s, played, last_played_at)
+            VALUES (1, 4, 600, 0, unixepoch() - 10);
+         INSERT INTO vod_watch (user_id, kind, item_id, position_s, duration_s, played, last_played_at)
+            VALUES (1, 'episode', 40, 300, 2700, 0, unixepoch() - 20),
+                   (1, 'episode', 42, 300, 3000, 0, unixepoch() - 30);",
+    )
+    .execute(&e.db)
+    .await
+    .unwrap();
+    let items = |pages: &[Value]| -> Vec<Value> {
+        row(&rows(pages), "continue").unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+
+    let lib = items(&all_pages(&e.admin, "type=show&source=library").await);
+    assert_eq!(lib[0]["title"], "Dark");
+    assert_eq!(lib[0]["play"]["episode_title"], "Secrets");
+    assert_eq!(lib[0]["play"]["episode_overview"], "Jonas finds a door.");
+
+    let iptv = items(&all_pages(&e.admin, "type=show&source=iptv").await);
+    let by = |name: &str| iptv.iter().find(|t| t["title"] == name).unwrap()["play"].clone();
+    let babylon = by("Babylon Berlin");
+    assert_eq!(babylon["episode_title"], "Episode 1");
+    assert_eq!(babylon["episode_overview"], "Gereon arrives.");
+    // a file-style provider title and no provider synopsis: TMDB's cached episode
+    let dark = by("Dark");
+    assert_eq!(dark["episode_title"], "Secrets");
+    assert_eq!(dark["episode_overview"], "A boy goes missing.");
+
+    // a film has neither
+    let films = all_pages(&e.admin, "type=movie").await;
+    assert!(row(&rows(&films), "continue").is_none());
 }
 
 /// Tiles count the filtered titles (12 for a genre tile), and category pages keep to the source.

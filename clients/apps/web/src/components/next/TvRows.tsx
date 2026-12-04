@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, type Accessor, type JSX, type Signal } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { focusElement, moveFocus, onBack, onMediaKey } from "@reel/ui";
-import { myListRefOf, type FeedRow, type FeedStop, type FeedTitle } from "../../lib/feed";
+import { episodeLine, myListRefOf, resumeLabel, type FeedRow, type FeedStop, type FeedTitle } from "../../lib/feed";
 import {
   TV_METRICS, cardLocalX, cardWindow, clampIndex, createStepLimiter, pageY, recallIndex, step, stopLocalY, stopWindow,
   trackX, translate, type StopKind, type TvRowMetrics,
@@ -185,7 +185,11 @@ export function TvRows(props: TvRowsProps): JSX.Element {
     return c && c.kind === "title" ? c.title : null;
   };
   // Yellow: add to or remove from My List (A104), listed in the colour-key legend (A93).
-  useColorKeys([{ key: "yellow", label: "My List", when: () => inside() && !!focusedTitle() && !!myListRefOf(focusedTitle()!) }]);
+  useColorKeys([
+    // Continue watching: OK opens the title, the Play key resumes (#456).
+    { key: "play", label: () => resumeLabel(focusedTitle()!), when: () => inside() && !onBillboard() && !!focusedTitle()?.resumes },
+    { key: "yellow", label: "My List", when: () => inside() && !!focusedTitle() && !!myListRefOf(focusedTitle()!) },
+  ]);
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (isMyListKey(e)) {
@@ -304,7 +308,8 @@ export function TvRows(props: TvRowsProps): JSX.Element {
     const c = current();
     if (!c) return "";
     const row = focusedRow();
-    return `${c.kind === "title" ? c.title.title : `See all ${c.row.title}`}${row ? `, ${row.title}` : ""}`;
+    const name = c.kind === "title" ? [c.title.title, episodeLine(c.title)].filter(Boolean).join(", ") : `See all ${c.row.title}`;
+    return `${name}${row ? `, ${row.title}` : ""}`;
   };
 
   return (

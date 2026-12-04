@@ -6,8 +6,8 @@ import { vod } from "../api/vod";
 import { currentUser } from "../lib/auth";
 import { downloadQueue, downloads } from "../lib/downloads";
 import { usePageFocus } from "../lib/focus";
-import { continueSubtitle, continueTile } from "../lib/continue";
-import { itemHref, playHref } from "../lib/links";
+import { continueHref, continueSubtitle, continueTile } from "../lib/continue";
+import { itemHref } from "../lib/links";
 import { href } from "../lib/mode";
 import { canRequest, downloadTiles, myReelRows, requestTiles, ROW_LIMIT, SEE_ALL, type MyReelRow, type RequestTile } from "../lib/myReel";
 import { MyListCard } from "../components/MyList";
@@ -72,7 +72,7 @@ export default function MyReel(): JSX.Element {
                     {(item) => (
                       <PosterCard
                         item={continueTile(item)}
-                        href={playHref(item, { at: item.resume_s })}
+                        href={continueHref(item)}
                         subtitle={continueSubtitle(item)}
                       />
                     )}
