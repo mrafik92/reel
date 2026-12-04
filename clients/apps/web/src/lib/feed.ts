@@ -48,12 +48,18 @@ export interface FeedTitle {
   remaining_s?: number | null;
   /** The episode Play starts, from the play target: "S2:E3". The series' art and title stand for it. */
   episode?: string | null;
+  /** Continue watching: the name of that episode (#456). */
+  episode_title?: string | null;
+  /** Continue watching: that episode's synopsis (#456), shown instead of the series'. */
+  episode_overview?: string | null;
+  /** In Continue watching with something to resume: Play (the key, the hover card's ▶) resumes it (#456). */
+  resumes?: boolean;
   /** In the user's My List (#139). */
   in_list?: boolean;
   badges: FeedBadge[];
-  /** Where OK / a click goes: the title page (in Continue watching, the player, which resumes). */
+  /** Where OK / a click goes: always the title page (#456). */
   href: string;
-  /** Where the Play key goes. */
+  /** Where the Play key goes (in Continue watching, the resume target). */
   play_href: string;
 }
 
@@ -130,10 +136,37 @@ export function metaParts(t: FeedTitle): string[] {
     const len = formatLength(t.runtime_s);
     if (len) out.push(len);
   }
-  if (t.episode && progressOf(t)) out.push(t.episode);
+  // Continue watching names its episode above this line (`episodeHeading`), so it isn't repeated here.
+  if (t.episode && progressOf(t) && !t.resumes) out.push(t.episode);
   const left = progressOf(t) ? formatLength(t.remaining_s) : "";
   if (left) out.push(`${left} left`);
   return out;
+}
+
+/** The episode Continue watching resumes (#456): `{ code: "S1:E7", name: "Family Meal" }`; null otherwise. */
+export function episodeHeading(t: FeedTitle): { code: string; name: string } | null {
+  if (!t.resumes || !t.episode) return null;
+  return { code: t.episode, name: t.episode_title ?? "" };
+}
+
+/** `S1:E7 · Family Meal`, `S1:E7`, or "" (a film, or not in Continue watching). */
+export function episodeLine(t: FeedTitle): string {
+  const h = episodeHeading(t);
+  return h ? [h.code, h.name].filter(Boolean).join(" · ") : "";
+}
+
+/** In Continue watching: `45m left`, `Up next` for an episode not started yet, "" otherwise (#456). */
+export function resumeState(t: FeedTitle): string {
+  if (!t.resumes) return "";
+  const left = progressOf(t) ? formatLength(t.remaining_s) : "";
+  if (left) return `${left} left`;
+  return t.episode && !progressOf(t) ? "Up next" : "";
+}
+
+/** What the Play key does on a Continue watching title: `Resume S1:E7`, `Play S1:E8`, `Resume`. */
+export function resumeLabel(t: FeedTitle): string {
+  const verb = progressOf(t) ? "Resume" : "Play";
+  return t.episode ? `${verb} ${t.episode}` : verb;
 }
 
 /** `7.9 on TMDB`, or "" without a score. */

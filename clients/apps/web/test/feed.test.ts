@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { focusBadge, formatLength, homeStops, metaParts, myListRefOf, posterBadge, progressOf, type FeedTitle } from "../src/lib/feed";
+import {
+  episodeHeading, episodeLine, focusBadge, formatLength, homeStops, metaParts, myListRefOf, posterBadge, progressOf, resumeLabel, resumeState,
+  type FeedTitle,
+} from "../src/lib/feed";
 import { pageY, TV_METRICS } from "../src/lib/rowGeometry";
 
 const movie: FeedTitle = {
@@ -17,6 +20,8 @@ describe("the metadata line", () => {
     expect(metaParts(show)).toEqual(["Show", "Drama", "2022", "3 Seasons"]);
     expect(metaParts({ ...show, seasons: 1 })).toContain("1 Season");
     expect(metaParts({ ...show, progress: 0.5, remaining_s: 1200, episode: "S2:E3" })).toEqual(["Show", "Drama", "2022", "3 Seasons", "S2:E3", "20m left"]);
+    // Continue watching names the episode above the line (#456)
+    expect(metaParts({ ...show, progress: 0.5, remaining_s: 1200, episode: "S2:E3", resumes: true })).toEqual(["Show", "Drama", "2022", "3 Seasons", "20m left"]);
   });
 
   test("unknown parts are left out", () => {
@@ -75,5 +80,31 @@ describe("stops", () => {
     expect(pageY(kinds, 0, TV_METRICS)).toBe(TV_METRICS.anchor.tiles);
     // nor tiles: the first row
     expect(homeStops({ ...feed, tiles: [] }, { billboard: true, tiles: true }).map((s) => s.kind)).toEqual(["row"]);
+  });
+});
+
+describe("Continue watching names the episode (#456)", () => {
+  const show: FeedTitle = { ...movie, key: "show:1", kind: "show", runtime_s: null, seasons: 2 };
+  const ep: FeedTitle = { ...show, resumes: true, episode: "S1:E7", episode_title: "Family Meal", progress: 0.4, remaining_s: 45 * 60 };
+
+  test("the heading and the card's line", () => {
+    expect(episodeHeading(ep)).toEqual({ code: "S1:E7", name: "Family Meal" });
+    expect(episodeLine(ep)).toBe("S1:E7 · Family Meal");
+    expect(episodeLine({ ...ep, episode_title: null })).toBe("S1:E7");
+    expect(episodeHeading({ ...ep, resumes: false })).toBeNull();
+    expect(episodeLine({ ...movie, resumes: true, progress: 0.4 })).toBe("");
+  });
+
+  test("the time left, or Up next for an episode not started", () => {
+    expect(resumeState(ep)).toBe("45m left");
+    expect(resumeState({ ...ep, progress: 0, remaining_s: 48 * 60 })).toBe("Up next");
+    expect(resumeState({ ...movie, resumes: true, progress: 0.5, remaining_s: 3600 })).toBe("1h left");
+    expect(resumeState({ ...ep, resumes: false })).toBe("");
+  });
+
+  test("what the Play key does", () => {
+    expect(resumeLabel(ep)).toBe("Resume S1:E7");
+    expect(resumeLabel({ ...ep, progress: 0 })).toBe("Play S1:E7");
+    expect(resumeLabel({ ...movie, progress: 0.3 })).toBe("Resume");
   });
 });

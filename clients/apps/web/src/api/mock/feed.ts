@@ -294,6 +294,14 @@ function present(st: MockState, t: MockTitle): MockTitle {
   return { ...withBadges(t, st.badges, st.now), in_list: st.myList.includes(t.title) };
 }
 
+/** Episode names and synopses for the series in Continue watching (#456). */
+const MOCK_EPISODES: { title: string; overview: string }[] = [
+  { title: "Family Meal", overview: "Service collapses when the walk-in freezer dies an hour before the critic arrives, and the kitchen bets everything on a staff meal nobody has written down." },
+  { title: "Low Tide", overview: "A storm cuts the harbour off for a night, and two old rivals have to share the last working radio." },
+  { title: "The Long Count", overview: "An audit turns up a ledger that should not exist, and everyone who signed it starts to remember things differently." },
+  { title: "Static", overview: "The signal returns after eleven years of silence, carrying a voice that knows every name in town." },
+];
+
 /** Continue watching: a series resumes an episode with its own season and episode numbers. */
 function continueRow(st: MockState, type: FeedType): MockTitle[] {
   const out: MockTitle[] = [];
@@ -307,7 +315,14 @@ function continueRow(st: MockState, type: FeedType): MockTitle[] {
     const play: WireFeedPlay | null = !base
       ? null
       : t.kind === "show"
-        ? { ...base, position_s: position, season_no: 1 + (i % 2), episode_no: 3 + i }
+        ? {
+            ...base,
+            position_s: position,
+            season_no: 1 + (i % 2),
+            episode_no: 3 + i,
+            episode_title: MOCK_EPISODES[i % MOCK_EPISODES.length]!.title,
+            episode_overview: MOCK_EPISODES[i % MOCK_EPISODES.length]!.overview,
+          }
         : { ...base, position_s: position };
     out.push({ ...present(st, t), progress, remaining_s: len - position, play });
   });

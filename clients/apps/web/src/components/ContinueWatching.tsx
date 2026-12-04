@@ -3,11 +3,10 @@ import { Row, PosterCard, type ItemSummary } from "@reel/ui";
 import type { VodCard as Card, VodContinuation, VodContinueEntry, VodUnavailableEntry } from "../api/vod";
 
 import { href } from "../lib/mode";
-import { continueSubtitle, continueTile, episodeTag } from "../lib/continue";
-import { playHref } from "../lib/links";
+import { continueHref, continueSubtitle, continueTile, episodeTag } from "../lib/continue";
 import { cardPreview } from "../lib/preview";
 import { VodCard } from "./vod/VodCard";
-import { vodPlayHref } from "./vod/links";
+import { vodHref } from "./vod/links";
 
 export function LibraryContinue(props: { items?: ItemSummary[] }): JSX.Element {
   return (
@@ -15,7 +14,8 @@ export function LibraryContinue(props: { items?: ItemSummary[] }): JSX.Element {
       <Row title="Continue watching" variant="landscape">
         <For each={props.items}>
           {(item) => {
-            const target = playHref(item, { at: item.resume_s });
+            // The title page (#456); its Resume button and the hover card's Play resume.
+            const target = continueHref(item);
             return (
               <PosterCard
                 item={continueTile(item)}
@@ -48,7 +48,7 @@ function Unavailable(props: { entry: VodUnavailableEntry; index: number }): JSX.
   );
 }
 
-/** An IPTV title in progress (or its next episode): opens the player where it left off. */
+/** An IPTV title in progress (or its next episode): opens its page, where Resume is focused (#456). */
 export function VodContinueCard(props: { entry: VodContinueEntry; badge: boolean; focusPrefix: string }): JSX.Element {
   const entry = props.entry;
   const episode = entry.card.kind === "series";
@@ -60,11 +60,7 @@ export function VodContinueCard(props: { entry: VodContinueEntry; badge: boolean
       badge={props.badge}
       subtitle={sub}
       focusId={`vod-watch:${props.focusPrefix}:${entry.card.kind}:${entry.play_id}`}
-      href={vodPlayHref(episode ? "episode" : "movie", entry.play_id, {
-        t: entry.position_s,
-        fromStart: !entry.position_s,
-        series: episode ? entry.card.id : undefined,
-      })}
+      href={vodHref({ kind: episode ? "series" : "movie", id: entry.card.id })}
     />
   );
 }

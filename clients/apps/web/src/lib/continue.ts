@@ -1,4 +1,5 @@
 import { formatRemaining, type ItemSummary } from "@reel/ui";
+import { itemHref } from "./links";
 
 /** `S1:E4`, the compact episode code of Continue watching and the title page. */
 export function episodeTag(it: Pick<ItemSummary, "season_no" | "episode_no">): string {
@@ -30,4 +31,12 @@ export function continueSubtitle(it: ItemSummary): string {
     : "";
   const code = it.kind === "episode" ? episodeTag(it) : "";
   return code && left ? `${code} · ${left}` : code || left;
+}
+
+/**
+ * Where a library Continue watching tile goes (#456): the title page, the series' for an episode. Its
+ * Resume button (focused on arrival) picks up where the viewer left off.
+ */
+export function continueHref(it: ItemSummary): string {
+  return itemHref(it.series ? { id: it.series.id, kind: "show" } : it);
 }

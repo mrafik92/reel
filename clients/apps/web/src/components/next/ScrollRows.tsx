@@ -1,6 +1,8 @@
 import { For, onCleanup, onMount, Show, type JSX } from "solid-js";
-import { Row, type ItemSummary } from "@reel/ui";
-import type { FeedRow, FeedTitle } from "../../lib/feed";
+import { useNavigate } from "@solidjs/router";
+import { Icon, Row, type ItemSummary } from "@reel/ui";
+import { resumeState, type FeedRow, type FeedTitle } from "../../lib/feed";
+import { toPath } from "../../lib/links";
 import { cardPreview } from "../../lib/preview";
 import { PosterArt, PosterMarks, ProgressEdge, SeeAllArt } from "./parts";
 
@@ -63,11 +65,23 @@ function summaryOf(t: FeedTitle): ItemSummary {
   };
 }
 
-/** A poster in a scrolling row. Shares the `.card` look and the hover card with today's rows. */
+/**
+ * A poster in a scrolling row. Shares the `.card` look and the hover card with today's rows. A tap or
+ * click opens the title. In Continue watching (#456) phones also get a ▶ in the poster's middle that
+ * resumes, and the episode and time left under it; desktop resumes from the hover card's ▶.
+ */
 export function FeedPoster(props: { title: FeedTitle }): JSX.Element {
   const t = props.title;
   const summary = summaryOf(t);
   const preview = cardPreview(t.href, t);
+  const navigate = useNavigate();
+  const state = [t.resumes ? t.episode : null, resumeState(t)].filter(Boolean).join(" · ");
+  // A link can't hold another link: the ▶ is a span that takes the tap before the card does.
+  const resume = (e: MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    navigate(toPath(t.play_href));
+  };
   return (
     <a
       class="card card--poster card--feed"
@@ -84,9 +98,17 @@ export function FeedPoster(props: { title: FeedTitle }): JSX.Element {
         <PosterArt title={t} />
         <PosterMarks title={t} />
         <ProgressEdge title={t} />
+        <Show when={t.resumes}>
+          <span class="fresume" aria-hidden="true" onClick={resume}>
+            <Icon name="play" />
+          </span>
+        </Show>
       </div>
-      <div class="card__caption">
+      <div class="card__caption" classList={{ "card__caption--resume": !!state }}>
         <span class="card__title">{t.title}</span>
+        <Show when={state}>
+          <span class="card__sub fresume__state">{state}</span>
+        </Show>
       </div>
     </a>
   );

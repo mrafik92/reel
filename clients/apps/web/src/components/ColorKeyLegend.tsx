@@ -1,14 +1,22 @@
 import { createEffect, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { Icon } from "@reel/ui";
 import { hasLegendSlot, legendItems, trackFocus, useLegendSlot } from "../lib/colorKeys";
 import { TV } from "../lib/mode";
 
 function Items(props: { class: string }): JSX.Element {
   return (
-    <span class={props.class} role="note" aria-label="Remote colour buttons">
+    <span class={props.class} role="note" aria-label="Remote buttons">
       <For each={legendItems()}>
         {(item) => (
           <span class="keylegend__item">
-            <i class={`keylegend__dot keylegend__dot--${item.key}`} aria-label={item.key} />
+            <Show
+              when={item.key === "play"}
+              fallback={<i class={`keylegend__dot keylegend__dot--${item.key}`} aria-label={item.key} />}
+            >
+              <i class="keylegend__key" aria-label="Play">
+                <Icon name="play" />
+              </i>
+            </Show>
             <span>{item.label}</span>
           </span>
         )}
