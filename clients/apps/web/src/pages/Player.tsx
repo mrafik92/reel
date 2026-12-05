@@ -32,6 +32,7 @@ import { playerHeading, volumeIcon } from "../lib/playerChrome";
 import { frameAt } from "../lib/trickplay";
 import { overlayStep, type OverlayEvent } from "../lib/playerOverlay";
 import { skipMarkerAt } from "../lib/skipMarkers";
+import { cuesAt } from "../lib/subtitleCues";
 import { episodeSegment, resumePosition, segmentAfter } from "../lib/episodeSegments";
 import { TracksMenu } from "../components/player/TracksMenu";
 import { StreamInfo, type StreamInfoApi } from "../components/player/StreamInfo";
@@ -568,6 +569,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         }
         setPos(t.positionSec);
         if (t.durationSec && isFinite(t.durationSec)) setDur(t.durationSec);
+        if (cueTrack) renderCuesAt(cueTrack, t.positionSec);
       }),
       a.on("ready", (r) => r.durationSec && isFinite(r.durationSec) && setDur(r.durationSec)),
       a.on("buffered", (b) => setBuffered(b.endSec)),
@@ -696,9 +698,19 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     renderCues(t);
   }
   function renderCues(t: TextTrack): void {
-    const active = t.activeCues;
+    drawCues(t.activeCues as ArrayLike<VTTCue> | null);
+  }
+  /**
+   * The cues at the player's own position. The LG TV browser stops firing `cuechange` (and stops
+   * updating `activeCues`) along with `timeupdate` (#468): the adapter's clock still moves, so every
+   * position update redraws from the track's cue list.
+   */
+  function renderCuesAt(t: TextTrack, at: number): void {
+    drawCues(cuesAt(t.cues as ArrayLike<VTTCue> | null, at));
+  }
+  function drawCues(active: ArrayLike<VTTCue> | null): void {
     const parts: string[] = [];
-    if (active) for (let i = 0; i < active.length; i++) parts.push(cueToHtml((active[i] as VTTCue).text ?? ""));
+    if (active) for (let i = 0; i < active.length; i++) parts.push(cueToHtml(active[i]!.text ?? ""));
     setCueHtml(parts.filter(Boolean).join("<br>"));
   }
 
