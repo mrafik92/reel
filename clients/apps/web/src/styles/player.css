@@ -453,20 +453,6 @@ html[data-input="key"] .pscrub__bar:focus .pscrub__thumb,
   font: 600 0.84rem/1 var(--font-body);
   white-space: nowrap;
 }
-/* Next episode: a labelled pill at the head of the actions */
-.pc__next {
-  width: auto;
-  padding: 0 1.1rem 0 0.85rem;
-  margin-right: 0.5rem;
-  background: var(--fill-row);
-  font-size: 1.1rem;
-}
-.pc__next .ctl__text {
-  display: inline;
-}
-.pc__next:hover {
-  background: rgba(var(--ink-rgb), 0.24);
-}
 /* Value next to the icon (cast remote) */
 .ctl.has-value {
   width: auto;
@@ -585,9 +571,6 @@ html[data-input="pointer"] .ctl:focus:not(:hover),
 html[data-input="pointer"] .ptx__skip:focus:not(:hover),
 html[data-input="pointer"] .ptx__play:focus:not(:hover) {
   background: transparent;
-}
-html[data-input="pointer"] .pc__next:focus:not(:hover) {
-  background: var(--fill-row);
 }
 
 /* ---------- Volume ------------------------------------------------------------------- */
@@ -762,22 +745,7 @@ html.tv .pc__top {
 html.tv .pc__bottom {
   padding-bottom: 2rem;
 }
-/* Narrower desktops: Next loses its words, then picture-in-picture goes */
-@media (max-width: 1240px) {
-  html:not(.tv) .pc__next {
-    width: 2.75rem;
-    padding: 0;
-    margin-right: 0;
-    background: transparent;
-    font-size: 1.4rem;
-  }
-  html:not(.tv) .pc__next:hover {
-    background: var(--fill-row);
-  }
-  html:not(.tv) .pc__next .ctl__text {
-    display: none;
-  }
-}
+/* Narrower desktops: picture-in-picture goes */
 @media (max-width: 1000px) {
   html:not(.tv) .pc__pip {
     display: none;
@@ -919,11 +887,6 @@ html.tv .pc__bottom {
   }
   html:not(.tv) .pc__side--end > .ctl.has-badge .ctl__text {
     margin-left: 0.45rem;
-  }
-  html:not(.tv) .pc__next {
-    margin-right: 0.25rem;
-    background: var(--fill-row);
-    font-size: 1.1rem;
   }
 }
 
