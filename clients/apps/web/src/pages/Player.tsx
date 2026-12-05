@@ -1265,12 +1265,25 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     return show != null ? href(`/item/${show}`) : undefined;
   };
   /** Open it in the player's place; progress is saved as on Back, when the player closes. */
-  const openTitle = (e?: Event) => {
+  const openTitle = () => {
     const to = titlePage();
     if (!to) return;
-    e?.preventDefault();
     if (titleLeave(toPath(to), previousPlace()) === "back" && window.history.length > 1) window.history.back();
     else navigate(toPath(to), { replace: true });
+  };
+  /** Episodes (an episode) or Details (a film): its name and the title show in the label on hover / focus. */
+  const titleButton = (place?: string) => {
+    const episode = props.item.kind === "episode";
+    return (
+      <CtlButton
+        class={"pc__titlepage" + (place ? " " + place : "")}
+        icon={episode ? "list" : "info"}
+        label={episode ? "Episodes" : "Details"}
+        hint={episode ? series() : undefined}
+        text={episode ? "Episodes" : "Details"}
+        onClick={openTitle}
+      />
+    );
   };
   // Full screen goes on the route's wrapper when there is one, so "Next" keeps it (#247).
   const fs = playerFullscreen({ doc: document, host: useContext(FullscreenHost), own: () => root });
@@ -1779,17 +1792,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         <header class="pc__top">
           <CtlButton icon="back" label="Back" onClick={exit} />
           <div class="pc__titles">
-            {/* Off TV the title opens its page (#456); on TV that is the Episodes / Details button. */}
-            <Show when={!TV && titlePage()} fallback={<h1 class="pc__title">{heading().title}</h1>}>
-              {(to) => (
-                <h1 class="pc__title">
-                  <a class="pc__title-link" href={to()} title={props.item.kind === "episode" ? "All episodes" : "Details"} onClick={openTitle}>
-                    {heading().title}
-                    <Icon name="forward" class="pc__title-go" />
-                  </a>
-                </h1>
-              )}
-            </Show>
+            <h1 class="pc__title">{heading().title}</h1>
             <Show when={heading().line || room()}>
               <p class="pc__line">{[heading().line, room() ? "Watching together" : ""].filter(Boolean).join(" · ")}</p>
             </Show>
@@ -1817,6 +1820,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                 {modeLabel()}
               </button>
             </Show>
+            {/* Phones have no room for it in the bottom row: it sits up here, like cast (#456). */}
+            <Show when={!TV && titlePage()}>{titleButton("pc__titlepage--top")}</Show>
             {/* Phones have no room for it in the bottom row. Casting in a room is #390. */}
             <Show when={!TV && !room()}>
               <CtlButton
@@ -1886,16 +1891,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
               <Show when={nextEp()}>
                 {(n) => <CtlButton class="pc__next" icon="next" label={`Next: ${episodeCode(n())}`} text="Next episode" onClick={playNext} />}
               </Show>
-              {/* The series' or the movie's page (#456). Phones use the title in the top bar. */}
-              <Show when={titlePage()}>
-                <CtlButton
-                  class="pc__titlepage"
-                  icon={props.item.kind === "episode" ? "list" : "info"}
-                  label={props.item.kind === "episode" ? (series() ? `All episodes of ${series()}` : "All episodes") : `About ${props.item.title}`}
-                  text={props.item.kind === "episode" ? "Episodes" : "Details"}
-                  onClick={() => openTitle()}
-                />
-              </Show>
+              {/* The series' or the movie's page (#456): a fixed-width icon like the other actions (A84). */}
+              <Show when={titlePage()}>{titleButton()}</Show>
               <CtlButton
                 class="pc__tracks"
                 icon="tracks"
