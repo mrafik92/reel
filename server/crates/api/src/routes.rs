@@ -470,6 +470,16 @@ pub async fn get_item(
     .collect();
 
     let files = load_files(&st, &sg, id).await?;
+    let up_next = if row.get::<String, _>("kind") == "show" {
+        let vis = vis_json(&st.visible(&u.user).await?);
+        continuation_query(&st, &u, &vis, None, Some(id))
+            .await?
+            .into_iter()
+            .next()
+            .map(|(item, _)| Box::new(item))
+    } else {
+        None
+    };
     Ok(Json(ItemDetail {
         summary: summary_from_row(&row, &sg),
         overview: row.get("overview"),
@@ -482,6 +492,7 @@ pub async fn get_item(
         children_count: row.get("children_count"),
         files,
         trailer_youtube_id: row.get("trailer_youtube_id"),
+        up_next,
     }))
 }
 
@@ -693,6 +704,17 @@ pub(crate) async fn library_continuation_at(
     vis: &Option<String>,
     library: Option<i64>,
 ) -> ApiResult<Vec<(ItemSummary, Option<i64>)>> {
+    continuation_query(st, u, vis, library, None).await
+}
+
+/// Continue watching, optionally for one show only (its Play button, #460).
+async fn continuation_query(
+    st: &AppState,
+    u: &AuthUser,
+    vis: &Option<String>,
+    library: Option<i64>,
+    series: Option<i64>,
+) -> ApiResult<Vec<(ItemSummary, Option<i64>)>> {
     let uid = u.id();
     let (sel, frm, sg) = (summary_select(uid), summary_from(uid), st.signer(u));
     // Include finished episodes when ranking activity, so finishing an episode supersedes an
@@ -710,7 +732,7 @@ pub(crate) async fn library_continuation_at(
         ), ranked AS (
             SELECT *, ROW_NUMBER() OVER (PARTITION BY COALESCE(series_id, -id)
                 ORDER BY COALESCE(last_played_at, 0) DESC, season_no DESC, episode_no DESC, id DESC) AS rn
-            FROM activity
+            FROM activity WHERE ?5 IS NULL OR series_id = ?5
         ), targets AS (
             SELECT r.last_played_at, CASE WHEN r.played = 0 THEN r.id
                 WHEN r.series_id IS NOT NULL THEN (
@@ -737,6 +759,7 @@ pub(crate) async fn library_continuation_at(
     .bind(library)
     .bind(vis)
     .bind(ROW_LIMIT)
+    .bind(series)
     .fetch_all(&st.db)
     .await?;
     let mut items = summaries(st, &rows, &sg).await?;

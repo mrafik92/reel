@@ -75,6 +75,8 @@ export interface VodSeries extends VodCard {
   cast: CastMember[];
   trailer_youtube_id?: string | null;
   seasons: VodSeason[];
+  /** The episode Play picks, the same one Continue watching resumes (#460). */
+  up_next_id?: VodId | null;
 }
 
 export type VodSort = "added" | "rating" | "title" | "year";
@@ -164,7 +166,11 @@ export interface VodApi {
   play(body: VodPlayBody): Promise<DecideResponse>;
   /** Free the provider connection held by another of the viewer's streams. */
   stopHolder(h: VodHolder): Promise<void>;
+  /** Mark a movie, an episode or a whole series watched or unwatched (#460). */
+  setPlayed(what: VodPlayedKind, id: VodId, played: boolean): Promise<void>;
 }
+
+export type VodPlayedKind = "movies" | "series" | "episodes";
 
 const plural = (t: VodKind) => (t === "movie" ? "movies" : "series");
 
@@ -190,6 +196,10 @@ const httpVod: VodApi = {
     if (h.kind === "live") await iptv.stop(h.session_id);
     else await http.del(`/playback/${encodeURIComponent(h.session_id)}`);
   },
+  setPlayed: async (what, id, played) => {
+    const url = `/vod/${what}/${encodeURIComponent(String(id))}/played`;
+    await (played ? http.post(url) : http.del(url));
+  },
 };
 
 let impl: Promise<VodApi> | undefined;
@@ -208,6 +218,8 @@ function wrap(): VodApi {
     out[k] = (...args: unknown[]) => {
       const run = () => backend().then((a) => (a[k] as unknown as (...x: unknown[]) => Promise<unknown>)(...args));
       const ttl = TTL[k];
+      // Watch state changed: cached details and lanes are stale.
+      if (k === "setPlayed") return run().then((r) => (invalidateVod(), r));
       if (!ttl) return run();
       const key = `${k}:${JSON.stringify(args)}`;
       const hit = cache.get(key);

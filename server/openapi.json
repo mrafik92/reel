@@ -8654,6 +8654,108 @@
         }
       }
     },
+    "/api/v1/vod/{kind}/{id}/played": {
+      "post": {
+        "summary": "Mark an IPTV movie, episode or whole series watched (with the title's other versions).",
+        "operationId": "vod_mark_played",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`movies`, `series` or `episodes`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "VOD movie, series or episode id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked watched"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Mark an IPTV movie, episode or whole series unwatched and forget its progress.",
+        "operationId": "vod_mark_unplayed",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`movies`, `series` or `episodes`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "VOD movie, series or episode id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked unwatched"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/watch/invitable": {
       "get": {
         "summary": "Everyone who can open this title (D6), online people first: display name, online now (a Reel\nsocket open), last seen. The same access rule as opening the title, so accounts with All\nlibraries are listed (#419). You must be able to open it yourself.",
@@ -13211,6 +13313,17 @@
                   "null"
                 ],
                 "description": "YouTube id of the title's main trailer (movies and shows, from TMDB); embed it from\n`youtube-nocookie.com`. Absent when TMDB has none or it hasn't been looked up yet."
+              },
+              "up_next": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ItemSummary",
+                    "description": "Shows: the episode Play picks, the same one Continue watching resumes (#460): the\nepisode played last (with `resume_s`), or the next unwatched one once that one is\nwatched. Absent before the first episode is played and after the last is watched."
+                  }
+                ]
               }
             }
           }
@@ -18974,6 +19087,14 @@
                 "items": {
                   "$ref": "#/components/schemas/VodSeason"
                 }
+              },
+              "up_next_id": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The episode Play picks, the same one Continue watching resumes (#460): the episode played\nlast, or the next unwatched one once that one is watched. Absent before the first episode\nis played and after the last is watched."
               },
               "versions": {
                 "type": "array",

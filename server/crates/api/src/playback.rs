@@ -703,7 +703,13 @@ pub async fn playback_progress(
                 .bind(info.file_id)
                 .fetch_one(&st.db)
                 .await?;
-        let finished = duration.is_some_and(|d| d > 0.0 && pos >= d * 0.9);
+        // Watched once inside the end credits or in the last minute (#460).
+        let credits = crate::skip_markers::for_playback(&st.db, info.file_id, item_id)
+            .await?
+            .into_iter()
+            .find(|m| m.kind == crate::skip_markers::Kind::Credits)
+            .map(|m| m.start_s);
+        let finished = crate::watched::finished(pos, duration, credits);
         // Finishing a multi-episode file without offsets marks every episode in it played.
         let done: Vec<i64> = if finished {
             sqlx::query_scalar(

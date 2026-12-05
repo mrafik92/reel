@@ -1662,16 +1662,19 @@ html[data-input="key"] .tcard__text:focus {
   right: 0;
   height: var(--tc-ep-h);
 }
-.tcard__eprow > .eprow {
+.tcard__eprow > .epitem {
+  height: 100%;
+}
+.tcard__eprow .eprow {
   height: 100%;
   padding-top: 0.85rem;
   padding-bottom: 0.85rem;
   background: rgba(var(--ink-rgb), 0.05);
 }
-.tcard__eprow > .eprow::before {
+.tcard__eprow .eprow::before {
   display: none;
 }
-.tcard__eprow > .eprow.is-next {
+.tcard__eprow .eprow.is-next {
   background: var(--fill-row);
 }
 .tcard__cast .tcard__strip {

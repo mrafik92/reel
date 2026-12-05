@@ -39,6 +39,7 @@ pub mod vod;
 pub mod vod_genres;
 pub mod vod_ratings;
 pub mod watch;
+mod watched;
 pub mod ws;
 
 use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
@@ -830,6 +831,10 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(vod::vod_series_detail))
         .routes(routes!(vod::vod_lanes))
         .routes(routes!(vod::continuation::vod_continuation))
+        .routes(routes!(
+            vod::watched::vod_mark_played,
+            vod::watched::vod_mark_unplayed
+        ))
         .routes(routes!(
             mylist::my_list,
             mylist::add_to_my_list,

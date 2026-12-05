@@ -435,7 +435,23 @@ export function createMockApi(): MockApi {
     },
     async item(iid) {
       await latency();
-      return need(detail(db, id(iid)), "Item");
+      const d = need(detail(db, id(iid)), "Item");
+      if (d.kind !== "show") return d;
+      // Play's episode (#460), as the server picks it without play times: the episode in
+      // progress, else the one after the last watched; none before the first or after the last.
+      const eps: ItemSummary[] = [];
+      const walk = (n: number) =>
+        db.byId.get(n)!.childIds.forEach((c) => {
+          const r = db.byId.get(c)!;
+          if (r.summary.kind === "episode") eps.push(r.summary);
+          else walk(c);
+        });
+      walk(d.id as number);
+      let last = -1;
+      eps.forEach((e, i) => e.played && (last = i));
+      const going = eps.find((e) => !e.played && (e.progress ?? 0) > 0.005);
+      const up = going ?? (last >= 0 ? eps[last + 1] : undefined);
+      return up ? { ...d, up_next: { ...up } } : d;
     },
     async children(iid) {
       await latency();
