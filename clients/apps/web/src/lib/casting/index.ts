@@ -4,6 +4,7 @@ import { casting, type CastDevice, type CastPlayBody } from "../../api/casting";
 import type { Selected } from "../../api/prefs";
 import { castContext, loadOnReceiver, requestCastSession } from "./chromecast";
 import { watchAirplayRoute, type AirplayElement } from "./airplayRoute";
+import { holdDeployReload } from "../staleBuild";
 
 /**
  * One cast at a time, app-wide. The player (and Live TV) hand in a `CastSource` — how to
@@ -175,6 +176,7 @@ export async function startCast(
   const a: ActiveCast = { target, source, remote, audio, sub, error, busy };
   tracks.set(a, { setAudio, setSub, setError, setBusy });
   setActive(a);
+  holdDeployReload("cast", true); // a reload would drop the remote (#461)
 
   remote.onEnd((r, position) => {
     if (active() !== a) return;
@@ -208,6 +210,7 @@ function finish(a: ActiveCast, r: EndReason, position: number): void {
   }
   a.remote.dispose();
   setActive(undefined);
+  holdDeployReload("cast", false);
   endListeners.forEach((f) => f(a, r, position));
 }
 
