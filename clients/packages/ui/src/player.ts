@@ -124,11 +124,90 @@ export class Emitter {
   }
 }
 
+/** How often `VideoClock` reads `currentTime` while the element plays. */
+export const CLOCK_MS = 250;
+
+/**
+ * Some TV engines play without firing `timeupdate`: the webOS app's native pipeline (#131) and the
+ * LG TV's web browser on hls.js (#468). While the element plays, the clock reads `currentTime`
+ * every `CLOCK_MS` and reports a move no `timeupdate` reported. Where the event fires, the clock
+ * finds nothing new and stays quiet.
+ */
+export class VideoClock {
+  private timer: ReturnType<typeof setInterval> | undefined;
+  /** The last position reported (by the element or the clock). */
+  private last = NaN;
+  private disposed = false;
+
+  constructor(
+    private v: HTMLVideoElement,
+    private hooks: {
+      /** The position moved and nothing had reported it. */
+      move: () => void;
+      /** A poll while meant to be playing found the same position. */
+      still?: () => void;
+    },
+  ) {}
+
+  /** The element reported `t` itself (`timeupdate`). */
+  saw(t: number): void {
+    this.last = t;
+  }
+  start = (): void => {
+    if (this.timer !== undefined || this.disposed) return;
+    this.timer = setInterval(() => this.check(true), CLOCK_MS);
+  };
+  stop = (): void => {
+    clearInterval(this.timer);
+    this.timer = undefined;
+  };
+  /** One read, e.g. after a seek (these engines skip that `timeupdate` too). */
+  check(polled = false): void {
+    const t = this.v.currentTime;
+    if (!Number.isFinite(t)) return;
+    if (t === this.last) {
+      if (polled && !this.v.paused) this.hooks.still?.();
+      return;
+    }
+    this.last = t;
+    this.hooks.move();
+  }
+  dispose(): void {
+    this.disposed = true;
+    this.stop();
+  }
+}
+
+/** What the adapter adds to the shared <video> wiring. */
+interface VideoWiring {
+  /** May take over element errors (return `true` = handled, don't emit). */
+  onMediaError?: () => boolean;
+  /** The clock found a move the element didn't report (no `timeupdate` on this engine). */
+  onClockMove?: () => void;
+  /** The clock found the position unchanged while playing. */
+  onClockStill?: () => void;
+}
+
 /** Standard <video> element → PlayerEventMap wiring (shared by HlsJs and WebOs adapters).
- *  `onMediaError` may take over element errors (return `true` = handled, don't emit). */
-function wireVideoEvents(v: HTMLVideoElement, ev: Emitter, onMediaError?: () => boolean): void {
-  v.addEventListener("timeupdate", () =>
-    ev.emit("timeupdate", { positionSec: v.currentTime, durationSec: v.duration || 0 }));
+ *  Returns the element's `VideoClock`; the adapter disposes of it in `destroy()`. */
+function wireVideoEvents(v: HTMLVideoElement, ev: Emitter, w: VideoWiring = {}): VideoClock {
+  const time = () => ev.emit("timeupdate", { positionSec: v.currentTime, durationSec: v.duration || 0 });
+  const clock = new VideoClock(v, {
+    move: () => {
+      time();
+      w.onClockMove?.();
+    },
+    still: w.onClockStill,
+  });
+  v.addEventListener("timeupdate", () => {
+    clock.saw(v.currentTime);
+    time();
+  });
+  v.addEventListener("play", clock.start);
+  v.addEventListener("playing", clock.start);
+  for (const event of ["pause", "ended", "emptied", "error"]) v.addEventListener(event, clock.stop);
+  v.addEventListener("seeked", () => clock.check());
+  const onMediaError = w.onMediaError;
   v.addEventListener("play", () => ev.emit("play", undefined));
   v.addEventListener("pause", () => ev.emit("pause", undefined));
   v.addEventListener("ended", () => ev.emit("ended", undefined));
@@ -150,6 +229,7 @@ function wireVideoEvents(v: HTMLVideoElement, ev: Emitter, onMediaError?: () => 
     if (onMediaError?.()) return;
     ev.emit("error", { message: v.error?.message ?? "media error", fatal: true });
   });
+  return clock;
 }
 
 /**
@@ -222,11 +302,16 @@ export class HlsJsAdapter implements PlayerAdapter {
   private repeat?: { key: string; since: number; n: number };
   /** Stream info diagnostics (#450); kept across recovery rebuilds, reset on a new source. */
   private diag = new DiagRecorder();
+  private clock: VideoClock;
 
   /** `maxAttempts`: recovery attempts before a fatal `error` (default 8). */
   constructor(private video: HTMLVideoElement, o: { maxAttempts?: number } = {}) {
     this.policy = new RecoveryPolicy({ maxAttempts: o.maxAttempts });
-    wireVideoEvents(video, this.ev, () => this.onElementError());
+    this.clock = wireVideoEvents(video, this.ev, {
+      onMediaError: () => this.onElementError(),
+      // No `timeupdate` on this engine (LG TV browser, #468): the clock's moves count as progress.
+      onClockMove: () => this.onProgress(),
+    });
     video.addEventListener("waiting", () => {
       if (!video.seeking) this.diag.stalled();
       this.armStall();
@@ -653,6 +738,7 @@ export class HlsJsAdapter implements PlayerAdapter {
   }
   destroy(): void {
     this.destroyed = true;
+    this.clock.dispose();
     this.cancelPending();
     this.clearStall();
     clearTimeout(this.refusedTimer);
@@ -684,7 +770,7 @@ function mimeFor(url: string): string | undefined {
 export class WebOsAdapter implements PlayerAdapter {
   private ev = new Emitter();
   private sidecar: HTMLTrackElement[] = [];
-  private clockTimer: ReturnType<typeof setInterval> | undefined;
+  private clock: VideoClock;
   /** The viewer wants it playing, the stream is live, and the stall watchdog (#258). */
   private wantPlay = false;
   private live = false;
@@ -711,7 +797,7 @@ export class WebOsAdapter implements PlayerAdapter {
         return;
       }
       this.failed = true;
-      this.stopClock();
+      this.clock.stop();
       console.warn(`[player] webOS: no progress at ${v.currentTime.toFixed(1)} s for ${(this.live ? STALL_LIVE_MS : STALL_VOD_MS) / 1000} s`);
       this.ev.emit("error", { message: "The stream stopped loading", fatal: true });
     }, this.live ? STALL_LIVE_MS : STALL_VOD_MS);
@@ -722,39 +808,14 @@ export class WebOsAdapter implements PlayerAdapter {
     this.stallTimer = undefined;
   };
 
-  // Some webOS engines advance currentTime without dispatching timeupdate.
-  private startClock = () => {
-    if (this.clockTimer !== undefined) return;
-    let lastPosition = this.video.currentTime;
-    this.clockTimer = setInterval(() => {
-      const { currentTime, duration } = this.video;
-      if (!Number.isFinite(currentTime)) return;
-      if (currentTime === lastPosition) {
-        // Stuck without a `waiting` event: let the watchdog decide (#258).
-        if (!this.video.paused) this.armStall();
-        return;
-      }
-      this.clearStall();
-      lastPosition = currentTime;
-      this.ev.emit("timeupdate", { positionSec: currentTime, durationSec: duration || 0 });
-    }, 250);
-  };
-
-  private stopClock = () => {
-    clearInterval(this.clockTimer);
-    this.clockTimer = undefined;
-  };
-
   constructor(private video: HTMLVideoElement) {
-    wireVideoEvents(video, this.ev);
+    // Some webOS engines advance currentTime without dispatching timeupdate (#131): the clock
+    // reports the moves, and a position stuck without a `waiting` event arms the watchdog (#258).
+    this.clock = wireVideoEvents(video, this.ev, { onClockMove: this.clearStall, onClockStill: this.armStall });
     video.addEventListener("waiting", this.armStall);
     video.addEventListener("stalled", this.armStall);
     for (const event of ["playing", "pause", "ended", "error"]) {
       video.addEventListener(event, this.clearStall);
-    }
-    video.addEventListener("playing", this.startClock);
-    for (const event of ["pause", "ended", "emptied", "error"]) {
-      video.addEventListener(event, this.stopClock);
     }
     const emitTracks = () => this.ev.emit("tracks", this.getTracks());
     video.addEventListener("loadedmetadata", emitTracks);
@@ -804,7 +865,7 @@ export class WebOsAdapter implements PlayerAdapter {
   }
 
   private clearSource(): void {
-    this.stopClock();
+    this.clock.stop();
     const v = this.video;
     v.removeAttribute("src");
     Array.from(v.querySelectorAll("source,track")).forEach((n) => n.remove());
@@ -891,10 +952,7 @@ export class WebOsAdapter implements PlayerAdapter {
     for (const event of ["playing", "pause", "ended", "error"]) {
       this.video.removeEventListener(event, this.clearStall);
     }
-    this.video.removeEventListener("playing", this.startClock);
-    for (const event of ["pause", "ended", "emptied", "error"]) {
-      this.video.removeEventListener(event, this.stopClock);
-    }
+    this.clock.dispose();
     this.clearSource();
     this.video.load();
     this.ev.clear();
