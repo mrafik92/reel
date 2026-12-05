@@ -1768,3 +1768,125 @@ async fn continuation_resumes_iptv_and_advances_across_seasons() {
     let (_, data) = get(&router, &format!("{url}?type=movie")).await;
     assert_eq!(data["unavailable"].as_array().unwrap().len(), 1);
 }
+
+/// Mark watched / unwatched for IPTV movies, episodes and whole series (#460).
+#[tokio::test]
+async fn iptv_titles_and_episodes_are_marked_watched_and_unwatched() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = reel_core::db::connect_url("sqlite::memory:").await.unwrap();
+    let config = reel_core::Config {
+        data_dir: dir.path().into(),
+        ..Default::default()
+    };
+    let st = AppState::new(db.clone(), config);
+    let router = common::authed(&st, app(st.clone())).await;
+    sqlx::raw_sql(
+        "INSERT INTO iptv_sources (id, name, kind, url, enabled) VALUES
+            (1, 'Fixture', 'xtream', 'https://provider.invalid', 1);
+         INSERT INTO vod_movies (id, source_id, stream_id, title, title_norm, runtime_s)
+            VALUES (1, 1, 100, 'Film', 'film', 100);
+         INSERT INTO vod_series (id, source_id, series_id, title, title_norm)
+            VALUES (1, 1, 200, 'Series', 'series');
+         INSERT INTO vod_episodes (id, series_pk, ext_id, season_no, episode_no, title, runtime_s)
+            VALUES (1, 1, 300, 1, 1, 'First', 120), (2, 1, 301, 1, 2, 'Second', 120),
+                   (3, 1, 302, 2, 1, 'Third', 120);",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let cw = "/api/v1/vod/continue-watching";
+    let played = |kind: &'static str| {
+        let db = db.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT item_id FROM vod_watch WHERE kind = ? AND played = 1 ORDER BY item_id",
+            )
+            .bind(kind)
+            .fetch_all(&db)
+            .await
+            .unwrap()
+        }
+    };
+
+    // An episode: Continue watching and the series' Play move to the next one.
+    assert_eq!(
+        send(&router, "POST", "/api/v1/vod/episodes/1/played", None)
+            .await
+            .0,
+        204
+    );
+    assert_eq!(played("episode").await, [1]);
+    let (_, data) = get(&router, cw).await;
+    assert_eq!(data["continue_watching"][0]["play_id"], 2);
+    let (_, s) = get(&router, "/api/v1/vod/series/1").await;
+    assert_eq!(s["up_next_id"], 2);
+    assert_eq!(s["seasons"][0]["episodes"][0]["played"], true);
+    assert_eq!(
+        send(&router, "DELETE", "/api/v1/vod/episodes/1/played", None)
+            .await
+            .0,
+        204
+    );
+    assert!(played("episode").await.is_empty());
+    assert_eq!(get(&router, cw).await.1["continue_watching"], json!([]));
+
+    // The whole series, then back.
+    assert_eq!(
+        send(&router, "POST", "/api/v1/vod/series/1/played", None)
+            .await
+            .0,
+        204
+    );
+    assert_eq!(played("episode").await, [1, 2, 3]);
+    assert!(
+        get(&router, "/api/v1/vod/series/1")
+            .await
+            .1
+            .get("up_next_id")
+            .is_none()
+    );
+    assert_eq!(
+        send(&router, "DELETE", "/api/v1/vod/series/1/played", None)
+            .await
+            .0,
+        204
+    );
+    assert!(played("episode").await.is_empty());
+
+    // A movie.
+    assert_eq!(
+        send(&router, "POST", "/api/v1/vod/movies/1/played", None)
+            .await
+            .0,
+        204
+    );
+    assert_eq!(played("movie").await, [1]);
+    assert_eq!(get(&router, "/api/v1/vod/movies/1").await.1["played"], true);
+    assert_eq!(
+        send(&router, "DELETE", "/api/v1/vod/movies/1/played", None)
+            .await
+            .0,
+        204
+    );
+    assert!(played("movie").await.is_empty());
+
+    // Unknown kinds and ids.
+    assert_eq!(
+        send(&router, "POST", "/api/v1/vod/channels/1/played", None)
+            .await
+            .0,
+        400
+    );
+    assert_eq!(
+        send(&router, "POST", "/api/v1/vod/episodes/99/played", None)
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        send(&router, "POST", "/api/v1/vod/movies/99/played", None)
+            .await
+            .0,
+        404
+    );
+}

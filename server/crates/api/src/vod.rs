@@ -38,6 +38,7 @@ use crate::{
 };
 
 pub mod continuation;
+pub mod watched;
 
 const IMG_TTL: i64 = 2 * 86_400;
 const IMG_QUANTUM: i64 = 86_400;

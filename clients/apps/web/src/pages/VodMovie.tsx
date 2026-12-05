@@ -16,6 +16,7 @@ import { MyListButton } from "../components/MyList";
 import { LibraryRequestButton, useLibraryRequest } from "../components/AddToLibrary";
 import { TcCast, TcText, TvTitleCard } from "../components/TvTitleCard";
 import { TV } from "../lib/mode";
+import { toast } from "../lib/toast";
 
 /** An IPTV film: modeled on the library detail page, played through the provider. */
 export default function VodMovie(): JSX.Element {
@@ -41,7 +42,26 @@ function MovieBody(props: { m: Movie }): JSX.Element {
   const [version, setVersion] = createSignal<VodId>(defaultVersion(m().versions, m().preferred_version_id, m().id));
   const chosen = () => m().versions?.find((v) => String(v.id) === String(version()));
   const runtime = () => chosen()?.runtime_s ?? m().runtime_s;
-  const progress = () => (!m().played && m().progress && m().progress! > 0.005 && m().progress! < 0.97 ? m().progress! : 0);
+  // Mark watched / unwatched (#460) clears the progress either way.
+  const [played, setPlayed] = createSignal(!!m().played);
+  const [marked, setMarked] = createSignal(false);
+  const [savingPlayed, setSavingPlayed] = createSignal(false);
+  const togglePlayed = async () => {
+    if (savingPlayed()) return;
+    const next = !played();
+    setSavingPlayed(true);
+    try {
+      await vod.setPlayed("movies", m().id, next);
+      setPlayed(next);
+      setMarked(true);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn’t update", "error");
+    } finally {
+      setSavingPlayed(false);
+    }
+  };
+  // The server decides when a film is watched (credits or last minute, #460).
+  const progress = () => (!played() && !marked() && m().progress && m().progress! > 0.005 ? m().progress! : 0);
   const resumeAt = () => (progress() && runtime() ? progress() * runtime()! : 0);
   const local = () => m().library_item_id ?? null;
   const reviews = useReviews(() => (m().tmdb_id ? { media: "movie", tmdbId: m().tmdb_id! } : undefined));
@@ -77,6 +97,9 @@ function MovieBody(props: { m: Movie }): JSX.Element {
   const others = () => (
     <>
       <MyListButton item={{ type: "movie", vod_id: m().id }} />
+      <button type="button" class="btn" aria-pressed={played()} aria-disabled={savingPlayed() ? "true" : undefined} onClick={() => void togglePlayed()}>
+        <Icon name={played() ? "eyeoff" : "eye"} /> <span>{played() ? "Mark unwatched" : "Mark watched"}</span>
+      </button>
       {/* Add to library (#420); for a film already there, In library opens its library page. */}
       <LibraryRequestButton r={lib} />
       <VersionPicker versions={m().versions} selected={version()} preferred={m().preferred_version_id} onSelect={setVersion} />
@@ -93,7 +116,7 @@ function MovieBody(props: { m: Movie }): JSX.Element {
       <Show when={runtime()}><span>{formatRuntime(runtime())}</span></Show>
       <Show when={(m().genres ?? []).length}><span>{m().genres!.slice(0, 3).join(" / ")}</span></Show>
       <Show when={chosen()?.container ?? m().container}>{(c) => <span class="badge">{c().toUpperCase()}</span>}</Show>
-      <Show when={m().played}><span class="meta__watched"><Icon name="check" /> Watched</span></Show>
+      <Show when={played()}><span class="meta__watched"><Icon name="check" /> Watched</span></Show>
     </p>
   );
   const ratings = () => <RatingsStrip data={{ ratings: vodRatings(m(), reviews()) }} />;

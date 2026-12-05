@@ -8654,6 +8654,108 @@
         }
       }
     },
+    "/api/v1/vod/{kind}/{id}/played": {
+      "post": {
+        "summary": "Mark an IPTV movie, episode or whole series watched (with the title's other versions).",
+        "operationId": "vod_mark_played",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`movies`, `series` or `episodes`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "VOD movie, series or episode id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked watched"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Mark an IPTV movie, episode or whole series unwatched and forget its progress.",
+        "operationId": "vod_mark_unplayed",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`movies`, `series` or `episodes`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "VOD movie, series or episode id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Marked unwatched"
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/watch/invitable": {
       "get": {
         "summary": "Everyone who can open this title (D6), online people first: display name, online now (a Reel\nsocket open), last seen. The same access rule as opening the title, so accounts with All\nlibraries are listed (#419). You must be able to open it yourself.",

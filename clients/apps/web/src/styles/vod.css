@@ -480,8 +480,33 @@ html[data-input="pointer"] .btn--iptv:focus:not(:hover) {
   text-decoration: none;
   transition: background-color var(--t-fast) var(--ease), transform var(--t) var(--ease-out);
 }
+/* A row and its Mark watched button (#460): the button sits on the row's right end. */
+.epitem {
+  position: relative;
+}
+.epitem > .eprow {
+  padding-right: 4.2rem;
+}
+.eprow__mark {
+  position: absolute;
+  top: 50%;
+  right: 0.8rem;
+  transform: translateY(-50%);
+}
+.eprow__mark .iconbtn--ring {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.eprow__mark[aria-pressed="true"] .iconbtn--ring {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-light);
+}
+.eprow__mark[aria-disabled="true"] {
+  opacity: 0.6;
+}
 /* The divider is inset, so it stays straight under a row's rounded fill. */
-.eprow + .eprow::before {
+.epitem + .epitem > .eprow::before {
   content: "";
   position: absolute;
   top: 0;
@@ -493,8 +518,8 @@ html[data-input="pointer"] .btn--iptv:focus:not(:hover) {
 .eprow.is-next {
   background: var(--fill-row);
 }
-.eprow.is-next::before,
-.eprow.is-next + .eprow::before {
+.epitem.is-next > .eprow::before,
+.epitem.is-next + .epitem > .eprow::before {
   display: none;
 }
 .eprow__index {
@@ -594,7 +619,8 @@ html[data-input="pointer"] .btn--iptv:focus:not(:hover) {
   color: var(--ink-2);
 }
 @media (hover: hover) {
-  .eprow:hover {
+  .eprow:hover,
+  .epitem:hover > .eprow {
     background: var(--fill-row);
   }
   .eprow:hover .eprow__play {
@@ -649,5 +675,17 @@ html.tv .eplist .eprow {
   }
   .eprow__body {
     padding-left: 0.7rem;
+  }
+  .epitem > .eprow {
+    padding-right: 3.4rem;
+  }
+  .eprow__mark {
+    right: 0.2rem;
+    /* 44 px tap target around the 2.2rem ring */
+    padding: 0.2rem;
+  }
+  .eprow__mark .iconbtn--ring {
+    width: 2.2rem;
+    height: 2.2rem;
   }
 }

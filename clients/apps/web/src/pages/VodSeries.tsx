@@ -1,4 +1,5 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show, type JSX } from "solid-js";
+import { createStore } from "solid-js/store";
 import { useLocation, useNavigate } from "@solidjs/router";
 import { Icon, Row, formatRuntime } from "@reel/ui";
 import { vod, type VodEpisode, type VodId, type VodSeason, type VodSeries as Series } from "../api/vod";
@@ -14,6 +15,8 @@ import { TrailerModal } from "../components/Trailer";
 import { SeasonPicker, TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
 import { EpisodeStill } from "../components/EpisodeStill";
+import { EpisodeMark } from "../components/EpisodeMark";
+import { toast } from "../lib/toast";
 import { LibraryRequestButton, SeasonChips, useLibraryRequest } from "../components/AddToLibrary";
 import { TcCast, TcEpisodes, TcSeasons, TcSection, TcText, TvTitleCard } from "../components/TvTitleCard";
 import { TV } from "../lib/mode";
@@ -49,26 +52,66 @@ export default function VodSeries(): JSX.Element {
   );
 }
 
-// The server decides when an episode is watched (in the credits or the last minute, #460).
-const live = (e: VodEpisode) => !e.played && e.progress && e.progress > 0.005;
+/** An episode's watch state as the page shows it: the server's, or a mark made here (#460). */
+interface Watch {
+  played: (e: VodEpisode) => boolean;
+  /** In progress. The server decides when an episode is watched (credits or last minute, #460). */
+  live: (e: VodEpisode) => boolean;
+}
 
 /** Where to pick up: the episode Continue watching resumes (`up_next_id`, #460), else the one
  *  after the last watched, else the start. */
-function nextUp(seasons: VodSeason[], upId?: VodId | null): { season: VodSeason; ep: VodEpisode } | undefined {
+function nextUp(seasons: VodSeason[], w: Watch, upId?: VodId | null): { season: VodSeason; ep: VodEpisode } | undefined {
   const flat: { season: VodSeason; ep: VodEpisode }[] = [];
   seasons.forEach((season) => season.episodes.forEach((ep) => flat.push({ season, ep })));
   if (!flat.length) return undefined;
   const going = upId != null && flat.find((x) => String(x.ep.id) === String(upId));
   if (going) return going;
   let last = -1;
-  flat.forEach((x, i) => x.ep.played && (last = i));
+  flat.forEach((x, i) => w.played(x.ep) && (last = i));
   return flat[last + 1] ?? flat[0];
 }
 
 function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.Element {
   const s = () => props.s;
   const seasons = () => s().seasons.slice().sort((a, b) => a.season_no - b.season_no);
-  const up = createMemo(() => nextUp(seasons(), s().up_next_id));
+  // Marks made on this page (#460): rows keep their place and focus instead of reloading.
+  const [marks, setMarks] = createStore<Record<string, boolean>>({});
+  const w: Watch = {
+    played: (e) => marks[String(e.id)] ?? !!e.played,
+    live: (e) => !(String(e.id) in marks) && !e.played && !!e.progress && e.progress > 0.005,
+  };
+  const live = w.live;
+  const [upId, setUpId] = createSignal(s().up_next_id);
+  const up = createMemo(() => nextUp(seasons(), w, upId()));
+  /** Play's episode after a mark: the server's choice, as Continue watching makes it. */
+  const refreshUp = () =>
+    vod.series(s().id).then(
+      (x) => setUpId(x.up_next_id ?? null),
+      () => undefined,
+    );
+  const markEpisode = async (ep: VodEpisode, next: boolean) => {
+    await vod.setPlayed("episodes", ep.id, next);
+    setMarks(String(ep.id), next);
+    void refreshUp();
+  };
+  const allEpisodes = () => seasons().flatMap((x) => x.episodes);
+  const seriesPlayed = () => allEpisodes().length > 0 && allEpisodes().every(w.played);
+  const [savingSeries, setSavingSeries] = createSignal(false);
+  const markSeries = async () => {
+    if (savingSeries()) return;
+    const next = !seriesPlayed();
+    setSavingSeries(true);
+    try {
+      await vod.setPlayed("series", s().id, next);
+      allEpisodes().forEach((e) => setMarks(String(e.id), next));
+      await refreshUp();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "Couldn’t update", "error");
+    } finally {
+      setSavingSeries(false);
+    }
+  };
   const [seasonNo, setSeasonNo] = createSignal<number>(up()?.season.season_no ?? seasons()[0]?.season_no ?? 1);
   const season = () => seasons().find((x) => x.season_no === seasonNo()) ?? seasons()[0];
   const local = () => s().library_item_id ?? null;
@@ -77,7 +120,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
   const lib = useLibraryRequest(() => ({ media: "tv", tmdbId: s().tmdb_id, title: s().title, year: s().year, libraryItemId: local() }));
   const nEpisodes = () => seasons().reduce((a, x) => a + x.episodes.length, 0);
   const code = (sn: number, en: number) => `S${sn} E${en}`;
-  const started = () => seasons().some((x) => x.episodes.some((e) => e.played || live(e)));
+  const started = () => seasons().some((x) => x.episodes.some((e) => w.played(e) || live(e)));
   const playEp = (_sn: VodSeason, ep: VodEpisode, fromStart = false) =>
     vodPlayHref("episode", ep.id, { series: s().id, fromStart, t: !fromStart && live(ep) && ep.runtime_s ? ep.progress! * ep.runtime_s : 0 });
 
@@ -86,12 +129,12 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
       <Icon name="play" /> <span>Watch from your library</span>
     </a>
   );
-  const upPlay = (u: { season: VodSeason; ep: VodEpisode }) => (
-    <a class={local() ? "btn" : "btn btn--primary btn--lg"} href={playEp(u.season, u.ep)} data-autofocus={local() ? undefined : ""}>
+  const upPlay = (u: () => { season: VodSeason; ep: VodEpisode }) => (
+    <a class={local() ? "btn" : "btn btn--primary btn--lg"} href={playEp(u().season, u().ep)} data-autofocus={local() ? undefined : ""}>
       <Icon name={local() ? "live" : "play"} />
       <span>
-        {live(u.ep) ? "Resume" : started() ? "Continue" : "Play"}{" "}
-        {code(u.season.season_no, u.ep.episode_no)}
+        {live(u().ep) ? "Resume" : started() ? "Continue" : "Play"}{" "}
+        {code(u().season.season_no, u().ep.episode_no)}
       </span>
       <Show when={local()}><small class="btn__aside">on IPTV</small></Show>
     </a>
@@ -100,6 +143,11 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
   const others = () => (
     <>
       <MyListButton item={{ type: "series", vod_id: s().id }} />
+      <Show when={allEpisodes().length}>
+        <button type="button" class="btn" aria-pressed={seriesPlayed()} aria-disabled={savingSeries() ? "true" : undefined} onClick={() => void markSeries()}>
+          <Icon name={seriesPlayed() ? "eyeoff" : "eye"} /> <span>{seriesPlayed() ? "Mark unwatched" : "Mark watched"}</span>
+        </button>
+      </Show>
       {/* Add to library (#420). A series already there opens it with the first button. */}
       <Show when={!local()}>
         <LibraryRequestButton r={lib} />
@@ -159,13 +207,13 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
         meta={meta()}
         ratings={ratings()}
         play={
-          <Show when={local()} fallback={<Show when={up()} fallback={noEpisodes()}>{(u) => upPlay(u())}</Show>}>
+          <Show when={local()} fallback={<Show when={up()} fallback={noEpisodes()}>{(u) => upPlay(u)}</Show>}>
             {libPlay()}
           </Show>
         }
         actions={
           <>
-            <Show when={local() ? up() : undefined}>{(u) => upPlay(u())}</Show>
+            <Show when={local() ? up() : undefined}>{(u) => upPlay(u)}</Show>
             {others()}
           </>
         }
@@ -189,7 +237,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
                   count={sn.episodes.length}
                   initial={Math.max(0, sn.episodes.findIndex((e) => e.id === up()?.ep.id))}
                   label={`Season ${sn.season_no} episodes`}
-                  row={(i) => <EpisodeRow season={sn} ep={sn.episodes[i]!} series={s().backdrop_url} href={playEp(sn, sn.episodes[i]!)} next={up()?.ep.id === sn.episodes[i]!.id} />}
+                  row={(i) => <EpisodeRow season={sn} ep={sn.episodes[i]!} w={w} onMark={markEpisode} series={s().backdrop_url} href={playEp(sn, sn.episodes[i]!)} next={up()?.ep.id === sn.episodes[i]!.id} />}
                 />
               )}
             </Show>
@@ -211,7 +259,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
             {libPlay()}
           </Show>
           <Show when={up()} fallback={noEpisodes()}>
-            {(u) => upPlay(u())}
+            {(u) => upPlay(u)}
           </Show>
           {others()}
         </div>
@@ -246,7 +294,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
             {(sn) => (
               <div class="eplist" data-nav-group role="list" aria-label={`Season ${sn.season_no} episodes`}>
                 <For each={sn.episodes}>
-                  {(ep) => <EpisodeRow season={sn} ep={ep} series={s().backdrop_url} href={playEp(sn, ep)} next={up()?.ep.id === ep.id} />}
+                  {(ep) => <EpisodeRow season={sn} ep={ep} w={w} onMark={markEpisode} series={s().backdrop_url} href={playEp(sn, ep)} next={up()?.ep.id === ep.id} />}
                 </For>
               </div>
             )}
@@ -267,34 +315,45 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
   );
 }
 
-function EpisodeRow(props: { season: VodSeason; ep: VodEpisode; href: string; next: boolean; series?: string | null }): JSX.Element {
+function EpisodeRow(props: {
+  season: VodSeason;
+  ep: VodEpisode;
+  w: Watch;
+  onMark: (ep: VodEpisode, next: boolean) => Promise<void>;
+  href: string;
+  next: boolean;
+  series?: string | null;
+}): JSX.Element {
   const e = () => props.ep;
-  const p = () => (live(e()) ? e().progress! : 0);
+  const played = () => props.w.played(e());
+  const p = () => (props.w.live(e()) ? e().progress! : 0);
   // Providers often name episodes "Episode 4" / "الحلقة 4": show the number once, not twice.
   const generic = () => /^(episode|ep\.?|الحلقة)\s*\d+$/i.test(e().title.trim());
   const left = () => (p() && e().runtime_s ? Math.round(((1 - p()) * e().runtime_s!) / 60) : 0);
   return (
-    <a
-      class="eprow"
-      classList={{ "is-watched": !!e().played, "is-next": props.next }}
-      href={props.href}
-      data-fid={`ve:${e().id}`}
-      data-nav-anchor
-      data-nav-default={props.next ? "" : undefined}
-      role="listitem"
-      aria-label={`Episode ${e().episode_no}${generic() ? "" : ": " + e().title}${e().played ? ", watched" : p() ? `, ${left()} minutes left` : ""}`}
-    >
-      <span class="eprow__index" aria-hidden="true">{e().episode_no}</span>
-      <EpisodeStill src={e().still_url} series={props.series} played={!!e().played} progress={p()} />
-      <div class="eprow__body">
-        <p class="eprow__line">
-          <span class="eprow__title" dir="auto">{generic() ? `Episode ${e().episode_no}` : e().title}</span>
-          <Show when={p()} fallback={<Show when={e().runtime_s}><span class="eprow__runtime">{formatRuntime(e().runtime_s)}</span></Show>}>
-            <span class="eprow__runtime">{left()} min left</span>
-          </Show>
-        </p>
-        <Show when={e().overview}><p class="eprow__overview" dir="auto">{e().overview}</p></Show>
-      </div>
-    </a>
+    <div class="epitem" classList={{ "is-next": props.next }} role="listitem">
+      <a
+        class="eprow"
+        classList={{ "is-watched": played(), "is-next": props.next }}
+        href={props.href}
+        data-fid={`ve:${e().id}`}
+        data-nav-anchor
+        data-nav-default={props.next ? "" : undefined}
+        aria-label={`Episode ${e().episode_no}${generic() ? "" : ": " + e().title}${played() ? ", watched" : p() ? `, ${left()} minutes left` : ""}`}
+      >
+        <span class="eprow__index" aria-hidden="true">{e().episode_no}</span>
+        <EpisodeStill src={e().still_url} series={props.series} played={played()} progress={p()} />
+        <div class="eprow__body">
+          <p class="eprow__line">
+            <span class="eprow__title" dir="auto">{generic() ? `Episode ${e().episode_no}` : e().title}</span>
+            <Show when={p()} fallback={<Show when={e().runtime_s}><span class="eprow__runtime">{formatRuntime(e().runtime_s)}</span></Show>}>
+              <span class="eprow__runtime">{left()} min left</span>
+            </Show>
+          </p>
+          <Show when={e().overview}><p class="eprow__overview" dir="auto">{e().overview}</p></Show>
+        </div>
+      </a>
+      <EpisodeMark played={played()} name={`Episode ${e().episode_no}`} onToggle={(next) => props.onMark(e(), next)} />
+    </div>
   );
 }

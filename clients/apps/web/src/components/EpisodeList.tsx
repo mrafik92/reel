@@ -1,8 +1,9 @@
 import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { formatRuntime, type ItemSummary } from "@reel/ui";
-import { api } from "../api";
+import { api, invalidateLibrary } from "../api";
 import { playHref } from "../lib/links";
 import { TV } from "../lib/mode";
+import { EpisodeMark } from "./EpisodeMark";
 import { EpisodeStill } from "./EpisodeStill";
 import { TcEpisodes } from "./TvTitleCard";
 
@@ -36,6 +37,8 @@ export function EpisodeList(props: {
   nextId?: number;
   /** The show's wide picture, for episodes without a still (#444). */
   series?: string | null;
+  /** An episode was marked watched or unwatched (#460): Play's episode may have changed. */
+  onMarked?: () => void;
 }): JSX.Element {
   if (TV) {
     const eps = props.episodes;
@@ -45,25 +48,35 @@ export function EpisodeList(props: {
         count={eps.length}
         initial={Math.max(0, eps.findIndex((e) => e.id === props.nextId))}
         label="Episodes"
-        row={(i) => <EpisodeRow ep={ep(i)} index={ep(i).episode_no ?? i + 1} next={ep(i).id === props.nextId} series={props.series} />}
+        row={(i) => <EpisodeRow ep={ep(i)} index={ep(i).episode_no ?? i + 1} next={ep(i).id === props.nextId} series={props.series} onMarked={props.onMarked} />}
       />
     );
   }
   return (
     <div class="eplist" data-nav-group role="list" aria-label="Episodes">
       <For each={props.episodes}>
-        {(ep, i) => <EpisodeRow ep={ep} index={ep.episode_no ?? i() + 1} next={ep.id === props.nextId} series={props.series} />}
+        {(ep, i) => <EpisodeRow ep={ep} index={ep.episode_no ?? i() + 1} next={ep.id === props.nextId} series={props.series} onMarked={props.onMarked} />}
       </For>
     </div>
   );
 }
 
-function EpisodeRow(props: { ep: ItemSummary; index: number; next: boolean; series?: string | null }): JSX.Element {
+function EpisodeRow(props: { ep: ItemSummary; index: number; next: boolean; series?: string | null; onMarked?: () => void }): JSX.Element {
   let el!: HTMLAnchorElement;
   const [overview, setOverview] = createSignal("");
+  // Marked here (#460): the row keeps its place and focus; either way its progress is gone.
+  const [played, setPlayed] = createSignal(!!props.ep.played);
+  const [marked, setMarked] = createSignal(false);
   const p = () => {
     const v = props.ep.progress;
-    return v && v > 0.005 && v < 0.995 && !props.ep.played ? v : 0;
+    return v && v > 0.005 && v < 0.995 && !played() && !marked() ? v : 0;
+  };
+  const mark = async (next: boolean) => {
+    await api.setPlayed(props.ep.id, next);
+    setPlayed(next);
+    setMarked(true);
+    invalidateLibrary();
+    props.onMarked?.();
   };
 
   onMount(() => {
@@ -84,26 +97,28 @@ function EpisodeRow(props: { ep: ItemSummary; index: number; next: boolean; seri
   });
 
   return (
-    <a
-      ref={el}
-      class="eprow"
-      classList={{ "is-watched": props.ep.played, "is-next": props.next }}
-      href={playHref(props.ep)}
-      data-fid={props.ep.id}
-      data-nav-anchor
-      data-nav-default={props.next ? "" : undefined}
-      role="listitem"
-      aria-label={`Episode ${props.index}: ${props.ep.title}${props.ep.played ? ", watched" : ""}`}
-    >
-      <span class="eprow__index" aria-hidden="true">{props.index}</span>
-      <EpisodeStill src={props.ep.backdrop_url} series={props.series} played={!!props.ep.played} progress={p()} />
-      <div class="eprow__body">
-        <p class="eprow__line">
-          <span class="eprow__title">{props.ep.title}</span>
-          <Show when={props.ep.runtime_s}><span class="eprow__runtime">{formatRuntime(props.ep.runtime_s)}</span></Show>
-        </p>
-        <Show when={overview()}><p class="eprow__overview">{overview()}</p></Show>
-      </div>
-    </a>
+    <div class="epitem" classList={{ "is-next": props.next }} role="listitem">
+      <a
+        ref={el}
+        class="eprow"
+        classList={{ "is-watched": played(), "is-next": props.next }}
+        href={playHref(props.ep)}
+        data-fid={props.ep.id}
+        data-nav-anchor
+        data-nav-default={props.next ? "" : undefined}
+        aria-label={`Episode ${props.index}: ${props.ep.title}${played() ? ", watched" : ""}`}
+      >
+        <span class="eprow__index" aria-hidden="true">{props.index}</span>
+        <EpisodeStill src={props.ep.backdrop_url} series={props.series} played={played()} progress={p()} />
+        <div class="eprow__body">
+          <p class="eprow__line">
+            <span class="eprow__title">{props.ep.title}</span>
+            <Show when={props.ep.runtime_s}><span class="eprow__runtime">{formatRuntime(props.ep.runtime_s)}</span></Show>
+          </p>
+          <Show when={overview()}><p class="eprow__overview">{overview()}</p></Show>
+        </div>
+      </a>
+      <EpisodeMark played={played()} name={`Episode ${props.index}`} onToggle={mark} />
+    </div>
   );
 }

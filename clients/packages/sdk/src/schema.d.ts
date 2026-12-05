@@ -2720,6 +2720,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vod/{kind}/{id}/played": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark an IPTV movie, episode or whole series watched (with the title's other versions). */
+        post: operations["vod_mark_played"];
+        /** Mark an IPTV movie, episode or whole series unwatched and forget its progress. */
+        delete: operations["vod_mark_unplayed"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/watch/invitable": {
         parameters: {
             query?: never;
@@ -12142,6 +12160,84 @@ export interface operations {
             };
             /** @description Not available on single-connection providers */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_mark_played: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movies`, `series` or `episodes` */
+                kind: string;
+                /** @description VOD movie, series or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Marked watched */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_mark_unplayed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movies`, `series` or `episodes` */
+                kind: string;
+                /** @description VOD movie, series or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Marked unwatched */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

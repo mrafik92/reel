@@ -832,6 +832,10 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(vod::vod_lanes))
         .routes(routes!(vod::continuation::vod_continuation))
         .routes(routes!(
+            vod::watched::vod_mark_played,
+            vod::watched::vod_mark_unplayed
+        ))
+        .routes(routes!(
             mylist::my_list,
             mylist::add_to_my_list,
             mylist::remove_from_my_list

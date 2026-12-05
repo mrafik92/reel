@@ -48,14 +48,14 @@ export default function Item(): JSX.Element {
     <div class="page detail" ref={el}>
       <Show when={!item.error} fallback={<ErrorState error={item.error} onRetry={refetch} />}>
         <Show when={item()} fallback={<DetailSkeleton />}>
-          {(it) => <DetailBody item={it()} onReady={() => setBodyReady(true)} />}
+          {(it) => <DetailBody item={it()} onReady={() => setBodyReady(true)} onChanged={() => void refetch()} />}
         </Show>
       </Show>
     </div>
   );
 }
 
-function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Element {
+function DetailBody(props: { item: ItemDetail; onReady: () => void; onChanged: () => void }): JSX.Element {
   const it = () => props.item;
   const isShow = () => it().kind === "show" || it().kind === "season";
   // "Report a problem" (#144): movies and episodes only.
@@ -141,7 +141,7 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
       setSeasonId((ss.find((s) => s.id === up) ?? ss.find((s) => !s.played) ?? ss[0]!).id);
     }),
   );
-  const [episodes] = createResource(
+  const [episodes, { refetch: refetchEpisodes }] = createResource(
     () => (it().kind === "season" ? it().id : seasonId()),
     (id) => api.children(id),
   );
@@ -161,6 +161,8 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
   const [trailer, setTrailer] = createSignal(false);
   const trailerId = () => (it().kind === "movie" || it().kind === "show" ? it().trailer_youtube_id : null);
   const [played, setPlayedLocal] = createSignal(props.item.played);
+  // Marking episodes can finish (or reopen) the whole show (#460).
+  createEffect(on(() => props.item.played, (p) => setPlayedLocal(p), { defer: true }));
   const [savingPlayed, setSavingPlayed] = createSignal(false);
   const togglePlayed = async () => {
     if (savingPlayed()) return;
@@ -170,6 +172,11 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
     try {
       await api.setPlayed(it().id, next);
       invalidateLibrary();
+      // The episodes and Play's episode follow the show's mark.
+      if (isShow()) {
+        void refetchEpisodes();
+        props.onChanged();
+      }
     } catch (e) {
       setPlayedLocal(!next);
       toast(e instanceof Error ? e.message : "Couldn’t update", "error");
@@ -212,18 +219,18 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
   );
   const noFile = () => <p class="note"><Icon name="alert" /> No playable file for this title yet.</p>;
   const loadingEpisodes = () => <span class="btn btn--primary btn--lg tsheet__play is-disabled"><Icon name="play" /> <span>Loading episodes…</span></span>;
-  const showPlay = (ep: ItemSummary) => (
-    <a class="btn btn--primary btn--lg tsheet__play" href={playHref(ep)} data-autofocus>
+  const showPlay = (ep: () => ItemSummary) => (
+    <a class="btn btn--primary btn--lg tsheet__play" href={playHref(ep())} data-autofocus>
       <Icon name="play" />
-      <span>{epProgress(ep) ? "Resume" : "Play"} {episodeTag(ep)}</span>
-      <Show when={epProgress(ep) && ep.runtime_s}>
-        <small class="btn__aside">{formatRemaining(ep.runtime_s!, epProgress(ep))}</small>
+      <span>{epProgress(ep()) ? "Resume" : "Play"} {episodeTag(ep())}</span>
+      <Show when={epProgress(ep()) && ep().runtime_s}>
+        <small class="btn__aside">{formatRemaining(ep().runtime_s!, epProgress(ep()))}</small>
       </Show>
     </a>
   );
-  const showFromStart = (ep: ItemSummary) => (
-    <Show when={epProgress(ep)}>
-      <RoundAction icon={<Icon name="replay" />} label="From the beginning" href={playHref(ep, { fromStart: true })} />
+  const showFromStart = (ep: () => ItemSummary) => (
+    <Show when={epProgress(ep())}>
+      <RoundAction icon={<Icon name="replay" />} label="From the beginning" href={playHref(ep(), { fromStart: true })} />
     </Show>
   );
   /** The secondary actions every layout has, in order. */
@@ -441,13 +448,13 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
         ratings={<RatingsStrip data={reviews()} />}
         play={
           <Show when={isShow()} fallback={<Show when={file()} fallback={noFile()}>{filmPlay()}</Show>}>
-            <Show when={nextUp()} fallback={loadingEpisodes()}>{(ep) => showPlay(ep())}</Show>
+            <Show when={nextUp()} fallback={loadingEpisodes()}>{(ep) => showPlay(ep)}</Show>
           </Show>
         }
         actions={
           <>
             <Show when={isShow()} fallback={<Show when={file()}>{filmFromStart()}</Show>}>
-              <Show when={nextUp()}>{(ep) => showFromStart(ep())}</Show>
+              <Show when={nextUp()}>{(ep) => showFromStart(ep)}</Show>
             </Show>
             {actions()}
             <Show when={activity()}>
@@ -475,7 +482,7 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
               <TcSeasons seasons={seasonOptions()} selected={seasonId() ?? seasons()![0]!.id} onSelect={(v) => setSeasonId(v)} />
             </Show>
             <Show when={episodes()} fallback={<div class="episodes-loading" />} keyed>
-              {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} series={it().backdrop_url} />}
+              {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} series={it().backdrop_url} onMarked={props.onChanged} />}
             </Show>
           </TcSection>
         </Show>
@@ -510,8 +517,8 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
           <Show when={nextUp()} fallback={loadingEpisodes()}>
             {(ep) => (
               <>
-                {showPlay(ep())}
-                {showFromStart(ep())}
+                {showPlay(ep)}
+                {showFromStart(ep)}
               </>
             )}
           </Show>
@@ -582,7 +589,7 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
             </Show>
           </header>
           <Show when={episodes()} fallback={<div class="episodes-loading" />} keyed>
-            {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} series={it().backdrop_url} />}
+            {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} series={it().backdrop_url} onMarked={props.onChanged} />}
           </Show>
         </section>
       </Show>

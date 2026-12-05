@@ -531,6 +531,26 @@ export function mockVod(): VodApi {
       });
       return out;
     },
+    async setPlayed(what, id, played) {
+      await latency();
+      const mark = (x: { played?: boolean | null; progress?: number | null }) => {
+        x.played = played;
+        x.progress = null;
+      };
+      if (what === "movies") {
+        const m = db.movieById.get(String(id));
+        if (!m) throw new ApiError(404, "Not on your IPTV provider anymore");
+        mark(m);
+      } else if (what === "episodes") {
+        const e = db.episodeById.get(String(id));
+        if (!e) throw new ApiError(404, "This episode isn't on your IPTV provider anymore");
+        mark(e.ep);
+      } else {
+        const s = db.seriesById.get(String(id));
+        if (!s) throw new ApiError(404, "Not on your IPTV provider anymore");
+        s.seasons.forEach((ss) => ss.episodes.forEach(mark));
+      }
+    },
     async play(body) {
       await sleep(380 + Math.random() * 300);
       let title = "";
