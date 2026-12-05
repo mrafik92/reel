@@ -1,6 +1,7 @@
 import "./lib/tvPolyfills";
 import "./lib/startupTiming";
-import { installStaleBuildReload } from "./lib/staleBuild";
+import { installDeployReload, installStaleBuildReload } from "./lib/staleBuild";
+import { onResume } from "./lib/connection";
 import { rememberPoster } from "./lib/posterMotion";
 import { render } from "solid-js/web";
 import { lazy } from "solid-js";
@@ -47,6 +48,8 @@ const DevWatch = lazy(() => import("./pages/DevWatch"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 installStaleBuildReload();
+// #461: an open page (the Google TV app above all) picks up a deploy by itself, never mid-playback.
+installDeployReload({ onResume, hashRouting: HASH_ROUTING });
 
 const root = document.documentElement;
 if (TV) root.classList.add("tv");
