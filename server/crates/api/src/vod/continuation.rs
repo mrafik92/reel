@@ -106,6 +106,25 @@ pub(crate) async fn continuation_rows(
     uid: i64,
     kind: Option<&str>,
 ) -> ApiResult<Vec<SqliteRow>> {
+    rows_for(st, uid, kind, None).await
+}
+
+/// The episode a series' Play picks (#460): the same one Continue watching resumes, or `None`
+/// before the first episode is played and after the last is watched.
+pub(crate) async fn series_up_next(st: &AppState, uid: i64, series: i64) -> ApiResult<Option<i64>> {
+    Ok(rows_for(st, uid, Some("series"), Some(series))
+        .await?
+        .first()
+        .filter(|r| r.get::<i64, _>("recent") == 0)
+        .map(|r| r.get("play_id")))
+}
+
+async fn rows_for(
+    st: &AppState,
+    uid: i64,
+    kind: Option<&str>,
+    series: Option<i64>,
+) -> ApiResult<Vec<SqliteRow>> {
     // Use imported episodes only. This never fetches details from the provider.
     Ok(sqlx::query(
         "WITH activity AS (
@@ -113,7 +132,7 @@ pub(crate) async fn continuation_rows(
                 w.played, w.last_played_at
             FROM vod_watch w JOIN vod_movies m ON m.id = w.item_id
             JOIN iptv_sources src ON src.id = m.source_id
-            WHERE w.user_id = ?1 AND w.kind = 'movie' AND (?2 IS NULL OR ?2 = 'movie')
+            WHERE w.user_id = ?1 AND w.kind = 'movie' AND (?2 IS NULL OR ?2 = 'movie') AND ?4 IS NULL
                 AND (w.position_s > 0 OR w.played = 1)
                 AND src.enabled = 1 AND m.missing = 0 AND m.duplicate = 0
             UNION ALL
@@ -121,6 +140,7 @@ pub(crate) async fn continuation_rows(
             FROM vod_watch w JOIN vod_episodes e ON e.id = w.item_id
             JOIN vod_series s ON s.id = e.series_pk JOIN iptv_sources src ON src.id = s.source_id
             WHERE w.user_id = ?1 AND w.kind = 'episode' AND (?2 IS NULL OR ?2 = 'series')
+                AND (?4 IS NULL OR s.id = ?4)
                 AND (w.position_s > 0 OR w.played = 1)
                 AND src.enabled = 1 AND s.missing = 0 AND s.duplicate = 0
         ), ranked AS (
@@ -167,6 +187,7 @@ pub(crate) async fn continuation_rows(
     .bind(uid)
     .bind(kind)
     .bind(LANE_ITEMS as i64)
+    .bind(series)
     .fetch_all(&st.db)
     .await?)
 }

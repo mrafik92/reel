@@ -136,7 +136,9 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
   createEffect(
     on(seasons, (ss) => {
       if (!ss || !ss.length || seasonId() != null) return;
-      setSeasonId((ss.find((s) => !s.played) ?? ss[0]!).id);
+      // The season of the episode Continue watching resumes (#460), else the first unwatched.
+      const up = it().up_next?.parent_id;
+      setSeasonId((ss.find((s) => s.id === up) ?? ss.find((s) => !s.played) ?? ss[0]!).id);
     }),
   );
   const [episodes] = createResource(
@@ -146,10 +148,14 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
   createEffect(() => {
     if (!isShow() || episodes() || seasons.error || episodes.error || (seasons() && !seasons()!.length)) props.onReady();
   });
+  /** Play: the episode Continue watching resumes (the server's `up_next`, #460) in any season;
+   *  before the first play or after the last episode, the shown season's first unwatched one. */
   const nextUp = createMemo<ItemSummary | undefined>(() => {
     const eps = episodes();
+    const up = it().up_next;
+    if (up) return eps?.find((e) => e.id === up.id) ?? up;
     if (!eps || !eps.length) return undefined;
-    return eps.find((e) => e.progress) ?? eps.find((e) => !e.played) ?? eps[0];
+    return eps.find((e) => !e.played) ?? eps[0];
   });
 
   const [trailer, setTrailer] = createSignal(false);

@@ -75,6 +75,8 @@ export interface VodSeries extends VodCard {
   cast: CastMember[];
   trailer_youtube_id?: string | null;
   seasons: VodSeason[];
+  /** The episode Play picks, the same one Continue watching resumes (#460). */
+  up_next_id?: VodId | null;
 }
 
 export type VodSort = "added" | "rating" | "title" | "year";

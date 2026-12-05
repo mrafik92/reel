@@ -234,6 +234,11 @@ pub struct ItemDetail {
     /// `youtube-nocookie.com`. Absent when TMDB has none or it hasn't been looked up yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trailer_youtube_id: Option<String>,
+    /// Shows: the episode Play picks, the same one Continue watching resumes (#460): the
+    /// episode played last (with `resume_s`), or the next unwatched one once that one is
+    /// watched. Absent before the first episode is played and after the last is watched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub up_next: Option<Box<ItemSummary>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

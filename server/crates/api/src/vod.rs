@@ -348,6 +348,11 @@ pub struct VodSeriesDetail {
     pub backdrop_url: Option<String>,
     pub cast: Vec<CastMember>,
     pub seasons: Vec<VodSeason>,
+    /// The episode Play picks, the same one Continue watching resumes (#460): the episode played
+    /// last, or the next unwatched one once that one is watched. Absent before the first episode
+    /// is played and after the last is watched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub up_next_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -1203,6 +1208,7 @@ pub async fn vod_series_detail(
         backdrop_url: backdrop,
         cast,
         seasons,
+        up_next_id: continuation::series_up_next(&st, u.id(), id).await?,
     }))
 }
 
@@ -1891,7 +1897,8 @@ async fn vod_play_inner(
 /// state, so switching versions keeps your place. Episodes of a version whose season list was
 /// never opened aren't in the catalog yet and are skipped.
 pub(crate) async fn record_progress(st: &AppState, vs: &VodSession, pos: f64) -> ApiResult<()> {
-    let finished = vs.duration_s.is_some_and(|d| d > 0.0 && pos >= d * 0.9);
+    // No credits markers for IPTV: the last minute counts (#460).
+    let finished = crate::watched::finished(pos, vs.duration_s, None);
     const UPSERT: &str = "ON CONFLICT(user_id, kind, item_id) DO UPDATE SET position_s = excluded.position_s, \
          duration_s = COALESCE(excluded.duration_s, duration_s), \
          played = MAX(played, excluded.played), last_played_at = excluded.last_played_at";
@@ -2294,7 +2301,21 @@ mod tests {
         .fetch_one(db)
         .await
         .unwrap();
+        // 100 s left of 6000 isn't watched yet (#460); 50 s left is.
         record_progress(&st, &session("episode", ep2_fr, uid), 5900.0)
+            .await
+            .unwrap();
+        let played: i64 =
+            sqlx::query_scalar("SELECT max(played) FROM vod_watch WHERE kind = 'episode'")
+                .fetch_one(db)
+                .await
+                .unwrap();
+        assert_eq!(played, 0);
+        assert_eq!(
+            continuation::series_up_next(&st, uid, 2).await.unwrap(),
+            Some(ep2_fr)
+        );
+        record_progress(&st, &session("episode", ep2_fr, uid), 5950.0)
             .await
             .unwrap();
         let eps: Vec<(i64, bool)> = sqlx::query_as(
@@ -2306,6 +2327,37 @@ mod tests {
         assert_eq!(
             eps,
             vec![(ep2_en.min(ep2_fr), true), (ep2_en.max(ep2_fr), true)]
+        );
+        // The last episode is watched: nothing left to play.
+        assert_eq!(
+            continuation::series_up_next(&st, uid, 2).await.unwrap(),
+            None
+        );
+        // Going back to episode 1 later makes it the one Play resumes, as in Continue watching.
+        let ep1_fr: i64 = sqlx::query_scalar(
+            "SELECT id FROM vod_episodes WHERE series_pk = 2 AND episode_no = 1",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE vod_watch SET last_played_at = last_played_at - 10 WHERE kind = 'episode'",
+        )
+        .execute(db)
+        .await
+        .unwrap();
+        record_progress(&st, &session("episode", ep1_fr, uid), 300.0)
+            .await
+            .unwrap();
+        assert_eq!(
+            continuation::series_up_next(&st, uid, 2).await.unwrap(),
+            Some(ep1_fr)
+        );
+        assert!(
+            continuation::series_up_next(&st, uid, 1)
+                .await
+                .unwrap()
+                .is_some()
         );
 
         // The last version played becomes the page's preferred one.

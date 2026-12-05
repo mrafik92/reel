@@ -4150,6 +4150,7 @@ export interface components {
              *     `youtube-nocookie.com`. Absent when TMDB has none or it hasn't been looked up yet.
              */
             trailer_youtube_id?: string | null;
+            up_next?: null | components["schemas"]["ItemSummary"];
         };
         /** @enum {string} */
         ItemKind: "movie" | "show" | "season" | "episode";
@@ -6033,6 +6034,13 @@ export interface components {
              */
             preferred_version_id?: number | null;
             seasons: components["schemas"]["VodSeason"][];
+            /**
+             * Format: int64
+             * @description The episode Play picks, the same one Continue watching resumes (#460): the episode played
+             *     last, or the next unwatched one once that one is watched. Absent before the first episode
+             *     is played and after the last is watched.
+             */
+            up_next_id?: number | null;
             /** @description Every version of this show, best first; empty when there's only this one (#137). */
             versions?: components["schemas"]["VodVersion"][];
         };

@@ -49,14 +49,16 @@ export default function VodSeries(): JSX.Element {
   );
 }
 
-const live = (e: VodEpisode) => !e.played && e.progress && e.progress > 0.005 && e.progress < 0.97;
+// The server decides when an episode is watched (in the credits or the last minute, #460).
+const live = (e: VodEpisode) => !e.played && e.progress && e.progress > 0.005;
 
-/** Where to pick up: an episode in progress, else the one after the last watched, else the start. */
-function nextUp(seasons: VodSeason[]): { season: VodSeason; ep: VodEpisode } | undefined {
+/** Where to pick up: the episode Continue watching resumes (`up_next_id`, #460), else the one
+ *  after the last watched, else the start. */
+function nextUp(seasons: VodSeason[], upId?: VodId | null): { season: VodSeason; ep: VodEpisode } | undefined {
   const flat: { season: VodSeason; ep: VodEpisode }[] = [];
   seasons.forEach((season) => season.episodes.forEach((ep) => flat.push({ season, ep })));
   if (!flat.length) return undefined;
-  const going = flat.find((x) => live(x.ep));
+  const going = upId != null && flat.find((x) => String(x.ep.id) === String(upId));
   if (going) return going;
   let last = -1;
   flat.forEach((x, i) => x.ep.played && (last = i));
@@ -66,7 +68,7 @@ function nextUp(seasons: VodSeason[]): { season: VodSeason; ep: VodEpisode } | u
 function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.Element {
   const s = () => props.s;
   const seasons = () => s().seasons.slice().sort((a, b) => a.season_no - b.season_no);
-  const up = createMemo(() => nextUp(seasons()));
+  const up = createMemo(() => nextUp(seasons(), s().up_next_id));
   const [seasonNo, setSeasonNo] = createSignal<number>(up()?.season.season_no ?? seasons()[0]?.season_no ?? 1);
   const season = () => seasons().find((x) => x.season_no === seasonNo()) ?? seasons()[0];
   const local = () => s().library_item_id ?? null;
