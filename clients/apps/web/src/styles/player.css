@@ -876,20 +876,6 @@ html.tv .pc__bottom {
     display: none;
   }
 }
-/* …with words next to the icons once the row has room for them (most phones on their side) */
-@media (min-width: 700px) and (max-width: 760px), (min-width: 700px) and (max-height: 500px) {
-  html:not(.tv) .pc .pc__side--end > .ctl.has-text {
-    width: auto;
-    padding: 0 0.8rem 0 0.6rem;
-  }
-  html:not(.tv) .pc__side--end > .ctl.has-text .ctl__text {
-    display: inline;
-  }
-  html:not(.tv) .pc__side--end > .ctl.has-badge .ctl__text {
-    margin-left: 0.45rem;
-  }
-}
-
 /* Skip intro / credits (#23): a labelled pill above the timeline, at the right. It fades with the
    controls; the doubled class outranks the phone sizes for round buttons. */
 .pc__skip {

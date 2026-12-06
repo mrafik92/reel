@@ -1292,7 +1292,6 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         icon={episode ? "list" : "info"}
         label={episode ? "Episodes" : "Details"}
         hint={episode ? series() : undefined}
-        text={episode ? "Episodes" : "Details"}
         onClick={openTitle}
       />
     );
@@ -1901,7 +1900,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
             {/* Every item has a fixed width and Next sits in the same row, so nothing can slide under it (#264). */}
             <div class="pc__side pc__side--end">
               <Show when={nextEp()}>
-                {(n) => <CtlButton class="pc__next" icon="next" label={`Next: ${episodeCode(n())}`} text="Next episode" onClick={playNext} />}
+                {(n) => <CtlButton class="pc__next" icon="next" label={`Next: ${episodeCode(n())}`} onClick={playNext} />}
               </Show>
               {/* The series' or the movie's page (#456): a fixed-width icon like the other actions (A84). */}
               <Show when={titlePage()}>{titleButton()}</Show>
@@ -1910,7 +1909,6 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                 icon="tracks"
                 label="Audio & subtitles"
                 hint={tracksHint()}
-                text="Audio & subtitles"
                 active={sub() >= 0}
                 disabled={audioList().length < 2 && !subList().length}
                 onClick={() => setPicker("tracks")}
@@ -1922,7 +1920,6 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                   badge={qualityBadge()}
                   label="Quality"
                   hint={`${QUALITY_NAME[quality()]}${playingQuality() && playingQuality() !== quality() ? `, playing ${QUALITY_NAME[playingQuality()!]}` : ""}`}
-                  text="Quality"
                   onClick={() => session() && setQualitySheet(true)}
                 />
               </Show>
@@ -1939,7 +1936,6 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                   icon="speed"
                   label="Playback speed"
                   hint={speed() !== 1 ? `${speed()}×` : undefined}
-                  text={speed() !== 1 ? `${speed()}×` : "Speed"}
                   active={speed() !== 1}
                   onClick={() => setSpeedSheet(true)}
                 />

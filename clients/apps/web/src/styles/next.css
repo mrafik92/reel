@@ -950,6 +950,8 @@ html.tv .bb__step {
 
   /* The top: the logo left, search and the profile right, clear of the notch either side. */
   html:not(.tv) .nexthome .home__phonebar {
+    /* Above the source switch on Shows and Movies (#471): its top padding sits under this bar. */
+    z-index: 3;
     /* Its height is the bar's own; the inset comes on top (border-box). */
     height: calc(3.5rem + env(safe-area-inset-top));
     padding-right: calc(var(--gutter) - 0.6rem);
