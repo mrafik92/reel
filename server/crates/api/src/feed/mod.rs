@@ -571,10 +571,10 @@ pub(crate) struct Plan {
 
 /// A title the user played or started, and the latest activity.
 #[derive(Debug, Clone, Copy, Default)]
-struct Seen {
+pub(crate) struct Seen {
     /// The film played to the end, or an episode of the series did.
-    finished: bool,
-    last: i64,
+    pub finished: bool,
+    pub last: i64,
 }
 
 fn now_s() -> i64 {
@@ -1085,7 +1085,11 @@ async fn episode_details(st: &AppState, out: &mut [(u32, Cont)]) -> ApiResult<()
 }
 
 /// Titles the user played or started (library and IPTV), with the latest activity.
-async fn history(st: &AppState, uid: i64, cat: &Catalog) -> ApiResult<HashMap<u32, Seen>> {
+pub(crate) async fn history(
+    st: &AppState,
+    uid: i64,
+    cat: &Catalog,
+) -> ApiResult<HashMap<u32, Seen>> {
     let mut seen: HashMap<u32, Seen> = HashMap::new();
     let mut note = |idx: u32, finished: bool, last: i64| {
         let s = seen.entry(idx).or_default();

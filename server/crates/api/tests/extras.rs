@@ -1043,3 +1043,233 @@ async fn discover_cards_link_only_library_items_the_viewer_can_open() {
     assert_eq!(person(alice.clone()).await["library_item_id"], 7);
     assert_eq!(detail(e.admin.clone()).await["library_item_id"], 5);
 }
+
+fn page(items: Vec<Value>) -> Value {
+    json!({"page": 1, "total_pages": 1, "total_results": items.len(), "results": items})
+}
+
+fn item(id: i64, media: Option<&str>) -> Value {
+    let mut v = json!({"id": id, "title": format!("T{id}"), "name": format!("T{id}"),
+        "release_date": "2026-11-01", "poster_path": format!("/p{id}.jpg"), "popularity": 100.0 - id as f64});
+    if let Some(m) = media {
+        v["media_type"] = json!(m);
+    }
+    v
+}
+
+fn lane_ids(v: &Value) -> Vec<String> {
+    v["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+fn lane<'a>(v: &'a Value, id: &str) -> &'a Value {
+    v["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == id)
+        .unwrap_or_else(|| panic!("no lane {id} in {v}"))
+}
+
+fn tmdb_ids(l: &Value) -> Vec<i64> {
+    l["cards"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["tmdb_id"].as_i64().unwrap())
+        .collect()
+}
+
+/// #474: lanes from TMDB, Trakt and the IPTV catalog, in order, each title once; failing
+/// sources are left out, and short lanes too.
+#[tokio::test]
+async fn discover_lanes_in_order_each_title_once() {
+    let tmdb = MockServer::start().await;
+    // a person and a title without a poster are never cards
+    let mut week: Vec<Value> = (1..=8).map(|i| item(i, Some("movie"))).collect();
+    week.push(json!({"id": 99, "media_type": "person", "name": "Someone"}));
+    week.push(json!({"id": 98, "media_type": "movie", "title": "No poster"}));
+    tmdb_json(&tmdb, "/trending/all/week", page(week)).await;
+    // the first four already trend this week: only 11–17 are left
+    let day: Vec<Value> = (1..=4)
+        .chain(11..=17)
+        .map(|i| item(i, Some("movie")))
+        .collect();
+    tmdb_json(&tmdb, "/trending/all/day", page(day)).await;
+    // Netflix: films 21–24 and series 21–22 (same TMDB ids, other kind: not duplicates)
+    for (p, ids) in [("/discover/movie", 21..=24), ("/discover/tv", 21..=22)] {
+        Mock::given(method("GET"))
+            .and(path(p))
+            .and(query_param("with_watch_providers", "8"))
+            .and(query_param("watch_region", "US"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(page(ids.map(|i| item(i, None)).collect())),
+            )
+            .mount(&tmdb)
+            .await;
+    }
+    // Apple TV+: only films shown above → too short, left out
+    for (p, ids) in [("/discover/movie", 1..9), ("/discover/tv", 1..1)] {
+        Mock::given(method("GET"))
+            .and(path(p))
+            .and(query_param("with_watch_providers", "350"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(page(ids.map(|i| item(i, None)).collect())),
+            )
+            .mount(&tmdb)
+            .await;
+    }
+    // Trakt trending films 31–36, looked up on TMDB one by one
+    for i in 31..=36 {
+        tmdb_json(&tmdb, &format!("/movie/{i}"), item(i, None)).await;
+    }
+    // IPTV additions: 41–46 newest first, 1 (trending already), 50 (in the library)
+    for i in (41..=46).chain([1, 50]) {
+        tmdb_json(&tmdb, &format!("/movie/{i}"), item(i, None)).await;
+    }
+    let trakt = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/movies/trending"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!(
+                (31..=36)
+                    .map(|i| json!({"watchers": 5, "movie": {"title": "x", "ids": {"tmdb": i}}}))
+                    .collect::<Vec<_>>()
+            )))
+        .mount(&trakt)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/shows/trending"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&trakt)
+        .await;
+    // everything else (other services, on the air, cinemas, anticipated, …) answers 404
+
+    let e = env(&tmdb, None, Some(&trakt)).await;
+    let db = &e.state.db;
+    sqlx::raw_sql(
+        "INSERT INTO libraries (id, name, kind) VALUES (1, 'Movies', 'movies');
+         INSERT INTO media_items (id, library_id, kind, title, tmdb_id) VALUES (5, 1, 'movie', 'T50', 50);
+         INSERT INTO media_files (item_id, path, size, mtime) VALUES (5, '/m/t50.mkv', 1, 1);
+         INSERT INTO iptv_sources (id, name, kind, url, enabled) VALUES (1, 'P', 'xtream', 'https://p.invalid', 1);
+         INSERT INTO vod_movies (source_id, stream_id, title, title_norm, tmdb_id, added_at) VALUES
+           (1, 141, 'T41', 't41', 41, 1000), (1, 142, 'T42', 't42', 42, 900), (1, 143, 'T43', 't43', 43, 800),
+           (1, 144, 'T44', 't44', 44, 700), (1, 145, 'T45', 't45', 45, 600), (1, 146, 'T46', 't46', 46, 500),
+           (1, 101, 'T1', 't1', 1, 2000), (1, 150, 'T50', 't50', 50, 3000),
+           (1, 160, 'Old', 'old', 60, NULL), (1, 170, 'No id', 'no id', NULL, 4000);",
+    )
+    .execute(db)
+    .await
+    .unwrap();
+
+    let (s, v) = get(&e.admin, "/api/v1/discover/lanes").await;
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(
+        lane_ids(&v),
+        [
+            "trending-week",
+            "trending-day",
+            "trakt-trending",
+            "service-netflix",
+            "iptv-new"
+        ],
+        "{v}"
+    );
+    assert_eq!(
+        tmdb_ids(lane(&v, "trending-week")),
+        (1..=8).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        tmdb_ids(lane(&v, "trending-day")),
+        (11..=17).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        tmdb_ids(lane(&v, "trakt-trending")),
+        (31..=36).collect::<Vec<_>>()
+    );
+    let netflix = lane(&v, "service-netflix");
+    assert_eq!(netflix["title"], "New on Netflix");
+    assert_eq!(netflix["source"], "tmdb");
+    assert_eq!(netflix["cards"].as_array().unwrap().len(), 6);
+    let iptv = lane(&v, "iptv-new");
+    assert_eq!(iptv["source"], "iptv");
+    // newest first; T1 shown above, T50 already in the library
+    assert_eq!(tmdb_ids(iptv), (41..=46).collect::<Vec<_>>());
+    assert!(iptv["cards"][0]["vod_movie_id"].is_i64(), "{iptv}");
+    assert_eq!(lane(&v, "trakt-trending")["source"], "trakt");
+
+    // no title twice
+    let mut seen = std::collections::HashSet::new();
+    for l in v["lanes"].as_array().unwrap() {
+        for c in l["cards"].as_array().unwrap() {
+            assert!(
+                seen.insert((c["media_type"].to_string(), c["tmdb_id"].as_i64())),
+                "{c} twice"
+            );
+        }
+    }
+
+    // a user without IPTV access gets no IPTV lane
+    let (alice, _) = user_app(&e, "alice", vec![1]).await;
+    let (_, v) = get(&alice, "/api/v1/discover/lanes").await;
+    assert!(lane_ids(&v).contains(&"iptv-new".to_string()), "{v}");
+    sqlx::query("UPDATE users SET vod_access = 0 WHERE username = 'alice'")
+        .execute(db)
+        .await
+        .unwrap();
+    let (_, v) = get(&alice, "/api/v1/discover/lanes").await;
+    assert!(!lane_ids(&v).contains(&"iptv-new".to_string()), "{v}");
+}
+
+/// #474: without Trakt there are no Trakt lanes; the viewer's finished titles seed
+/// "Because you watched".
+#[tokio::test]
+async fn discover_lanes_without_trakt_and_because_you_watched() {
+    let tmdb = MockServer::start().await;
+    tmdb_json(
+        &tmdb,
+        "/trending/all/week",
+        page((1..=3).map(|i| item(i, Some("movie"))).collect()),
+    )
+    .await;
+    tmdb_json(
+        &tmdb,
+        "/movie/10/recommendations",
+        page((61..=68).map(|i| item(i, None)).collect()),
+    )
+    .await;
+    let e = env(&tmdb, None, None).await;
+    sqlx::raw_sql(
+        "INSERT INTO libraries (id, name, kind) VALUES (1, 'Movies', 'movies');
+         INSERT INTO media_items (id, library_id, kind, title, tmdb_id) VALUES (5, 1, 'movie', 'Heat', 10);
+         INSERT INTO media_files (item_id, path, size, mtime) VALUES (5, '/m/heat.mkv', 1, 1);",
+    )
+    .execute(&e.state.db)
+    .await
+    .unwrap();
+    let admin_id: i64 = sqlx::query_scalar("SELECT id FROM users ORDER BY id LIMIT 1")
+        .fetch_one(&e.state.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO watch_state (user_id, item_id, position_s, played, last_played_at) VALUES (?, 5, 0, 1, 100)",
+    )
+    .bind(admin_id)
+    .execute(&e.state.db)
+    .await
+    .unwrap();
+
+    let (s, v) = get(&e.admin, "/api/v1/discover/lanes").await;
+    assert_eq!(s, 200, "{v}");
+    // trending this week shows even when short
+    assert_eq!(lane_ids(&v), ["trending-week", "because-movie-10"], "{v}");
+    let b = lane(&v, "because-movie-10");
+    assert_eq!(b["title"], "Because you watched Heat");
+    assert_eq!(b["source"], "for_you");
+    assert_eq!(tmdb_ids(b), (61..=68).collect::<Vec<_>>());
+}

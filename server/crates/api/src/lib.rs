@@ -5,6 +5,7 @@ mod browse;
 pub mod cast;
 mod debug_reports;
 pub mod device_link;
+mod discover_lanes;
 pub mod dto;
 pub mod enrich;
 pub mod error;
@@ -812,6 +813,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(playback::mark_played, playback::mark_unplayed))
         .routes(routes!(routes::image_tmdb))
         .routes(routes!(requests::discover_search))
+        .routes(routes!(discover_lanes::discover_lanes))
         .routes(routes!(requests::discover_list))
         .routes(routes!(requests::discover_detail))
         .routes(routes!(requests::list_requests, requests::create_request))

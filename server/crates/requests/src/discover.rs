@@ -126,7 +126,9 @@ impl Discovery {
         RequestsService { s: self.s.clone() }
     }
 
-    async fn cards(
+    /// Cards for TMDB list items, with availability, live progress and IPTV twins. Items without a
+    /// `media_type` take `default_type` (and are skipped when that is `None`).
+    pub async fn cards(
         &self,
         results: Vec<SearchResult>,
         default_type: Option<MediaType>,

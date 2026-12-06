@@ -140,6 +140,8 @@ pub struct TraktClient {
     http: reqwest::Client,
     base: String,
     client_id: String,
+    /// Discover lists (`/movies/trending`, …) by path, shared between clones (#474).
+    lists: std::sync::Arc<dashmap::DashMap<String, (std::time::Instant, Vec<i64>)>>,
 }
 
 struct TraktTitle {
@@ -156,7 +158,47 @@ impl TraktClient {
             http: http(),
             base: base.into().trim_end_matches('/').to_string(),
             client_id: client_id.into(),
+            lists: Default::default(),
         }
+    }
+
+    /// TMDB ids of a Trakt list, in Trakt's order: `list` is `trending`, `anticipated`,
+    /// `popular`, … Cached for `ttl`; titles Trakt has no TMDB id for are skipped.
+    pub async fn list(
+        &self,
+        media: MediaType,
+        list: &str,
+        limit: usize,
+        ttl: Duration,
+    ) -> Result<Vec<i64>> {
+        let (ty, plural) = match media {
+            MediaType::Movie => ("movie", "movies"),
+            MediaType::Tv => ("show", "shows"),
+        };
+        let path = format!("/{plural}/{list}");
+        let key = format!("{path}?{limit}");
+        if let Some(hit) = self.lists.get(&key)
+            && hit.0.elapsed() < ttl
+        {
+            return Ok(hit.1.clone());
+        }
+        let v = self.get(&path, &[("limit", limit.to_string())]).await?;
+        let ids: Vec<i64> = v
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    // `trending` / `anticipated` wrap the title; `popular` doesn't.
+                    .filter_map(|it| {
+                        it[ty]["ids"]["tmdb"]
+                            .as_i64()
+                            .or(it["ids"]["tmdb"].as_i64())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.lists
+            .insert(key, (std::time::Instant::now(), ids.clone()));
+        Ok(ids)
     }
 
     async fn get(&self, path: &str, q: &[(&str, String)]) -> Result<serde_json::Value> {

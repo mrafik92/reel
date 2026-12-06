@@ -3446,6 +3446,34 @@
         }
       }
     },
+    "/api/v1/discover/lanes": {
+      "get": {
+        "summary": "Discover's lanes for this viewer, in order, each title once.",
+        "operationId": "discover_lanes",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoverLanesDto"
+                }
+              }
+            }
+          },
+          "424": {
+            "description": "TMDB not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/discover/search": {
       "get": {
         "summary": "Search TMDB; every card carries an availability badge and live download progress.",
@@ -11840,6 +11868,47 @@
           }
         }
       },
+      "DiscoverLaneDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "source",
+          "cards"
+        ],
+        "properties": {
+          "cards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverCardDto"
+            }
+          },
+          "id": {
+            "type": "string",
+            "description": "Stable id, e.g. `trending-week`, `service-netflix`, `because-movie-603`."
+          },
+          "source": {
+            "$ref": "#/components/schemas/LaneSource"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "DiscoverLanesDto": {
+        "type": "object",
+        "required": [
+          "lanes"
+        ],
+        "properties": {
+          "lanes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DiscoverLaneDto"
+            }
+          }
+        }
+      },
       "DiscoverPageDto": {
         "type": "object",
         "required": [
@@ -13635,6 +13704,16 @@
           "new",
           "genre",
           "rediscover"
+        ]
+      },
+      "LaneSource": {
+        "type": "string",
+        "description": "Where a lane's titles come from (the small tag next to its heading).",
+        "enum": [
+          "tmdb",
+          "trakt",
+          "iptv",
+          "for_you"
         ]
       },
       "Library": {

@@ -5,7 +5,7 @@ import { http } from "./http";
 import type {
   AdminSession, ArrProfiles, ArrServer, CreateArrServer, CreateDownloadClient, CreateInvite, CreateLibrary,
   CreateNotification, CreateRequest, CreateUser, DecideRequest, DecideResponse, DiscoverCard, DiscoverDetail,
-  DiscoverList, DiscoverPage, DownloadClient, HwAccelStatus, InviteDto, InviteInfo, LoginResponse, Me, MediaType,
+  DiscoverLanes, DiscoverList, DiscoverPage, DownloadClient, HwAccelStatus, InviteDto, InviteInfo, LoginResponse, Me, MediaType,
   NotificationTarget, PatchUser, ProgressDto, RequestDto, RequestState, SetupStatus, UpdateArrServer, UserDto,
   DiscoverDetailWithCast, PersonDetail, Reviews, DownloadItem, GenreCount, LibraryFilters, BrowseLane, SearchAll,
   CreateOidcProvider, LinkedIdentity, LoginOptions, OidcProviderAdmin, OidcProviderPublic, PatchOidcProvider,
@@ -139,6 +139,8 @@ export interface Api {
 
   // Discover & requests
   discover(list: DiscoverList, media?: "movie" | "tv" | "all", page?: number): Promise<DiscoverPage>;
+  /** Discover's lanes in order, each title once (#474). */
+  discoverLanes(): Promise<DiscoverLanes>;
   discoverSearch(q: string, media?: "movie" | "tv" | "all"): Promise<DiscoverCard[]>;
   discoverDetail(media: MediaType, tmdbId: number): Promise<DiscoverDetailWithCast>;
   /** Person + filmography (newest first), each credit with availability. */
@@ -283,6 +285,7 @@ const httpApi: Api = {
   saveDebugReport: (sid, client) => http.post(`/playback/${encodeURIComponent(sid)}/debug-report`, { client }),
 
   discover: (list, media = "all", page = 1) => http.get(`/discover/${list}`, { media, page }),
+  discoverLanes: () => http.get("/discover/lanes"),
   discoverSearch: (q, media = "all") => http.get("/discover/search", { q, media }),
   discoverDetail: (media, id) => http.get(`/discover/${media}/${id}`),
   person: (id) => http.get(`/people/${id}`),
@@ -365,7 +368,7 @@ export function invalidate(prefix = ""): void {
 const READS: Partial<Record<keyof Api, number>> = {
   libraries: TTL, libraryItems: TTL, item: TTL, children: TTL, home: TTL, search: TTL,
   genres: 5 * 60_000, browseLanes: 60_000, searchAll: 60_000,
-  discover: 5 * 60_000, discoverDetail: 5 * 60_000, discoverSearch: 60_000,
+  discover: 5 * 60_000, discoverLanes: 2 * 60_000, discoverDetail: 5 * 60_000, discoverSearch: 60_000,
   person: 10 * 60_000, reviews: 30 * 60_000, itemReports: 10_000,
 };
 

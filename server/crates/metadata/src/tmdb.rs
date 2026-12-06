@@ -564,6 +564,28 @@ impl TmdbClient {
         .await
     }
 
+    /// Any TMDB list endpoint (`/trending/all/day`, `/movie/now_playing`, `/discover/movie`, …)
+    /// with its query, cached for `ttl` (Discover lanes, #474).
+    pub async fn list_cached(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+        ttl: Duration,
+    ) -> Result<Paged<SearchResult>> {
+        self.get_cached_for(path, params, ttl).await
+    }
+
+    /// A film's or series' basics (`/movie/{id}`, `/tv/{id}` without extras) as a list item, for
+    /// lanes that only know TMDB ids (Trakt, the IPTV catalog). Cached 24 h.
+    pub async fn title_cached(&self, tv: bool, id: i64) -> Result<SearchResult> {
+        let kind = if tv { "tv" } else { "movie" };
+        let mut r: SearchResult = self
+            .get_cached_for(&format!("/{kind}/{id}"), &[], Duration::from_secs(86_400))
+            .await?;
+        r.media_type = Some(kind.into());
+        Ok(r)
+    }
+
     /// [`Self::trending_week_cached`] if it is cached; never sends a request.
     pub fn trending_week_if_cached(&self, tv: bool) -> Option<Paged<SearchResult>> {
         let kind = if tv { "tv" } else { "movie" };
