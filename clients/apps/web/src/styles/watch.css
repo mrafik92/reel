@@ -886,7 +886,7 @@ html:not(.tv) .player__stage.is-room-split .wt-wait__title {
     margin: 0.8rem 0;
   }
 }
-/* Words next to the Room button once the row has room for them, as Next has. */
+/* Words next to the Room button on desktop and TV. */
 .pc .pc__side--end > .ctl.pc__room {
   width: auto;
   padding: 0 0.9rem 0 0.7rem;
@@ -894,6 +894,16 @@ html:not(.tv) .player__stage.is-room-split .wt-wait__title {
 .pc .pc__room .ctl__text {
   display: inline;
   margin-left: 0.45rem;
+}
+/* Phones show icons only in the player row, Room included (#471). */
+@media (max-width: 760px), (max-height: 500px) {
+  html:not(.tv) .pc .pc__side--end > .ctl.pc__room {
+    width: 3rem;
+    padding: 0;
+  }
+  html:not(.tv) .pc .pc__room .ctl__text {
+    display: none;
+  }
 }
 .pc .pc__room.is-active {
   background: #fff;
