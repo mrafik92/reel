@@ -25,17 +25,16 @@ export function useDiscoverSheet() {
 const CHOICE_ICON: Record<ChoiceKind, IconName> = { play: "play", iptv: "live", retry: "retry", add: "plus", info: "info" };
 
 /**
- * A TMDB card wired to the global progress store and request actions. One focus stop (#496):
- * OK opens a small menu with Play now on IPTV, Request/Add, Play, Retry and More info.
+ * The Discover menu for one title (#496), with its live state: what to offer, the status line, and what
+ * each choice does. Opened by a card's poster, or by the TV focus card (#504). `onOpen` shows the title page.
  */
-export function DiscoverTile(props: { card: DiscoverCard; onOpen: (c: DiscoverCard) => void; autofocus?: boolean; subtitle?: string }): JSX.Element {
+export function DiscoverCardMenu(props: { card: DiscoverCard; anchor: HTMLElement; onOpen: (c: DiscoverCard) => void; onClose: () => void }): JSX.Element {
   const actions = useRequestActions();
   const navigate = useNavigate();
   // Reel request progress, else raw Radarr/Sonarr queue activity for this title.
   const dl = () => progressFor(props.card.tmdb_id);
   const twin = () => vodTwin(props.card);
   const busy = () => isBusy(props.card.media_type, props.card.tmdb_id);
-  const [anchor, setAnchor] = createSignal<HTMLElement>();
 
   const choices = () =>
     discoverChoices({
@@ -48,46 +47,59 @@ export function DiscoverTile(props: { card: DiscoverCard; onOpen: (c: DiscoverCa
       busy: busy(),
     });
 
-  /** What the request is doing, or the title's availability, for the menu's status line. */
-  const note = (): string | undefined => {
-    const d = dl();
-    if (d && d.state !== "available") {
-      const pct = d.state === "downloading" || d.state === "stalled" ? ` ${Math.floor(d.progress * 100)}%` : "";
-      return RING_LABEL[d.state] + pct;
-    }
-    if (d?.state === "available" || props.card.status === "available") return "In your library";
-    if (props.card.status === "partially") return "Partly in your library";
-    if (props.card.status === "requested") return "Requested";
-    return undefined;
-  };
-
   const pick = (k: ChoiceKind) => {
+    // Read everything first: closing unmounts the menu, and the card may come from the opener's state.
     const c = props.card;
+    const iptv = twin();
+    const requestId = dl()?.request_id;
+    const onOpen = props.onOpen;
     if (k === "add" && busy()) return;
     // Close first: the menu hands focus back to the card, and a sheet opened next returns there.
-    setAnchor(undefined);
+    props.onClose();
     if (k === "play") void actions.play(c);
-    else if (k === "iptv" && twin()) navigate(toPath(twin()!));
-    else if (k === "retry" && dl()?.request_id) void actions.retry(dl()!.request_id, c.title);
+    else if (k === "iptv" && iptv) navigate(toPath(iptv));
+    else if (k === "retry" && requestId) void actions.retry(requestId, c.title);
     // Partly-available series open the sheet to pick the missing seasons.
-    else if (k === "add") c.media_type === "tv" && c.status === "partially" ? props.onOpen(c) : void actions.add(c);
-    else props.onOpen(c);
+    else if (k === "add") c.media_type === "tv" && c.status === "partially" ? onOpen(c) : void actions.add(c);
+    else onOpen(c);
   };
 
+  return <DiscoverMenu card={props.card} anchor={props.anchor} choices={choices()} note={discoverNote(props.card)} onPick={pick} onClose={props.onClose} />;
+}
+
+/** What the request is doing, or the title's availability: the menu's status line and the TV poster chip. */
+export function discoverNote(card: DiscoverCard): string | undefined {
+  const d = progressFor(card.tmdb_id);
+  if (d && d.state !== "available") {
+    const pct = d.state === "downloading" || d.state === "stalled" ? ` ${Math.floor(d.progress * 100)}%` : "";
+    return RING_LABEL[d.state] + pct;
+  }
+  if (d?.state === "available" || card.status === "available") return "In your library";
+  if (card.status === "partially") return "Partly in your library";
+  if (card.status === "requested") return "Requested";
+  return undefined;
+}
+
+/**
+ * A TMDB card wired to the global progress store and request actions. One focus stop (#496):
+ * OK opens a small menu with Play now on IPTV, Request/Add, Play, Retry and More info.
+ */
+export function DiscoverTile(props: { card: DiscoverCard; onOpen: (c: DiscoverCard) => void; autofocus?: boolean; subtitle?: string }): JSX.Element {
+  const [anchor, setAnchor] = createSignal<HTMLElement>();
   return (
     <>
       <Card
         card={props.card}
-        download={dl()}
-        busy={busy()}
-        iptv={!!twin()}
+        download={progressFor(props.card.tmdb_id)}
+        busy={isBusy(props.card.media_type, props.card.tmdb_id)}
+        iptv={!!vodTwin(props.card)}
         menuOpen={!!anchor()}
         autofocus={props.autofocus}
         subtitle={props.subtitle}
         onOpen={(el) => setAnchor(el)}
       />
       <Show when={anchor()}>
-        {(a) => <DiscoverMenu card={props.card} anchor={a()} choices={choices()} note={note()} onPick={pick} onClose={() => setAnchor(undefined)} />}
+        {(a) => <DiscoverCardMenu card={props.card} anchor={a()} onOpen={props.onOpen} onClose={() => setAnchor(undefined)} />}
       </Show>
     </>
   );
@@ -120,7 +132,7 @@ function DiscoverMenu(props: {
     [c().year, c().media_type === "tv" ? "Series" : "Film", c().vote_average ? `★ ${c().vote_average!.toFixed(1)}` : ""].filter(Boolean).join(" · ");
 
   const place = () => {
-    const frame = anchor.querySelector(".card__frame") ?? anchor;
+    const frame = anchor.querySelector(".card__frame, .fcard") ?? anchor;
     const r = frame.getBoundingClientRect();
     const w = panel.offsetWidth;
     const h = panel.offsetHeight;

@@ -78,6 +78,8 @@ The admin **Retry all** action in Requests → Problems is deployed (`b12243d`) 
 
 ## Built but not exercised for real (🧪)
 
+- **Discover on TV moves like Home** (#504): Home's row engine and focus card on Discover in TV mode; OK opens the Discover menu. Checked with Playwright in mock mode at 1920×1080 with the arrow keys (OK OK opened the IPTV player, Escape returned to the focus card, Down moved to the next lane). Not yet on the LG TV.
+
 - **One-stop Discover cards with an OK menu and an IPTV badge** (#496): each Discover card is one focus stop, so Down reaches the next row in one press; OK opens a menu (Play now · IPTV, Request/Add, More info…). Checked with Playwright in mock mode (desktop, phone, 1920×1080 TV with arrow keys: OK OK opened the IPTV player, Down from a card landed on the next row). Not yet checked on the LG TV. It also removes the IPTV pill that spilled into the next tile on phones (#313).
 
 - **Faster Discover posters** (#497): a cold TMDB image now comes from TMDB at the requested size instead of the original, and Discover warms its posters when the lanes load. Unit-tested with a mock TMDB; on CT 113 the cache held 1,865 poster originals (1.3 GB, 476 over 1 MB) before the change. Not yet timed on the live server.

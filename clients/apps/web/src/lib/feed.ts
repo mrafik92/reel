@@ -57,6 +57,8 @@ export interface FeedTitle {
   /** In the user's My List (#139). */
   in_list?: boolean;
   badges: FeedBadge[];
+  /** Client-only (Discover on TV, #504): the request state, on the poster and in the line under the row. */
+  note?: string | null;
   /** Where OK / a click goes: always the title page (#456). */
   href: string;
   /** Where the Play key goes (in Continue watching, the resume target). */
@@ -140,6 +142,7 @@ export function metaParts(t: FeedTitle): string[] {
   if (t.episode && progressOf(t) && !t.resumes) out.push(t.episode);
   const left = progressOf(t) ? formatLength(t.remaining_s) : "";
   if (left) out.push(`${left} left`);
+  if (t.note) out.push(t.note);
   return out;
 }
 

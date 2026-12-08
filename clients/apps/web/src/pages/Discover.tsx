@@ -1,11 +1,17 @@
-import { createResource, For, Show, type JSX } from "solid-js";
+import { createResource, createSignal, For, Show, untrack, type JSX } from "solid-js";
 import { Icon, Row } from "@reel/ui";
 import { api, ApiError, type LaneSource } from "../api";
 import { primeFromCards } from "../lib/downloads";
 import { usePageFocus } from "../lib/focus";
 import { isAdmin } from "../lib/auth";
-import { href } from "../lib/mode";
-import { DiscoverTile, useDiscoverSheet } from "../components/Discover";
+import { href, TV } from "../lib/mode";
+import { DiscoverCardMenu, DiscoverTile, discoverNote, useDiscoverSheet } from "../components/Discover";
+import { vodTwin } from "../components/vod/links";
+import { TvRows } from "../components/next/TvRows";
+import { discoverFeedTitle, discoverKey, discoverRow } from "../lib/discoverFeed";
+import { homeStops } from "../lib/feed";
+import type { DiscoverCard, DiscoverLane } from "../api";
+import "../styles/next.css";
 import { ErrorState, SkeletonRow } from "../components/States";
 
 /** The small source tag after a lane's title. */
@@ -20,12 +26,13 @@ export default function Discover(): JSX.Element {
   });
   const sheet = useDiscoverSheet();
   let el!: HTMLDivElement;
-  usePageFocus(() => !!rows.error || !!rows(), () => el);
+  // The TV row engine keeps its own focus (#504); the scrolling page restores focus as usual.
+  if (!TV) usePageFocus(() => !!rows.error || !!rows(), () => el);
 
   const tmdbMissing = () => rows.error instanceof ApiError && rows.error.status === 424;
 
   return (
-    <div class="page discover" ref={el}>
+    <div class="page discover" classList={{ "discover--tv": TV }} ref={el}>
       <header class="page-head">
         <p class="eyebrow eyebrow--accent">Discover</p>
         <div class="page-head__row">
@@ -52,6 +59,7 @@ export default function Discover(): JSX.Element {
         </Show>
       }>
         <Show when={rows()} fallback={<><SkeletonRow /><SkeletonRow /></>}>
+          <Show when={TV} fallback={
           <div class="discover__rows">
             <For each={rows()}>
               {(r, i) => (
@@ -61,9 +69,56 @@ export default function Discover(): JSX.Element {
               )}
             </For>
           </div>
+          }>
+            <DiscoverTvRows lanes={rows()!} onOpen={sheet.open} />
+          </Show>
         </Show>
       </Show>
       {sheet.view()}
     </div>
+  );
+}
+
+/**
+ * Discover on TV (#504): Home's row engine, so the focused title grows into the focus card and its
+ * details show under the row. OK opens the Discover menu (#496) by the focus card.
+ */
+function DiscoverTvRows(props: { lanes: DiscoverLane[]; onOpen: (c: DiscoverCard) => void }): JSX.Element {
+  const cards = new Map<string, DiscoverCard>();
+  // Built once: the engine never changes a stop it has shown. The menu shows the live request state.
+  const stops = untrack(() =>
+    homeStops({
+      billboard: [],
+      tiles: [],
+      rows: props.lanes.map((l) =>
+        discoverRow(
+          l.id,
+          l.title,
+          l.cards.map((c) => {
+            cards.set(discoverKey(c), c);
+            const twin = vodTwin(c);
+            return discoverFeedTitle(c, { iptv: !!twin, note: discoverNote(c)?.replace(" your library", " library"), href: href("/discover"), playHref: twin });
+          }),
+        ),
+      ),
+    }),
+  );
+  const [menu, setMenu] = createSignal<{ card: DiscoverCard; anchor: HTMLElement }>();
+  return (
+    <>
+      <TvRows
+        stops={stops}
+        memoryKey="discover"
+        backToTop
+        holding={() => !!menu()}
+        onOpen={(t, frame) => {
+          const c = cards.get(t.key);
+          if (c) setMenu({ card: c, anchor: frame });
+        }}
+      />
+      <Show when={menu()}>
+        {(m) => <DiscoverCardMenu card={m().card} anchor={m().anchor} onOpen={props.onOpen} onClose={() => setMenu(undefined)} />}
+      </Show>
+    </>
   );
 }
