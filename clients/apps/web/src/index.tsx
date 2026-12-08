@@ -3,6 +3,7 @@ import "./lib/startupTiming";
 import { installDeployReload, installStaleBuildReload } from "./lib/staleBuild";
 import { onResume } from "./lib/connection";
 import { rememberPoster } from "./lib/posterMotion";
+import { installShellPip } from "./lib/shellPip";
 import { render } from "solid-js/web";
 import { lazy } from "solid-js";
 import { HashRouter, Route, Router } from "@solidjs/router";
@@ -50,6 +51,8 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 installStaleBuildReload();
 // #461: an open page (the Google TV app above all) picks up a deploy by itself, never mid-playback.
 installDeployReload({ onResume, hashRouting: HASH_ROUTING });
+// #480: Reel Web for Android's picture-in-picture window shows only the playing video.
+installShellPip();
 
 const root = document.documentElement;
 if (TV) root.classList.add("tv");

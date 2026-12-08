@@ -1530,3 +1530,45 @@ html.reel-avplay-active .grain {
 @media (prefers-reduced-motion: reduce) {
   .keylegend--float { animation: none; }
 }
+
+/* ---------- Picture-in-picture in Reel Web for Android (#480) -------------
+   The shell's whole window is the PiP window: show only the playing video (lib/shellPip.ts marks it)
+   and the subtitles, sized for a window a few centimetres wide. */
+html.shell-pip,
+html.shell-pip body {
+  background: #000 !important;
+  overflow: hidden !important;
+}
+html.shell-pip body * {
+  visibility: hidden !important;
+  animation: none !important;
+  transition: none !important;
+}
+html.shell-pip video[data-shell-pip] {
+  visibility: visible !important;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  transform: none !important;
+  object-fit: contain !important;
+  background: #000 !important;
+  z-index: 2147483646 !important;
+}
+html.shell-pip .subs,
+html.shell-pip .subs * {
+  visibility: visible !important;
+}
+html.shell-pip .subs {
+  position: fixed !important;
+  bottom: 6% !important;
+  padding: 0 4% !important;
+  z-index: 2147483647 !important;
+}
+html.shell-pip .subs__text {
+  font-size: 9vh !important;
+}

@@ -3,6 +3,7 @@ package app.reel.android.web
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
@@ -41,13 +42,13 @@ import androidx.core.graphics.drawable.IconCompat
 /**
  * Reel Web: the server's own web app in a WebView (#225). The shell adds what a browser tab can't:
  * a remembered server, Android Back (see [BackPolicy] for the order), full-screen video ([FullScreen]),
- * and a native screen when the server can't be loaded, which retries by itself when the network returns
- * (#228: [LoadErrors], [RetryPolicy], [NetworkWatch]).
+ * picture-in-picture on phones ([PictureInPicture], #480), and a native screen when the server can't be
+ * loaded, which retries by itself when the network returns (#228: [LoadErrors], [RetryPolicy], [NetworkWatch]).
  *
  * Security (#226): navigation stays on the configured origin ([LinkPolicy]), TLS errors always cancel,
  * file and content access are off and mixed content is blocked. The only bridge to native code is
  * Google Cast on phones ([CastBridge], #485): one web message channel, offered to the configured origin's
- * main frame only.
+ * main frame only. Picture-in-picture adds none: the app calls the page with `evaluateJavascript`.
  */
 class MainActivity : ComponentActivity() {
     private val store by lazy { ServerStore(this) }
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var container: FrameLayout
     private lateinit var fullScreen: FullScreen
+    private lateinit var pip: PictureInPicture
     private val pageKeys = PageKeys()
     private lateinit var progress: ProgressBar
     private lateinit var errorPanel: View
@@ -110,6 +112,7 @@ class MainActivity : ComponentActivity() {
         setContentView(R.layout.activity_main)
         findViewById<View>(R.id.content).padForSystemBars()
         fullScreen = FullScreen(this, findViewById(R.id.full_screen), isTelevision())
+        pip = PictureInPicture(this, { web }, isTelevision(), onEntered = { web?.onResume() }, onClosed = { web?.onPause() })
         container = findViewById(R.id.web_container)
         progress = findViewById(R.id.progress)
         errorPanel = findViewById(R.id.error_panel)
@@ -151,6 +154,7 @@ class MainActivity : ComponentActivity() {
         val current = store.server
         if (current != null && current != configured) switchServer(current)
         network.start() // delivers the current network at once: a panel left up retries on return
+        pip.start()
     }
 
     override fun onResume() {
@@ -177,14 +181,26 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        web?.onPause()
+        // Going into picture-in-picture pauses the activity too: the page must keep playing there.
+        if (!isInPictureInPictureMode && !(::pip.isInitialized && pip.entering)) web?.onPause()
         super.onPause()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (::pip.isInitialized) pip.onUserLeaveHint()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (::pip.isInitialized) pip.onModeChanged(isInPictureInPictureMode)
     }
 
     override fun onStop() {
         // The web session is in localStorage; cookies are flushed too in case the server sets any.
         CookieManager.getInstance().flush()
         if (::network.isInitialized) network.stop()
+        if (::pip.isInitialized) pip.stop()
         stopAutoRetry()
         super.onStop()
     }
@@ -192,6 +208,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         if (::fullScreen.isInitialized) fullScreen.hide()
+        if (::pip.isInitialized) pip.release()
         destroyWebView()
         cast?.release()
         super.onDestroy()

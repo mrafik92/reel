@@ -87,6 +87,11 @@ or away, with no Reel app on the TV. The app searches with SSDP and controls the
 `DlnaClient.kt`); the server only resolves the title. The phone has to stay on the TV's network while it
 plays. A TV that doesn't answer an SSDP search isn't found (no add-by-IP yet).
 
+Picture-in-picture (#480, phones on Android 8+): press Home or swipe away while a video or Live TV plays and
+the video keeps playing in a small floating window, with a play/pause button. Tap it to go back to the player;
+close it to pause. A paused video or any other page leaves the app as usual. Android's *Settings → Apps →
+Reel Web → Picture-in-picture* turns it off.
+
 ### Android TV
 
 The same APK installs on Android TV (checked on the emulator only, #231). It's listed under **Apps** with the
