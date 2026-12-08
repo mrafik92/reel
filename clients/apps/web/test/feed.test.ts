@@ -18,6 +18,8 @@ describe("the metadata line", () => {
   test("a series: seasons instead of a runtime, and the episode in progress", () => {
     const show: FeedTitle = { ...movie, kind: "show", runtime_s: null, seasons: 3, year: 2022, genres: ["Drama"] };
     expect(metaParts(show)).toEqual(["Show", "Drama", "2022", "3 Seasons"]);
+    // Discover on TV (#504): the request state ends the line
+    expect(metaParts({ ...show, note: "Requested" })).toEqual(["Show", "Drama", "2022", "3 Seasons", "Requested"]);
     expect(metaParts({ ...show, seasons: 1 })).toContain("1 Season");
     expect(metaParts({ ...show, progress: 0.5, remaining_s: 1200, episode: "S2:E3" })).toEqual(["Show", "Drama", "2022", "3 Seasons", "S2:E3", "20m left"]);
     // Continue watching names the episode above the line (#456)
