@@ -340,7 +340,7 @@ proposal are in [#102](https://github.com/mrafik92/reel/issues/102#issuecomment-
 | IPTV | A VOD remux of a file without a container keyframe index (MPEG-TS, AVI), or from a provider that ignores `Range`, still serves ffmpeg's EVENT playlist and can't be seeked (#92). Transcodes and MKV/MP4 remuxes are seekable |
 | Downloads | 🧪 #145 (deployed in `4c73e9d`, follow-up in `93b01b1`) adds **Needs manual import**, the Arr diagnosis for admins, and one row per download for cases like the blocked *Common Side Effects* season pack. Live verification remains pending. |
 | Requests | **Torrent searches fail in bursts, outside Reel** (#66). Root cause: gluetun's DNS-over-TLS to Cloudflare (1.1.1.1:853) times out or gets reset. Prowlarr runs inside gluetun, so every indexer fails at the same moment (`EAI_AGAIN`: 119 of 165 indexer errors from 2026-10-30 to 11-10). The same DoT path feeds gluetun's health check, which caused VPN reconnect loops of 4 h (11-03) and 3 h (11-05). Prowlarr's backoff then reaches Radarr/Sonarr as HTTP 429, and they escalate their own backoff up to 12 h. Requests made in that window search with **0 active indexers**, and Reel marks them `not_found`. There are no Cloudflare/VPN-IP blocks, and Prowlarr↔Arr sync is fine. Fix awaiting owner approval (CT 105): switch gluetun to Proton's in-tunnel DNS, then Retry the 8 `not_found` requests (releases exist for them). Surfacing this in Reel is covered by #67 |
-| Toolchain | Rust 1.100.1 is pinned locally, in CI and for Docker builds (#27). sqlx is on 0.9 (#80, 🧪 deployed in `93b01b1`; migrations 0021–0029 applied cleanly on it): its bundled SQLite (`libsqlite3-sys` 0.40) closes RUSTSEC-2026-0459, and `cargo audit` has no exceptions left (see Security posture) |
+| Toolchain | Rust 1.100.1 is pinned locally, in CI and for Docker builds (#27). Bun 1.4.5 is pinned too (#499, 🧪): CI reads `packageManager` in `clients/package.json`, and the Dockerfile's `BUN_VERSION` matches. CI's actions run on Node 24. sqlx is on 0.9 (#80, 🧪 deployed in `93b01b1`; migrations 0021–0029 applied cleanly on it): its bundled SQLite (`libsqlite3-sys` 0.40) closes RUSTSEC-2026-0459, and `cargo audit` has no exceptions left (see Security posture) |
 
 ## Security posture
 
@@ -387,12 +387,17 @@ server-wide in the live build. 🧪 #128 scopes both (deployed in `4c73e9d`).
 | Medium | #127 | Admin powers aren't LAN-only. An admin can sign in from the internet with a password alone, and some admin-only routes are outside `/api/v1/admin` (`POST /libraries`, `/libraries/{id}/scan`, `/requests/{id}/approve` and `/decline`, takeover, session kill) |
 | Low | #128 | 🧪 Deployed in `4c73e9d` (follow-up in `93b01b1`), not yet verified: Discover badge and progress scoped to the viewer; signed URLs end with their session; `REEL_MAX_SESSIONS` (32) and the invite preset for admin-created users; stale session rows pruned every minute; WS tickets capped instead of flushed; invite codes masked in logs; library paths admin-only; casting needs `can_cast`; logo/VOD-art URLs need the feature; TMDB image downloads (8) and resizes (4) capped; Arr error bodies kept in the log; JSON 404 for unknown API paths; collision-free artwork cache keys; `?token=` doc fixed. Not changed on purpose: `/people`, `/reviews` and `/images/tmdb` stay open to every user, because library title pages use them (cast, ratings) and `/images/tmdb` only serves server-signed paths |
 
-**Dependencies** (2026-12-01, with #27 and #80):
-- `cargo audit`: no vulnerabilities and no ignores. Two warnings remain: RUSTSEC-2026-0486 (`rustix` 1.1.5 xattr
-  functions, only through dev-dependencies, not in the server binary) and the unmaintained `paste` (a proc macro
-  used by `utoipa-axum` at build time).
-- `bun audit`: 9 advisories (1 high, 7 moderate, 1 low), all in `vite`, `esbuild` and `launch-editor`. Those are
-  dev-server and build tools only. The image serves prebuilt static files, so none of them reach production.
+**Dependencies** (2026-12-08, #499, 🧪 built, not deployed):
+- `cargo audit`: no vulnerabilities and no ignores. `serde_json` 1.0.157 closes RUSTSEC-2026-0649, -0650 and -0659
+  (published 2026-12-06). One warning remains: the unmaintained `paste` (a proc macro used by `utoipa-axum` at
+  build time). The major updates (argon2 0.6, webauthn-rs 0.6, reqwest 0.13, tower-http 0.7, utoipa 6, rand 0.10,
+  sha2 0.11, hmac 0.13 and others) keep stored data readable: unit tests verify an argon2 0.5 password hash and a
+  passkey saved by webauthn-rs 0.5. Outbound TLS now uses the OS trust store (A162).
+- `bun audit`: no advisories. Vite 8 removed the dev-server ones (`vite`, `esbuild`, `launch-editor`). The clients
+  are on TypeScript 6, not 7, because the API type generator can't run on 7 yet (#506), and on Solid 1.9, because
+  Solid 2's compiler is still pre-release (#507).
+- Reel Web for Android: AGP 9.5, Gradle 9.9, Kotlin 2.5, compileSdk 37 (targetSdk stays 35). Not yet installed on
+  a phone.
 - **#80 ruling: accept, not a blocker.** The CVE needs a crafted `reel.db` plus `-wal` pair with mismatched page
   sizes, opened by Reel. Reel opens only its own database in the `0700` data dir. Writing there already means
   full compromise. Nothing on the network reaches it. The sqlx 0.9 move (#80) now removes the
