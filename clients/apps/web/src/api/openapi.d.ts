@@ -4508,6 +4508,8 @@ export interface components {
         LinkStartBody: {
             binding_hash: string;
             password: string;
+            /** @description `android-web`: as for `/auth/oidc/{slug}/start`. */
+            return_to?: string | null;
         };
         /** @enum {string} */
         LiveModeDto: "passthrough" | "hls" | "direct";
@@ -4761,6 +4763,11 @@ export interface components {
             device_name?: string | null;
             /** @description `login` (default) or `invite`. */
             purpose?: string | null;
+            /**
+             * @description `android-web`: the provider's answer goes back to Reel Web for Android (`reelweb://oidc#…`),
+             *     which runs the provider in the system browser, instead of this site's `/login/oidc`.
+             */
+            return_to?: string | null;
         };
         OidcStartDto: {
             /** @description Send the browser here. */

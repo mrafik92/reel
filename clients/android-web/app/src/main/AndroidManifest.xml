@@ -49,6 +49,13 @@
                 <!-- Android TV's home screen row (Leanback launcher), with the banner above. -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- The browser comes back here after "Continue with Google" (#511, SignInReturn). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="reelweb" android:host="oidc" />
+            </intent-filter>
         </activity>
 
         <activity

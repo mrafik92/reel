@@ -128,7 +128,11 @@ class MainActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         val view = createWebView()
         val restored = savedInstanceState?.let { view.restoreState(it) } != null
-        if (restored && view.url?.let { LinkPolicy.classify(server, it) } == LinkTarget.IN_APP) {
+        val signIn = if (savedInstanceState == null) signInReturn(intent) else null
+        if (signIn != null) {
+            // Started cold: the page's binding is gone, so this shows "expired" with a way back (#511).
+            load(view, signIn)
+        } else if (restored && view.url?.let { LinkPolicy.classify(server, it) } == LinkTarget.IN_APP) {
             watchLoad(view.url)
         } else {
             load(view, server.home)
@@ -140,6 +144,22 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() = onBack()
         })
         publishShortcut()
+    }
+
+    /** The browser hands back a provider sign-in (#511): finish it in the page that started it. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (configured == null) return
+        val url = signInReturn(intent) ?: return
+        hideError()
+        load(web ?: createWebView(), url)
+    }
+
+    private fun signInReturn(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val link = intent.dataString ?: return null
+        return SignInReturn.target(server, link).also { debug(if (it == null) "ignored a reelweb link" else "sign-in return") }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
