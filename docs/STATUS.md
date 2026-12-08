@@ -78,6 +78,8 @@ The admin **Retry all** action in Requests → Problems is deployed (`b12243d`) 
 
 ## Built but not exercised for real (🧪)
 
+- **One-stop Discover cards with an OK menu and an IPTV badge** (#496): each Discover card is one focus stop, so Down reaches the next row in one press; OK opens a menu (Play now · IPTV, Request/Add, More info…). Checked with Playwright in mock mode (desktop, phone, 1920×1080 TV with arrow keys: OK OK opened the IPTV player, Down from a card landed on the next row). Not yet checked on the LG TV. It also removes the IPTV pill that spilled into the next tile on phones (#313).
+
 - **Faster Discover posters** (#497): a cold TMDB image now comes from TMDB at the requested size instead of the original, and Discover warms its posters when the lanes load. Unit-tested with a mock TMDB; on CT 113 the cache held 1,865 poster originals (1.3 GB, 476 over 1 MB) before the change. Not yet timed on the live server.
 
 - **Picture-in-picture in Reel Web for Android** (#480): built, not deployed, not released. Home or a swipe away during playback opens a floating window with only the video, which keeps playing; play/pause in the window, tap to return, close to pause. Needs the web deploy (the page hides everything but the video) and a new APK. Checked on the Android 16 phone emulator against a dev build in mock mode (player, full screen, Live TV, paused and browse pages stay out of PiP); not on a real phone, the live server or Android 8–11.

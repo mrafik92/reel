@@ -30,8 +30,10 @@ export default function Discover(): JSX.Element {
         <p class="eyebrow eyebrow--accent">Discover</p>
         <div class="page-head__row">
           <h1 class="page-title">Find something new</h1>
-          <a class="btn" href={href("/search")}>
-            <Icon name="search" /> <span>Search everything</span>
+          {/* Looks like a search field (#496): the grey button sat on the title on phones. */}
+          <a class="dsearch" href={href("/search")} aria-label="Search everything">
+            <Icon name="search" />
+            <span>Search movies and shows</span>
           </a>
         </div>
         <p class="page-lede">Fresh picks from TMDB, Trakt, your IPTV provider and what you watch. Add a title and it downloads straight into your library.</p>
