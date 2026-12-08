@@ -36,12 +36,15 @@
 
 ```
 merge to main ──► GitHub Actions
-                   ├── ci.yml:    cargo fmt/clippy/nextest (rustc 1.100.1, ffmpeg, mold), bun typecheck/build
+                   ├── ci.yml:    cargo fmt/clippy/nextest (rustc 1.100.1, ffmpeg, mold), bun typecheck/build (bun 1.4.5)
                    └── image.yml: docker buildx (deploy/Dockerfile) → ghcr.io/mrafik92/reel:latest + :sha-xxxx
                                   build args GIT_SHA / BUILD_DATE → shown in Settings → About
 CT 113:  deploy/ct113/deploy.py on the Mac  (ssh minix-local → pct exec 113 → compose pull/up/prune)
 ```
 
+- Tool versions are pinned in one place each: Rust in `server/rust-toolchain.toml` (and `RUST_VERSION` in
+  `deploy/Dockerfile`), Bun in `clients/package.json` → `packageManager` (and `BUN_VERSION` in the Dockerfile), Gradle
+  in `clients/android-web/gradle/wrapper/gradle-wrapper.properties` (with its SHA-256). Change both places together.
 - CI runs **once** per PR (`pull_request`) and once per push to `main`. The `server` job is skipped on PRs
   that touch neither `server/**` nor `ci.yml` (the `clients` and `docs` checks still run). Tests run with
   `cargo nextest run --workspace --profile ci` (parallel across test binaries; no doctests exist), debug info is off

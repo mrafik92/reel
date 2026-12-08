@@ -71,7 +71,7 @@ bun run --filter @reel/web gen:api
 ```
 
 ```sh
-# Reel Web for Android, the only Android app (WebView client, #225; JDK 17–21 + Android SDK,
+# Reel Web for Android, the only Android app (WebView client, #225; JDK 17+ + Android SDK,
 # setup in clients/android-web/README.md)
 cd clients/android-web && ./gradlew lint testDebugUnitTest assembleDebug
 # release script (#232): unit tests, no build or network

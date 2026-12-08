@@ -26,11 +26,13 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 yes | sdkmanager --licenses
-sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" \
+sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0" "emulator" \
   "system-images;android-34;android-tv;arm64-v8a" "system-images;android-35;google_apis;arm64-v8a"
 ```
 
-AGP 8.7 needs JDK 17–21. A newer default JDK (e.g. 27) fails, so set `JAVA_HOME` as above. CI uses JDK 17.
+AGP 9.5 (Gradle 9.9) runs on JDK 17 or newer; it was checked with 17 in CI and with 21 and 27 on the Mac.
+It builds Kotlin itself, so the app applies no Kotlin plugin; the root build file pins Kotlin 2.5. The app
+compiles against API 37 (the AndroidX libraries require it) but still targets API 35.
 
 ## Build
 

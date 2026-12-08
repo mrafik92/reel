@@ -9,7 +9,7 @@ use std::{
     time::Instant,
 };
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use webauthn_rs::prelude::{
     Passkey, PasskeyAuthentication, PasskeyRegistration, PublicKeyCredential,
     RegisterPublicKeyCredential, Url, Uuid, Webauthn, WebauthnBuilder,
@@ -131,7 +131,9 @@ fn new_recovery_code() -> String {
     let mut produced = 0;
     while produced < 10 {
         let mut b = [0u8; 16];
-        rand::rngs::OsRng.fill_bytes(&mut b);
+        rand::rngs::SysRng
+            .try_fill_bytes(&mut b)
+            .expect("OS random number generator");
         for x in b {
             let v = x & 31;
             if v == 31 || produced == 10 {
@@ -161,7 +163,7 @@ fn clean_passkey_name(name: &str) -> AuthResult<String> {
 
 impl AuthService {
     fn keyed_hash(&self, purpose: &str, value: &str) -> String {
-        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&self.key).expect("any key length");
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&self.key).expect("any key length");
         mac.update(purpose.as_bytes());
         mac.update(b":");
         mac.update(value.as_bytes());
@@ -937,6 +939,20 @@ fn uuid_from(b: [u8; 16]) -> Uuid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passkeys_saved_by_webauthn_rs_0_5_still_load() {
+        // A software passkey registered with webauthn-rs 0.5 (public key only). `load_passkeys` skips
+        // rows that don't parse, so a format change would quietly sign people out of their passkeys
+        // (#499).
+        let saved = r#"{"cred":{"cred_id":"yR9iss9B2WKP3z2iiJkSL88RIAkym64_evog-3wCC8M","cred":{"type_":"ES256","key":{"EC_EC2":{"curve":"SECP256R1","x":"aPbOMyFqb0LRlVFPMQf1gCR36CHCMNC0MVA7zwNTRD4","y":"mSbil5ozabhEtGR5AhPabyscVNT1Xcbc2WjoqtT1LR0"}}},"counter":0,"transports":null,"user_verified":true,"backup_eligible":false,"backup_state":false,"registration_policy":"required","extensions":{"cred_protect":"Ignored","hmac_create_secret":"NotRequested","appid":"NotRequested","cred_props":"Ignored"},"attestation":{"data":"Self_","metadata":"None"},"attestation_format":"packed"}}"#;
+        let key: Passkey = serde_json::from_str(saved).expect("0.5 passkey JSON parses with 0.6");
+        let again: Passkey = serde_json::from_str(&serde_json::to_string(&key).unwrap()).unwrap();
+        assert_eq!(key.cred_id(), again.cred_id());
+        // 0.6 writes the same shape, so a rollback to a 0.5 build reads it too.
+        let saved: Value = serde_json::from_str(saved).unwrap();
+        assert_eq!(serde_json::to_value(&key).unwrap(), saved);
+    }
 
     #[test]
     fn recovery_codes_are_well_formed_and_normalize() {

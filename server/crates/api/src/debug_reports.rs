@@ -100,9 +100,11 @@ fn valid_code(code: &str) -> bool {
 }
 
 fn new_code() -> String {
-    use rand::RngCore;
+    use rand::TryRng;
     let mut b = [0u8; CODE_LEN];
-    rand::rngs::OsRng.fill_bytes(&mut b);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut b)
+        .expect("OS random number generator");
     b.iter()
         .map(|b| CODE_ALPHABET[*b as usize % CODE_ALPHABET.len()] as char)
         .collect()

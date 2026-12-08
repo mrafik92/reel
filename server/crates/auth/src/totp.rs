@@ -1,6 +1,6 @@
 //! TOTP (RFC 6238: HMAC-SHA1, 6 digits, 30 s) and encryption of its secret at rest.
 
-use rand::RngCore;
+use rand::TryRng;
 use ring::{aead, hkdf, hmac};
 
 pub const STEP_SECS: i64 = 30;
@@ -11,7 +11,9 @@ const DRIFT_STEPS: i64 = 1;
 
 pub fn new_secret() -> Vec<u8> {
     let mut s = vec![0u8; SECRET_BYTES];
-    rand::rngs::OsRng.fill_bytes(&mut s);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut s)
+        .expect("OS random number generator");
     s
 }
 
@@ -93,7 +95,9 @@ pub fn open(signing_key: &[u8], user_id: i64, sealed: &[u8]) -> Option<Vec<u8>> 
 pub fn seal_for(domain: &[u8], signing_key: &[u8], id: i64, secret: &[u8]) -> Option<Vec<u8>> {
     let key = sealing_key(domain, signing_key)?;
     let mut nonce = [0u8; NONCE_BYTES];
-    rand::rngs::OsRng.fill_bytes(&mut nonce);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut nonce)
+        .expect("OS random number generator");
     let mut body = secret.to_vec();
     key.seal_in_place_append_tag(
         aead::Nonce::assume_unique_for_key(nonce),
