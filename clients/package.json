@@ -1,6 +1,7 @@
 {
   "name": "reel-clients",
   "private": true,
+  "packageManager": "bun@1.4.5",
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
     "typecheck": "bun run --filter '*' typecheck",
