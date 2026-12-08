@@ -13,6 +13,8 @@ export function EpisodeMark(props: {
   name: string;
   /** Save the new state; the caller updates `played` once it resolves (or right away). */
   onToggle: (next: boolean) => Promise<void>;
+  /** Show "Mark watched" next to the eye (the title page's episode details, #481). */
+  labelled?: boolean;
 }): JSX.Element {
   const [busy, setBusy] = createSignal(false);
   const label = () => (props.played ? "Mark unwatched" : "Mark watched");
@@ -30,7 +32,7 @@ export function EpisodeMark(props: {
   return (
     <button
       type="button"
-      class="tact eprow__mark"
+      class={props.labelled ? "tact tact--labelled eprow__mark" : "tact eprow__mark"}
       title={label()}
       aria-label={`${label()}: ${props.name}`}
       aria-pressed={props.played}
@@ -40,6 +42,7 @@ export function EpisodeMark(props: {
       <span class="iconbtn iconbtn--ring" aria-hidden="true">
         <Icon name={props.played ? "eyeoff" : "eye"} />
       </span>
+      {props.labelled ? <span class="tact__label">{label()}</span> : null}
     </button>
   );
 }
