@@ -62,6 +62,21 @@ export interface CastUrlResponse {
   subtitles: { index: number; url?: string | null; language?: string | null; forced: boolean }[];
 }
 
+/** `DlnaMedia` (#311): a title resolved for a DLNA TV the phone drives itself. */
+export interface DlnaMedia {
+  session_id: string;
+  kind: "item" | "vod" | "channel";
+  url: string;
+  mime: string;
+  title: string;
+  duration_s?: number | null;
+  seekable: boolean;
+  /** Seek here after Play (direct play only). */
+  seek_to?: number | null;
+  /** DIDL-Lite for SetAVTransportURI. */
+  metadata: string;
+}
+
 export interface CastingApi {
   devices(): Promise<CastDevice[]>;
   play(deviceId: string, body: CastPlayBody): Promise<{ cast_session_id: string }>;
@@ -71,6 +86,8 @@ export interface CastingApi {
   volume(id: string, level: number): Promise<void>;
   /** Absolute receiver URLs for a running playback session. */
   castUrl(sessionId: string): Promise<CastUrlResponse>;
+  /** Resolve a title for a DLNA TV the Reel Web app found on its own network (#311). */
+  dlnaMedia(body: CastPlayBody): Promise<DlnaMedia>;
 }
 
 const enc = encodeURIComponent;
@@ -95,6 +112,7 @@ const httpCasting: CastingApi = {
     http.post(`/cast/sessions/${enc(id)}/${action}`, action === "seek" ? { position_s: positionS ?? 0 } : undefined),
   volume: (id, level) => http.post(`/cast/sessions/${enc(id)}/volume`, { level: Math.round(level) }),
   castUrl: (sid) => http.post(`/playback/${enc(sid)}/cast-url`),
+  dlnaMedia: (body) => http.post("/playback/dlna-media", body),
 };
 
 // ---- mock: two renderers and a simulated playhead ---------------------------
@@ -161,6 +179,22 @@ const mockCasting: CastingApi = {
       base_url: "http://192.168.1.10:8420",
       expires_in_s: 8 * 3600,
       subtitles: [],
+    };
+  },
+  async dlnaMedia(body) {
+    await wait(300);
+    const sid = `mock-dlna-${Math.random().toString(36).slice(2, 9)}`;
+    const url = `http://192.168.1.10:8420/api/v1/direct/${body.file_id ?? body.id ?? 0}?s=${sid}&sig=mock`;
+    return {
+      session_id: sid,
+      kind: body.kind,
+      url,
+      mime: "video/mp4",
+      title: "Mock title",
+      duration_s: body.kind === "channel" ? null : 6200,
+      seekable: body.kind !== "channel",
+      seek_to: body.start_s ?? null,
+      metadata: `<DIDL-Lite><item><dc:title>Mock title</dc:title><res protocolInfo="http-get:*:video/mp4:*">${url.replace(/&/g, "&amp;")}</res></item></DIDL-Lite>`,
     };
   },
 };

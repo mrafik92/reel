@@ -309,7 +309,8 @@ LAN / Tailscale ──► Technitium: reel.rafikii.co = 10.10.10.73 ──► Ca
   except `GET` (the web app reads `needs_setup` on every anonymous load; blocking it shows "Can't reach
   your Reel server"), `/api/v1/webhooks/*` and `/api/v1/cast/*`. **What stops working from outside:** every
   server section of Settings (Users, Invites, Libraries, Live TV, Requests setup, Now playing, Audit),
-  "Play on…" to home TVs, and first-run setup. Playback, Live TV, requests, invites (`/invite/…`), personal
+  "Play on…" to TVs the server drives, and first-run setup. Reel Web for Android's own DLNA (#311) still
+  works away from home: it uses `POST /api/v1/playback/dlna-media`, which isn't blocked. Playback, Live TV, requests, invites (`/invite/…`), personal
   Settings → Playback and the `/events` socket all work. Admin work stays on the LAN or Tailscale.
 - **Client IP.** Caddy's `:8443` has no `trusted_proxies`, so `{client_ip}` is the TCP peer, and Caddy
   **overwrites** `X-Forwarded-For` / `X-Real-IP` with it and drops `Forwarded`. Reel believes those headers

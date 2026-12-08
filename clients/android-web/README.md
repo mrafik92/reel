@@ -76,6 +76,17 @@ menu, then goes to the previous page. On Home and on the sign-in page, Back leav
 turns the phone to landscape and hides the system bars until you leave full screen. Media keys and a wired
 headset's button play and pause the video while the app is open.
 
+**Casting (#485).** *Play on… → Chromecast or Google TV* opens Android's own *Cast to* picker; no Chrome
+needed. The phone then works as the remote, and the notification shade and lock screen show the cast's
+controls. It needs Google Play services. Under the hood the app gives the page one message channel,
+`window.ReelCast`, only on the configured server's origin (`CastBridge.kt`, messages in `CastProtocol.kt`).
+To debug it, open `chrome://inspect` with a debug build and call `ReelCast.postMessage('{"op":"hello","id":1}')`.
+
+**DLNA TVs (#311).** *Play on…* also lists the DLNA TVs on the phone's Wi-Fi (*TVs on this Wi-Fi*), at home
+or away, with no Reel app on the TV. The app searches with SSDP and controls the TV over SOAP (`Dlna.kt`,
+`DlnaClient.kt`); the server only resolves the title. The phone has to stay on the TV's network while it
+plays. A TV that doesn't answer an SSDP search isn't found (no add-by-IP yet).
+
 Picture-in-picture (#480, phones on Android 8+): press Home or swipe away while a video or Live TV plays and
 the video keeps playing in a small floating window, with a play/pause button. Tap it to go back to the player;
 close it to pause. A paused video or any other page leaves the app as usual. Android's *Settings → Apps →

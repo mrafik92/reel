@@ -3,14 +3,16 @@ import { Portal } from "solid-js/web";
 import { focusElement, focusFirst, Icon, keepFocusOnOverlayMove, onBack, overlayMount, SheetClose, type IconName } from "@reel/ui";
 import { ApiError } from "../../api/http";
 import { casting, type CastDevice } from "../../api/casting";
-import { castSdkStatus, castState, castUnavailableWhy, loadCastSdk } from "../../lib/casting/chromecast";
+import { castSdkStatus, castState, castUnavailableWhy, loadCastSdk, nativeCast } from "../../lib/casting/chromecast";
 import { chromecastRow } from "../../lib/casting/chromecastRow";
+import { canScanPhoneTvs, mergeTvs, scanPhoneTvs } from "../../lib/casting/phoneDlna";
 import { AIRPLAY_SUPPORTED, type CastTarget } from "../../lib/casting";
 import "../../styles/casting.css";
 
 /**
  * "Play on…" — every way to put this title on a TV: AirPlay (Safari), Chromecast / Google TV
- * (Chrome) and the DLNA TVs the server found on the network. Rows say plainly why they're
+ * (Chrome, or the Reel Web app) and DLNA TVs: the ones the server found on its network, and in
+ * the Reel Web app the ones the phone finds on its own Wi-Fi (#311). Rows say plainly why they're
  * unavailable instead of disappearing.
  */
 export function CastSheet(props: {
@@ -33,12 +35,19 @@ export function CastSheet(props: {
   let picked = false;
   void loadCastSdk();
 
+  // The Reel Web app searches the phone's own network; the server's list adds TVs it was told about.
+  const inApp = canScanPhoneTvs();
   const [devices, { refetch }] = createResource(
     () => props.dlna !== false,
-    async () => casting.devices(),
+    async () => {
+      if (!inApp) return casting.devices();
+      const [phone, server] = await Promise.allSettled([scanPhoneTvs(), casting.devices()]);
+      if (phone.status === "rejected" && server.status === "rejected") throw phone.reason;
+      return mergeTvs(phone.status === "fulfilled" ? phone.value : [], server.status === "fulfilled" ? server.value : []);
+    },
   );
   const [refreshing, setRefreshing] = createSignal(false);
-  const dlnaMissing = () => devices.error instanceof ApiError && (devices.error.status === 404 || devices.error.status === 405);
+  const dlnaMissing = () => !inApp && devices.error instanceof ApiError && (devices.error.status === 404 || devices.error.status === 405);
 
   const pick = (fn: () => void) => {
     if (picked) return;
@@ -68,7 +77,7 @@ export function CastSheet(props: {
     });
   });
 
-  const cc = () => chromecastRow(castSdkStatus(), castState(), props.current === "chromecast", castUnavailableWhy());
+  const cc = () => chromecastRow(castSdkStatus(), castState(), props.current === "chromecast", castUnavailableWhy(), !!nativeCast());
 
   return (
     // Inside the full-screen player when there is one, or it opens invisibly (#94).
@@ -122,7 +131,7 @@ export function CastSheet(props: {
             />
 
             <Show when={props.dlna !== false && !dlnaMissing()}>
-              <p class="sheet__section">TVs on your network</p>
+              <p class="sheet__section">{inApp ? "TVs on this Wi-Fi" : "TVs on your network"}</p>
               <Show when={!devices.loading || devices()} fallback={<p class="sheet__status" role="status"><span class="spinner" /> Looking for TVs…</p>}>
                 <Show
                   when={!devices.error}

@@ -852,6 +852,7 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(cast::list_devices))
         .routes(routes!(cast::add_device))
         .routes(routes!(cast::play_on_device))
+        .routes(routes!(cast::dlna_media))
         .routes(routes!(cast::get_session))
         .routes(routes!(cast::control))
         .routes(routes!(cast::set_volume))

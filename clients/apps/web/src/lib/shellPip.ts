@@ -1,7 +1,7 @@
 /**
  * Picture-in-picture in Reel Web for Android (#480). WebView has no Picture-in-Picture API, so the
  * shell puts its whole window in PiP and this page shows only the video there. The shell still has
- * no JavaScript bridge (the page can't call it): it calls `window.__reelPip` with
+ * no bridge for this (the page can't ask for PiP): it calls `window.__reelPip` with
  * `evaluateJavascript` — `state()` about once a second while it's in front, `enter()`/`exit()` as its
  * window goes in and out of PiP, `toggle()` for the PiP window's play/pause button, and `stop()` when
  * the PiP window is closed.

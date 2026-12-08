@@ -5,11 +5,15 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The error panel retries when a network comes back (#228). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- DLNA from the phone (#311): the SSDP search for TVs on this Wi-Fi. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <!-- Phones and Android TV (#231, checked on the Android TV emulator): one APK, a touchscreen isn't
          needed and Leanback is optional, so it installs on both. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
+    <!-- The multicast permission (DLNA, #311) would imply Wi-Fi; TVs on Ethernet must still install. -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
     <application
         android:allowBackup="false"
@@ -24,6 +28,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.ReelWeb"
         tools:targetApi="33">
+
+        <!-- Google Cast from the phone (#485): CastBridge, set up by ReelCastOptions. -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="app.reel.android.web.ReelCastOptions" />
 
         <!-- configChanges: rotating or resizing (picture-in-picture too, #480) must not reload the page
              or stop playback. -->

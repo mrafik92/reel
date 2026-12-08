@@ -69,7 +69,7 @@ object PipPolicy {
  * Picture-in-picture for Reel Web on phones (#480). WebView has no Picture-in-Picture API, so the whole
  * activity goes into PiP and the page shows only its video there (`lib/shellPip.ts` in the web app).
  *
- * There's still no JavaScript bridge: the page can't call the app. The app calls the page's
+ * PiP adds no bridge (the only one is Cast's channel, [CastBridge]): the page can't ask for PiP. The app calls the page's
  * `window.__reelPip` with `evaluateJavascript`: `state()` every [PipPolicy.POLL_MS] while the app is
  * visible, to know whether leaving should open PiP and the video's aspect ratio; `enter()`/`exit()` as the
  * window goes in and out of PiP; `toggle()` for the PiP window's play/pause button; `stop()` when the PiP
