@@ -2,6 +2,8 @@ package app.reel.android.web
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
+import android.net.wifi.WifiManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
@@ -28,6 +30,8 @@ import com.google.android.gms.cast.framework.CastStateListener
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.google.android.gms.cast.framework.media.RemoteMediaClient
 import com.google.android.gms.common.images.WebImage
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Native Google Cast for the web app (#485). Chrome gives web pages a Cast sender; a WebView doesn't, so
@@ -38,9 +42,23 @@ import com.google.android.gms.common.images.WebImage
  * the object exists only in main-frame documents of the configured server's origin
  * ([WebViewCompat.addWebMessageListener] with that one origin rule), and it can only cast http(s) URLs
  * and control the cast session. It is not installed on Android TV (a TV doesn't cast to itself).
+ *
+ * DLNA (#311): the same channel lets the page find DLNA TVs on the phone's own network and drive them
+ * ([DlnaClient]): the server resolves the title (`POST /playback/dlna-media`) and the phone does the
+ * SSDP and SOAP calls the server would do for a TV on its own LAN. The page names TVs by the ids a
+ * scan returned; their control URLs never leave the shell.
  */
-class CastBridge(private val activity: Activity) {
+class CastBridge(
+    private val activity: Activity,
+    private val dlna: DlnaClient = DlnaClient(),
+) {
     private val handler = Handler(Looper.getMainLooper())
+
+    /** DLNA's blocking network calls, one at a time, in the order the page sent them. */
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "ReelDlna") }
+
+    /** TVs from the latest scans, by id. */
+    private val tvs = mutableMapOf<String, DlnaDevice>()
     private var cast: CastContext? = null
 
     /** Why casting isn't possible, once [start] has failed. */
@@ -141,6 +159,7 @@ class CastBridge(private val activity: Activity) {
     }
 
     fun release() {
+        worker.shutdownNow()
         handler.removeCallbacksAndMessages(null)
         picker?.dismiss()
         picker = null
@@ -175,6 +194,64 @@ class CastBridge(private val activity: Activity) {
                 cast?.sessionManager?.endCurrentSession(true)
                 answer(c.id, true)
             }
+            is CastCommand.DlnaScan -> background(c.id) {
+                val found = withMulticast { dlna.discover(SCAN_MS) }
+                handler.post { found.forEach { tvs[it.id] = it } }
+                CastProtocol.dlnaDevices(found)
+            }
+            is CastCommand.DlnaPlay -> tv(c.id, c.device)?.let { d -> background(c.id) { dlna.play(d, c.url, c.metadata, c.seekTo) } }
+            is CastCommand.DlnaControl -> tv(c.id, c.device)?.let { d ->
+                background(c.id) {
+                    when (c.action) {
+                        "play" -> dlna.av(d, "Play", listOf("Speed" to "1"))
+                        "pause" -> dlna.av(d, "Pause")
+                        "stop" -> dlna.av(d, "Stop")
+                        "seek" -> dlna.seek(d, c.seconds ?: 0.0)
+                    }
+                    null
+                }
+            }
+            is CastCommand.DlnaVolume -> tv(c.id, c.device)?.let { d -> background(c.id) { dlna.setVolume(d, c.level) } }
+            is CastCommand.DlnaState -> tv(c.id, c.device)?.let { d -> background(c.id) { CastProtocol.dlnaState(dlna.state(d)) } }
+        }
+    }
+
+    /** The scanned TV with [device]'s id, or an error answer and null. */
+    private fun tv(id: Int?, device: String): DlnaDevice? =
+        tvs[device] ?: run {
+            answer(id, false, "That TV isn’t on this network any more. Search again")
+            null
+        }
+
+    /**
+     * Run [work] on the DLNA thread and answer [id] on the main thread: `data` is what [work] returns
+     * when it's a JSON value (a scan's list, a state), else nothing.
+     */
+    private fun background(id: Int?, work: () -> Any?) {
+        runCatching {
+            worker.execute {
+                val result = runCatching(work)
+                handler.post {
+                    result.fold(
+                        onSuccess = { v -> answer(id, true, data = v.takeIf { it is org.json.JSONObject || it is org.json.JSONArray }) },
+                        onFailure = { e -> answer(id, false, e.message ?: "The TV didn’t answer") },
+                    )
+                }
+            }
+        }.onFailure { answer(id, false, "Reel is closing") }
+    }
+
+    /** SSDP answers come back unicast, but some phones drop UDP on Wi-Fi without a multicast lock. */
+    private fun <T> withMulticast(block: () -> T): T {
+        val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        val lock = wifi?.createMulticastLock("ReelDlna")?.apply {
+            setReferenceCounted(false)
+            runCatching { acquire() }
+        }
+        try {
+            return block()
+        } finally {
+            runCatching { lock?.release() }
         }
     }
 
@@ -323,8 +400,8 @@ class CastBridge(private val activity: Activity) {
         )
     }
 
-    private fun answer(id: Int?, ok: Boolean, error: String? = null, device: String? = null) {
-        if (id != null) post(CastProtocol.reply(id, ok, error, device))
+    private fun answer(id: Int?, ok: Boolean, error: String? = null, device: String? = null, data: Any? = null) {
+        if (id != null) post(CastProtocol.reply(id, ok, error, device, data))
     }
 
     // The reply proxy only exists once [install] found WEB_MESSAGE_LISTENER supported.
@@ -340,5 +417,6 @@ class CastBridge(private val activity: Activity) {
         const val NO_ID = Int.MIN_VALUE
         const val PICK_SETTLE_MS = 600L
         const val PROGRESS_MS = 1000L
+        const val SCAN_MS = 3000L
     }
 }

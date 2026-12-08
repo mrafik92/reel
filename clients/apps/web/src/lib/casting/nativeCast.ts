@@ -42,9 +42,25 @@ export interface NativeReply {
   ok: boolean;
   error: string | null;
   device: string | null;
+  /** A DLNA scan's TVs or a TV's state (#311). */
+  data: unknown;
 }
 
-export type NativeOp = "hello" | "pick" | "load" | "play" | "pause" | "seek" | "volume" | "tracks" | "stop";
+export type NativeOp =
+  | "hello"
+  | "pick"
+  | "load"
+  | "play"
+  | "pause"
+  | "seek"
+  | "volume"
+  | "tracks"
+  | "stop"
+  | "dlnaScan"
+  | "dlnaPlay"
+  | "dlnaControl"
+  | "dlnaVolume"
+  | "dlnaState";
 
 export interface NativeCast {
   /** Fire and forget (controls). */
@@ -86,7 +102,7 @@ export function createNativeCast(channel: NativeChannel): NativeCast {
         if (!p) return;
         pending.delete(m.id as number);
         clearTimeout(p.timer);
-        p.resolve({ ok: m.ok === true, error: (m.error as string) ?? null, device: (m.device as string) ?? null });
+        p.resolve({ ok: m.ok === true, error: (m.error as string) ?? null, device: (m.device as string) ?? null, data: m.data ?? null });
         return;
       }
       case "state":
@@ -143,6 +159,16 @@ export function createNativeCast(channel: NativeChannel): NativeCast {
     onMedia: (fn) => subscribe(medias, fn),
     onEnded: (fn) => subscribe(ends, fn),
   };
+}
+
+let shared: NativeCast | undefined;
+
+/** The page's one client for the shell's channel (Google Cast and DLNA share it), or undefined outside the app. */
+export function shellCast(): NativeCast | undefined {
+  if (shared) return shared;
+  const c = nativeChannel();
+  if (c) shared = createNativeCast(c);
+  return shared;
 }
 
 /** The `load` message's media, as `CastProtocol.parse` reads it. */

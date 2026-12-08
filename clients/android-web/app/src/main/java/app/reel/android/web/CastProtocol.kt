@@ -8,7 +8,9 @@ import org.json.JSONObject
  * The messages between the web app and [CastBridge] (#485), as JSON strings over the `ReelCast` web
  * message channel. Pure, so it's unit tested without the Cast SDK.
  *
- * Page → shell: `{"op": "hello" | "pick" | "load" | "play" | "pause" | "seek" | "volume" | "tracks" | "stop", "id"?: n, …}`.
+ * Page → shell: `{"op": "hello" | "pick" | "load" | "play" | "pause" | "seek" | "volume" | "tracks" | "stop", "id"?: n, …}`
+ * for Google Cast, and `dlnaScan` | `dlnaPlay` | `dlnaControl` | `dlnaVolume` | `dlnaState` for DLNA TVs the
+ * phone finds itself (#311). A DLNA command names a TV by the id a scan returned, never by URL.
  * Shell → page: `{"type": "state" | "media" | "ended" | "reply", …}`. A command with an `id` gets one
  * `reply` with the same id.
  */
@@ -24,6 +26,12 @@ sealed interface CastCommand {
     data class Volume(override val id: Int?, val level: Double) : CastCommand
     data class Tracks(override val id: Int?, val active: List<Long>) : CastCommand
     data class Stop(override val id: Int?) : CastCommand
+
+    data class DlnaScan(override val id: Int?) : CastCommand
+    data class DlnaPlay(override val id: Int?, val device: String, val url: String, val metadata: String, val seekTo: Double?) : CastCommand
+    data class DlnaControl(override val id: Int?, val device: String, val action: String, val seconds: Double?) : CastCommand
+    data class DlnaVolume(override val id: Int?, val device: String, val level: Int) : CastCommand
+    data class DlnaState(override val id: Int?, val device: String) : CastCommand
 }
 
 /** What the TV should play: the receiver fetches [url] and the subtitle files itself. */
@@ -57,6 +65,11 @@ object CastProtocol {
     /** Longest message the page may send; a load with many subtitle tracks stays far below. */
     const val MAX_MESSAGE = 64 * 1024
 
+    /** Longest DIDL-Lite metadata passed to a TV (the server's are well under 2 KiB). */
+    const val MAX_METADATA = 16 * 1024
+
+    private val DLNA_ID = Regex("dlna-[0-9a-f]{12}")
+
     /** Parse a page message, or null when it's malformed, unknown or carries a non-http(s) URL. */
     fun parse(raw: String): CastCommand? {
         if (raw.length > MAX_MESSAGE) return null
@@ -75,9 +88,28 @@ object CastProtocol {
                 if (ids.any { it < 0 }) null else CastCommand.Tracks(id, ids)
             }
             "stop" -> CastCommand.Stop(id)
+            "dlnaScan" -> CastCommand.DlnaScan(id)
+            "dlnaPlay" -> dlnaDevice(o)?.let { d ->
+                val url = o.optString("url").takeIf(::isWebUrl) ?: return null
+                val meta = o.optString("metadata").takeIf { it.length <= MAX_METADATA } ?: return null
+                CastCommand.DlnaPlay(id, d, url, meta, number(o, "seekTo")?.takeIf { it > 0 })
+            }
+            "dlnaControl" -> dlnaDevice(o)?.let { d ->
+                when (val action = o.optString("action")) {
+                    "play", "pause", "stop" -> CastCommand.DlnaControl(id, d, action, null)
+                    "seek" -> number(o, "t")?.takeIf { it >= 0 }?.let { CastCommand.DlnaControl(id, d, action, it) }
+                    else -> null
+                }
+            }
+            "dlnaVolume" -> dlnaDevice(o)?.let { d ->
+                number(o, "level")?.let { CastCommand.DlnaVolume(id, d, it.toInt().coerceIn(0, 100)) }
+            }
+            "dlnaState" -> dlnaDevice(o)?.let { CastCommand.DlnaState(id, it) }
             else -> null
         }
     }
+
+    private fun dlnaDevice(o: JSONObject): String? = o.optString("device").takeIf { DLNA_ID.matches(it) }
 
     private fun media(o: JSONObject): CastMedia? {
         val url = o.optString("url").takeIf(::isWebUrl) ?: return null
@@ -128,13 +160,34 @@ object CastProtocol {
 
     fun ended(): String = JSONObject().put("type", "ended").toString()
 
-    fun reply(id: Int, ok: Boolean, error: String? = null, device: String? = null): String = JSONObject()
+    fun reply(id: Int, ok: Boolean, error: String? = null, device: String? = null, data: Any? = null): String = JSONObject()
         .put("type", "reply")
         .put("id", id)
         .put("ok", ok)
         .put("error", error ?: JSONObject.NULL)
         .put("device", device ?: JSONObject.NULL)
+        .put("data", data ?: JSONObject.NULL)
         .toString()
+
+    /** A scan's TVs for the page: no control URLs, only what the list shows. */
+    fun dlnaDevices(devices: List<DlnaDevice>): JSONArray = JSONArray().apply {
+        devices.forEach { d ->
+            put(
+                JSONObject()
+                    .put("id", d.id)
+                    .put("name", d.name)
+                    .put("model", d.model ?: JSONObject.NULL)
+                    .put("manufacturer", d.manufacturer ?: JSONObject.NULL)
+                    .put("ip", d.ip)
+                    .put("supportsVolume", d.rcControl != null),
+            )
+        }
+    }
+
+    fun dlnaState(s: app.reel.android.web.DlnaState): JSONObject = JSONObject()
+        .put("state", s.state)
+        .put("position", s.positionSeconds)
+        .put("duration", s.durationSeconds ?: JSONObject.NULL)
 
     /** `CastState` → the web sender's names. */
     fun castState(state: Int): String = when (state) {

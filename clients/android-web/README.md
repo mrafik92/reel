@@ -82,6 +82,11 @@ controls. It needs Google Play services. Under the hood the app gives the page o
 `window.ReelCast`, only on the configured server's origin (`CastBridge.kt`, messages in `CastProtocol.kt`).
 To debug it, open `chrome://inspect` with a debug build and call `ReelCast.postMessage('{"op":"hello","id":1}')`.
 
+**DLNA TVs (#311).** *Play on…* also lists the DLNA TVs on the phone's Wi-Fi (*TVs on this Wi-Fi*), at home
+or away, with no Reel app on the TV. The app searches with SSDP and controls the TV over SOAP (`Dlna.kt`,
+`DlnaClient.kt`); the server only resolves the title. The phone has to stay on the TV's network while it
+plays. A TV that doesn't answer an SSDP search isn't found (no add-by-IP yet).
+
 ### Android TV
 
 The same APK installs on Android TV (checked on the emulator only, #231). It's listed under **Apps** with the

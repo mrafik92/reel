@@ -24,6 +24,7 @@ import {
   castFor, onCastEnd, startCast, stopCast, type CastOpen, type CastSource, type CastStream, type CastTarget, type CastTrack,
 } from "../lib/casting";
 import { CastCancelled } from "../lib/casting/chromecast";
+import { isPhoneTv, phoneTvs } from "../lib/casting/phoneDlna";
 import { TV, href } from "../lib/mode";
 import { toast } from "../lib/toast";
 import { ErrorState } from "../components/States";
@@ -1374,7 +1375,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         let t: CastTarget = { kind: "chromecast", id: "chromecast", name: "Chromecast" };
         if (castParam !== "chromecast") {
           const id = castParam.slice(5);
-          const d = (await casting.devices().catch(() => [])).find((x) => x.id === id);
+          const list = isPhoneTv(id) ? phoneTvs() : await casting.devices().catch(() => []);
+          const d = list.find((x) => x.id === id);
           t = { kind: "dlna", id, name: d?.name ?? "your TV", device: d };
         }
         await pickTarget(t);

@@ -4,6 +4,7 @@ import { casting, type CastDevice, type CastPlayBody } from "../../api/casting";
 import type { Selected } from "../../api/prefs";
 import { castContext, loadOnReceiver, nativeCast, requestCastSession, type CastLoad, type NativeSession } from "./chromecast";
 import { nativeLoadArgs, type NativeCast } from "./nativeCast";
+import { isPhoneTv, phoneDlnaRemote } from "./phoneDlna";
 import { watchAirplayRoute, type AirplayElement } from "./airplayRoute";
 import { holdDeployReload } from "../staleBuild";
 
@@ -102,6 +103,8 @@ export interface Remote {
   volume: Accessor<number | null>;
   /** The receiver's volume can be changed from here. */
   canVolume: boolean;
+  /** This page started the stream's playback session and ends it with the cast (phone DLNA, #311). */
+  ownsStream?: boolean;
   stream: Accessor<CastStream | undefined>;
   play(): void;
   pause(): void;
@@ -161,6 +164,7 @@ export async function startCast(
   }
   let remote: Remote;
   if (target.kind === "chromecast") remote = await chromecastRemote(source, o);
+  else if (target.kind === "dlna" && isPhoneTv(target.id)) remote = await phoneDlnaRemote(target, source, o, release);
   else if (target.kind === "dlna") remote = await dlnaRemote(target, source, o);
   else remote = airplayRemote(airplay!.video, airplay!.load, airplay!.stop);
 
@@ -205,7 +209,7 @@ function finish(a: ActiveCast, r: EndReason, position: number): void {
   if (keepAlive) clearInterval(keepAlive);
   keepAlive = undefined;
   const s = a.remote.stream();
-  if (s && a.remote.kind === "chromecast") {
+  if (s && (a.remote.kind === "chromecast" || a.remote.ownsStream)) {
     if (position > 1 && !a.source.meta.live) ping(s, position, true);
     release(s);
   }
