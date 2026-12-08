@@ -29,6 +29,7 @@ const Player = lazy(() => import("./pages/Player"));
 const WatchJoin = lazy(() => import("./pages/WatchJoin"));
 const WatchRooms = lazy(() => import("./pages/WatchRooms"));
 const Search = lazy(() => import("./pages/Search"));
+const Privacy = lazy(() => import("./pages/Privacy"));
 const Discover = lazy(() => import("./pages/Discover"));
 const Requests = lazy(() => import("./pages/Requests"));
 const Downloads = lazy(() => import("./pages/Downloads"));
@@ -67,6 +68,7 @@ function Routes() {
       <Route path="/setup" component={Setup} />
       <Route path="/connect" component={Connect} />
       <Route path="/invite/:code" component={Invite} />
+      <Route path="/privacy" component={Privacy} />
       <Route path="/" component={NEXT ? NextHome : Home} />
       <Route path="/category/:slug" component={NEXT ? Category : NotFound} />
       <Route path="/movies" component={NEXT ? () => <TypeTab type="movie" /> : () => <Library kind="movies" />} />

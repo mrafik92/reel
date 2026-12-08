@@ -50,7 +50,7 @@ export default function OidcProviders(): JSX.Element {
   return (
     <div class="account">
       <Panel title="Sign-in providers" icon="key">
-        <p class="state__body">People link a provider to their existing account in Settings → Account. A provider login never creates an account by itself.</p>
+        <p class="state__body">People link a provider to their account in Settings → Account, or sign in with an email on the Allowed emails list (Users & invites), which makes their account the first time.</p>
         <ul class="list">
           <For each={list() ?? []}>
             {(p) => (
@@ -60,6 +60,7 @@ export default function OidcProviders(): JSX.Element {
                     <strong>{p.name}</strong>
                     <span class="list__sub">{p.issuer}</span>
                     <Show when={p.redirect_uri}><span class="list__sub">Redirect URI: <code>{p.redirect_uri}</code></span></Show>
+                    <Show when={p.slug === "google"}><span class="list__sub">Allowed emails: Google says whether an email is verified.</span></Show>
                   </div>
                   <div class="list__actions">
                     <ConfirmButton label="Remove" confirm="Remove it and everyone's link to it?" onConfirm={async () => {
@@ -76,6 +77,21 @@ export default function OidcProviders(): JSX.Element {
                   }
                   void refetch();
                 }} />
+                <Show when={p.slug !== "google"}>
+                  <Toggle
+                    label="This provider verifies emails"
+                    hint="Turn on only if it makes people prove their email (WorkOS email codes do). Off: its sign-ins can use the Allowed emails list only when the provider marks the email as verified."
+                    checked={p.trusts_email}
+                    onChange={async (trusts_email) => {
+                      try {
+                        await api.adminPatchOidcProvider(p.id, { trusts_email });
+                      } catch (err) {
+                        toast(err instanceof Error ? err.message : "Couldn't change it.", "error");
+                      }
+                      void refetch();
+                    }}
+                  />
+                </Show>
               </li>
             )}
           </For>

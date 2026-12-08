@@ -16,6 +16,8 @@ pub struct OidcProvider {
     pub client_id: String,
     pub secret_set: bool,
     pub enabled: bool,
+    /// Treat a token without an `email_verified` claim as verified, for the allowed-email list.
+    pub trusts_email: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -34,6 +36,7 @@ pub struct OidcProviderPatch {
     pub client_id: Option<String>,
     pub client_secret: Option<String>,
     pub enabled: Option<bool>,
+    pub trusts_email: Option<bool>,
 }
 
 /// A verified login at a provider: `(issuer, subject)` is the identity.
@@ -42,8 +45,11 @@ pub struct VerifiedIdentity {
     pub provider_id: i64,
     pub issuer: String,
     pub subject: String,
-    /// Display only.
+    /// The email the provider gave: display only, except for the allowed-email list (#502).
     pub label: Option<String>,
+    /// The provider vouches for `label`: its `email_verified` claim, or the provider is trusted
+    /// when the claim is missing.
+    pub email_verified: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -65,11 +71,12 @@ fn provider_from_row(r: &SqliteRow) -> OidcProvider {
         client_id: r.get("client_id"),
         secret_set: r.get::<i64, _>("secret_set") != 0,
         enabled: r.get::<i64, _>("enabled") != 0,
+        trusts_email: r.get::<i64, _>("trusts_email") != 0,
     }
 }
 
 const PROVIDER_SELECT: &str = "SELECT id, slug, name, issuer, discovery_url, client_id, enabled, \
-    client_secret IS NOT NULL AS secret_set FROM oidc_providers";
+    trusts_email, client_secret IS NOT NULL AS secret_set FROM oidc_providers";
 
 fn bounded(field: &str, v: &str, max: usize) -> AuthResult<String> {
     let v = v.trim();
@@ -272,13 +279,17 @@ impl AuthService {
             Some(c) => bounded("client id", c, 512)?,
             None => cur.client_id,
         };
-        sqlx::query("UPDATE oidc_providers SET name = ?, client_id = ?, enabled = ? WHERE id = ?")
-            .bind(name)
-            .bind(client_id)
-            .bind(i64::from(p.enabled.unwrap_or(cur.enabled)))
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "UPDATE oidc_providers SET name = ?, client_id = ?, enabled = ?, trusts_email = ? \
+             WHERE id = ?",
+        )
+        .bind(name)
+        .bind(client_id)
+        .bind(i64::from(p.enabled.unwrap_or(cur.enabled)))
+        .bind(i64::from(p.trusts_email.unwrap_or(cur.trusts_email)))
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
         if let Some(s) = p.client_secret.as_deref().filter(|s| !s.trim().is_empty()) {
             let s = bounded("client secret", s, 1024)?;
             sqlx::query("UPDATE oidc_providers SET client_secret = ? WHERE id = ?")
@@ -301,7 +312,8 @@ impl AuthService {
         (n > 0).then_some(()).ok_or(AuthError::NotFound)
     }
 
-    /// The account linked to `(issuer, subject)`. An email address is never consulted.
+    /// The account linked to `(issuer, subject)`. An email address is never consulted here; the
+    /// allowed-email list is a separate, narrower step ([`Self::join_by_allowed_email`]).
     pub async fn identity_user(&self, id: &VerifiedIdentity) -> AuthResult<Option<i64>> {
         let row: Option<(i64, i64)> = sqlx::query_as(
             "SELECT i.id, i.user_id FROM user_identities i \
@@ -430,6 +442,9 @@ impl AuthService {
             Some(u) if !u.disabled => u,
             _ => return Err(AuthError::Unauthorized),
         };
+        if !self.allowed_to_sign_in(user.id).await? {
+            return Err(AuthError::Unauthorized);
+        }
         if self.has_second_factor(user.id).await? {
             let c = self.issue_challenge(&user, dev, false).await?;
             return Err(AuthError::SecondFactorRequired(c));

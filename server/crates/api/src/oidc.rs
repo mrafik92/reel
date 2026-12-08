@@ -507,6 +507,7 @@ async fn verify_callback(
         issuer: p.issuer.clone(),
         subject: claims.subject,
         label: claims.email,
+        email_verified: claims.email_verified.unwrap_or(p.trusts_email),
     })
 }
 
@@ -618,7 +619,12 @@ pub async fn exchange(
             "this sign-in expired; try again".into(),
         ));
     };
-    let Some(user_id) = st.auth.identity_user(&t.identity).await? else {
+    let linked = match st.auth.identity_user(&t.identity).await? {
+        Some(uid) => Some(uid),
+        // Not linked yet: the admin's allowed-email list may make or join an account (#502).
+        None => st.auth.join_by_allowed_email(&t.identity).await?,
+    };
+    let Some(user_id) = linked else {
         st.auth
             .audit(
                 None,
@@ -816,6 +822,8 @@ pub struct OidcProviderDto {
     pub client_id: String,
     pub secret_set: bool,
     pub enabled: bool,
+    /// A sign-in without an `email_verified` claim counts as verified for the allowed-email list.
+    pub trusts_email: bool,
     /// Register this redirect URI at the provider.
     pub redirect_uri: Option<String>,
 }
@@ -830,6 +838,7 @@ fn provider_dto(st: &AppState, p: OidcProvider) -> OidcProviderDto {
         client_id: p.client_id,
         secret_set: p.secret_set,
         enabled: p.enabled,
+        trusts_email: p.trusts_email,
     }
 }
 
@@ -946,6 +955,8 @@ pub struct PatchOidcProviderBody {
     /// Omit or leave empty to keep the current secret.
     pub client_secret: Option<String>,
     pub enabled: Option<bool>,
+    /// Treat a sign-in without an `email_verified` claim as verified, for the allowed-email list.
+    pub trusts_email: Option<bool>,
 }
 
 /// Change a provider.
@@ -963,7 +974,8 @@ pub async fn admin_patch(
     Json(b): Json<PatchOidcProviderBody>,
 ) -> ApiResult<Json<OidcProviderDto>> {
     let detail = json!({
-        "name": b.name, "enabled": b.enabled, "client_id": b.client_id.is_some(),
+        "name": b.name, "enabled": b.enabled, "trusts_email": b.trusts_email,
+        "client_id": b.client_id.is_some(),
         "client_secret": b.client_secret.as_deref().is_some_and(|s| !s.is_empty()),
     });
     let p = st
@@ -975,6 +987,7 @@ pub async fn admin_patch(
                 client_id: b.client_id,
                 client_secret: b.client_secret,
                 enabled: b.enabled,
+                trusts_email: b.trusts_email,
             },
         )
         .await?;

@@ -10,6 +10,164 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/v1/admin/allowed-emails": {
+      "get": {
+        "summary": "The allowed-email list, by email.",
+        "operationId": "list",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AllowedEmailDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add an email to the list.",
+        "operationId": "create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAllowedEmailBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowedEmailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/allowed-emails/{id}": {
+      "delete": {
+        "summary": "Take an email off the list. The account made from it is signed out on every device and can't\nsign in until the email is listed again; the account and its history stay.",
+        "operationId": "remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Change what the account made from an entry gets. An account that already exists keeps its\nsettings; change those under Users.",
+        "operationId": "patch",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Entry id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchAllowedEmailBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AllowedEmailDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/arr-servers": {
       "get": {
         "summary": "List Radarr/Sonarr servers (API keys masked).",
@@ -10091,6 +10249,78 @@
           }
         }
       },
+      "AllowedEmailDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "created_at",
+          "library_ids",
+          "all_libraries",
+          "limits",
+          "permissions",
+          "providers"
+        ],
+        "properties": {
+          "all_libraries": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Its last provider sign-in."
+          },
+          "library_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Libraries of the account this entry makes (empty: none, unless `all_libraries`)."
+          },
+          "limits": {
+            "$ref": "#/components/schemas/LimitsDto"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/PermissionsDto"
+          },
+          "providers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Providers that account signs in with."
+          },
+          "user_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The account made from this entry, once the person has signed in."
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ArrProfiles": {
         "type": "object",
         "required": [
@@ -10865,6 +11095,50 @@
             ],
             "format": "double",
             "description": "`seek` only: target position in seconds."
+          }
+        }
+      },
+      "CreateAllowedEmailBody": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "all_libraries": {
+            "type": "boolean"
+          },
+          "email": {
+            "type": "string"
+          },
+          "library_ids": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Libraries of the account this entry makes (empty: none, unless `all_libraries`)."
+          },
+          "limits": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LimitsDto",
+                "description": "Default: the same limits as an invite."
+              }
+            ]
+          },
+          "permissions": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PermissionsDto",
+                "description": "Default: none, as for an invite."
+              }
+            ]
           }
         }
       },
@@ -14650,7 +14924,8 @@
           "issuer",
           "client_id",
           "secret_set",
-          "enabled"
+          "enabled",
+          "trusts_email"
         ],
         "properties": {
           "client_id": {
@@ -14681,6 +14956,10 @@
           },
           "slug": {
             "type": "string"
+          },
+          "trusts_email": {
+            "type": "boolean",
+            "description": "A sign-in without an `email_verified` claim counts as verified for the allowed-email list."
           }
         }
       },
@@ -14933,6 +15212,47 @@
           }
         }
       },
+      "PatchAllowedEmailBody": {
+        "type": "object",
+        "properties": {
+          "all_libraries": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "library_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "limits": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LimitsDto"
+              }
+            ]
+          },
+          "permissions": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PermissionsDto"
+              }
+            ]
+          }
+        }
+      },
       "PatchOidcProviderBody": {
         "type": "object",
         "properties": {
@@ -14960,6 +15280,13 @@
               "string",
               "null"
             ]
+          },
+          "trusts_email": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Treat a sign-in without an `email_verified` claim as verified, for the allowed-email list."
           }
         }
       },
@@ -18286,6 +18613,13 @@
           "all_libraries": {
             "type": "boolean",
             "description": "Sees every library, including ones added later (`library_ids` is then empty)."
+          },
+          "allowed_email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The allowed-list email this account was made from (#502); it can only sign in while\nthat email is listed."
           },
           "created_at": {
             "type": "integer",
