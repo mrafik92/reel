@@ -11,7 +11,7 @@ import { WHEEL_VISIBLE, wheelHidden, wheelScroll, wheelTop } from "../lib/titleW
 import { CastTile } from "./Cast";
 
 /**
- * The title page (#481, A156): one full-screen page for every title (library, IPTV and Discover;
+ * The title page (#481, A158): one full-screen page for every title (library, IPTV and Discover;
  * films and series), on TV, desktop and phone, as a pop-over and as a page. It replaces the TV
  * title card of #424 and the glass sheet: no card, no columns and no dividing line.
  *

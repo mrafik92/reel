@@ -1,5 +1,5 @@
 /**
- * Geometry of the title page (#481, A156; it replaced #424's two-column TV card). Pure: no DOM, no
+ * Geometry of the title page (#481, A158; it replaced #424's two-column TV card). Pure: no DOM, no
  * Solid, so every position is unit-tested. On TV the rows under the action wheel are one tall column
  * that moves with a transform so the focused item is fully visible, the way `lib/rowGeometry.ts`
  * moves the Home rows; a sideways strip (cast, episodes) moves the same way along its line.
