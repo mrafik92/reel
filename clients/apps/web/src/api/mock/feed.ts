@@ -6,7 +6,7 @@
  * taglines. Rows follow the approved mockups; every badge kind of design doc §7.4 appears somewhere, and
  * some titles are IPTV only.
  */
-import type { FeedApi, FeedSource, FeedType, WireCategoryPage, WireFeed, WireFeedPlay, WireFeedRow, WireFeedTile, WireFeedTitle } from "../feed";
+import type { FeedApi, FeedSource, FeedType, SimilarRef, WireCategoryPage, WireFeed, WireFeedPlay, WireFeedRow, WireFeedTile, WireFeedTitle, WireSimilar } from "../feed";
 import { ApiError } from "../http";
 import { buildDb, type Rec } from "./fixtures";
 import { vodDb } from "./vod";
@@ -443,8 +443,38 @@ function page<T>(all: T[], cursor?: string | null): { items: T[]; next: string |
   return { items: all.slice(offset, end), next: end < all.length ? String(end) : null };
 }
 
+/** The catalog title a More like this request names. */
+function seedOf(cat: Catalog, of: SimilarRef): MockTitle | undefined {
+  if ("item_id" in of) return cat.titles.find((t) => t.item_id === of.item_id);
+  if ("vod_id" in of) return cat.titles.find((t) => t.vod_id === of.vod_id && t.kind === (of.vod_kind === "series" ? "show" : "movie"));
+  return cat.titles.find((t) => t.key === `${of.kind}:tmdb:${of.tmdb_id}`);
+}
+
+/**
+ * More like this (#397): titles of the same kind sharing a genre, best rated first, as TMDB's lists
+ * would be matched on the server; none under six. The first request for a title is `pending`, as on a
+ * cold server cache, so the client's second ask is exercised too.
+ */
+function similarOf(st: MockState, of: SimilarRef, asked: Set<string>): WireSimilar {
+  const key = JSON.stringify(of);
+  if (!asked.has(key)) {
+    asked.add(key);
+    return { items: [], pending: true };
+  }
+  const seed = seedOf(st.cat, of);
+  // Discover titles outside the catalog: the genres aren't known here, so take the films.
+  const kind = seed?.kind ?? ("kind" in of ? of.kind : "vod_kind" in of && of.vod_kind === "series" ? "show" : "movie");
+  const items = st.cat.titles
+    .filter((t) => t !== seed && t.kind === kind && (!seed || t.all_genres.some((g) => seed.all_genres.includes(g))))
+    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
+    .slice(0, ROW_ITEMS)
+    .map((t) => wire(present(st, t)));
+  return { items: items.length >= MIN_ROW ? items : [], pending: false };
+}
+
 export function mockFeedApi(): FeedApi {
   const states = new Map<FeedSource, MockState>();
+  const asked = new Set<string>();
   const get = (source: FeedSource = "all") => {
     let st = states.get(source);
     if (!st) {
@@ -494,6 +524,10 @@ export function mockFeedApi(): FeedApi {
       if (!c || !c.rows.length) throw new ApiError(404, "category not found");
       const p = page(c.rows, cursor);
       return { slug, label: c.label, style: styleOf(slug), rows: p.items, next: p.next };
+    },
+    async similar(of) {
+      await latency();
+      return similarOf(get(), of, asked);
     },
   };
 }

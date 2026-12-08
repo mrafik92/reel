@@ -8084,6 +8084,108 @@
         }
       }
     },
+    "/api/v1/titles/similar": {
+      "get": {
+        "summary": "More like this: up to 20 library and IPTV titles TMDB recommends for this title or lists as\nsimilar, recommendations first, each once, the same cards as the Home rows.",
+        "description": "Reads TMDB's cached lists only. On a miss they load in the background and `pending` is true.\nFewer than six matches return no titles. Restricted users only get titles they can open.",
+        "operationId": "similar_titles",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "query",
+            "description": "A library movie or show.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "vod_kind",
+            "in": "query",
+            "description": "An IPTV title: `movie` or `series`, with `vod_id`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "vod_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "A TMDB title (Discover): `movie` or `show`, with `tmdb_id`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "tmdb_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimilarTitles"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vod/categories": {
       "get": {
         "summary": "VOD categories with item counts.",
@@ -17538,6 +17640,26 @@
           "needs_setup": {
             "type": "boolean",
             "description": "True until the first admin account has been created."
+          }
+        }
+      },
+      "SimilarTitles": {
+        "type": "object",
+        "required": [
+          "items",
+          "pending"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedTitle"
+            },
+            "description": "6 to 20 titles, or none."
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "TMDB's lists weren't cached yet and are loading: ask again in a few seconds."
           }
         }
       },

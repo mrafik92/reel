@@ -20,6 +20,13 @@ export type WireFeedTile = S["FeedTile"];
 export type WireSeeAll = S["FeedSeeAll"];
 export type WireRowKind = S["FeedRowKind"];
 export type WireCategoryPage = S["CategoryPage"];
+export type WireSimilar = S["SimilarTitles"];
+
+/** The title a More like this row is for (#397): a library title, an IPTV title or a TMDB one (Discover). */
+export type SimilarRef =
+  | { item_id: number }
+  | { vod_kind: "movie" | "series"; vod_id: number }
+  | { kind: "movie" | "show"; tmdb_id: number };
 
 /** Which titles a feed holds: Home (`all`), or the Shows and Movies tabs (#357). */
 export type FeedType = "all" | "movie" | "show";
@@ -39,6 +46,11 @@ export interface FeedApi {
    * titles in but none from that source is a page with no rows.
    */
   categoryRows(slug: string, type: FeedType, cursor?: string | null, source?: FeedSource): Promise<WireCategoryPage>;
+  /**
+   * More like this (`GET /titles/similar`, #397): 6–20 titles or none. `pending` while TMDB's lists
+   * load on the server: ask again in a few seconds.
+   */
+  similar(of: SimilarRef): Promise<WireSimilar>;
 }
 
 /** `source` only when it filters, so Home's requests stay as they were. */
@@ -49,6 +61,7 @@ const httpFeed: FeedApi = {
   categories: (type, source) => http.get<WireFeedTile[]>("/categories", { type, source: src(source) }),
   categoryRows: (slug, type, cursor, source) =>
     http.get<WireCategoryPage>(`/categories/${encodeURIComponent(slug)}/rows`, { type, source: src(source), cursor: cursor || undefined }),
+  similar: (of) => http.get<WireSimilar>("/titles/similar", of),
 };
 
 let impl: Promise<FeedApi> | undefined;
@@ -59,4 +72,5 @@ export const feedApi: FeedApi = {
   home: (type, cursor, source) => pick().then((a) => a.home(type, cursor, source)),
   categories: (type, source) => pick().then((a) => a.categories(type, source)),
   categoryRows: (slug, type, cursor, source) => pick().then((a) => a.categoryRows(slug, type, cursor, source)),
+  similar: (of) => pick().then((a) => a.similar(of)),
 };

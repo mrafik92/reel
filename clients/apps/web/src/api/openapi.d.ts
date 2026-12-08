@@ -2585,6 +2585,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/titles/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * More like this: up to 20 library and IPTV titles TMDB recommends for this title or lists as
+         *     similar, recommendations first, each once, the same cards as the Home rows.
+         * @description Reads TMDB's cached lists only. On a miss they load in the background and `pending` is true.
+         *     Fewer than six matches return no titles. Restricted users only get titles they can open.
+         */
+        get: operations["similar_titles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vod/categories": {
         parameters: {
             query?: never;
@@ -5527,6 +5549,12 @@ export interface components {
         SetupStatus: {
             /** @description True until the first admin account has been created. */
             needs_setup: boolean;
+        };
+        SimilarTitles: {
+            /** @description 6 to 20 titles, or none. */
+            items: components["schemas"]["FeedTitle"][];
+            /** @description TMDB's lists weren't cached yet and are loading: ask again in a few seconds. */
+            pending: boolean;
         };
         /** @enum {string} */
         SkipKind: "intro" | "credits";
@@ -12081,6 +12109,50 @@ export interface operations {
                 };
             };
             /** @description Image subtitle cannot be converted */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    similar_titles: {
+        parameters: {
+            query?: {
+                /** @description A library movie or show. */
+                item_id?: number | null;
+                /** @description An IPTV title: `movie` or `series`, with `vod_id`. */
+                vod_kind?: string | null;
+                vod_id?: number | null;
+                /** @description A TMDB title (Discover): `movie` or `show`, with `tmdb_id`. */
+                kind?: string | null;
+                tmdb_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilarTitles"];
+                };
+            };
             400: {
                 headers: {
                     [name: string]: unknown;

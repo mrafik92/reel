@@ -11,6 +11,7 @@ import { isBusy, useRequestActions } from "../lib/requests";
 import { ErrorState } from "./States";
 import { RatingsStrip, ReviewsSection, useReviews } from "./Reviews";
 import { TcCast, TcSection, TitlePage, TitlePageSkeleton } from "./TitlePage";
+import { MoreLikeThis } from "./MoreLikeThis";
 import { vodTwin } from "./vod/links";
 import { TrailerModal } from "./Trailer";
 import { SeasonChips, type SeasonPick } from "./AddToLibrary";
@@ -175,6 +176,7 @@ export function DiscoverSheet(props: { media: MediaType; tmdbId: number; seed?: 
                   <div data-tc-line><SeasonChips pick={pick} /></div>
                 </TcSection>
               </Show>
+              <MoreLikeThis of={{ kind: props.media === "tv" ? "show" : "movie", tmdb_id: props.tmdbId }} onOpen={props.onClose} />
               <TcCast cast={d()?.cast ?? []} />
               <ReviewsSection data={reviews()} strip limit={8} />
             </TitlePage>
