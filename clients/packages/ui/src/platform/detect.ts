@@ -10,17 +10,20 @@ export interface ReelShell {
   version: string;
   /** Android's UI mode is television (the token ends in ` (TV)`). */
   tv: boolean;
+  /** The app takes provider sign-ins back from the browser (`ReelSignIn/1`, #511). */
+  signInReturn: boolean;
 }
 
 /**
  * The Reel Web Android shell appends `ReelAndroidWeb/<versionName>` to the WebView's user agent,
- * plus ` (TV)` on Android TV. The shell has no JavaScript bridge: this token is its only signal.
+ * plus ` (TV)` on Android TV, then `ReelSignIn/1` from the version that catches `reelweb://oidc`
+ * links (#511). The shell has no JavaScript bridge: these tokens are its only signal.
  */
 const currentUa = (): string => (typeof navigator !== "undefined" ? navigator.userAgent : "");
 
 export function reelShell(ua = currentUa()): ReelShell | null {
   const m = /\bReelAndroidWeb\/([^\s()]+)( \(TV\))?/.exec(ua);
-  return m ? { version: m[1]!, tv: !!m[2] } : null;
+  return m ? { version: m[1]!, tv: !!m[2], signInReturn: /\bReelSignIn\/1\b/.test(ua) } : null;
 }
 
 /**

@@ -56,6 +56,8 @@ A second login on the IPTV provider no longer duplicates the catalog (#297, depl
 
 The admin **Retry all** action in Requests → Problems is deployed (`b12243d`) as part of #67. Indexer health reporting and automatic recovery remain open in that issue.
 
+Google sign-in from **Reel Web for Android** ended with "That sign-in expired" on the owner's phone (0.1.2): the provider runs in the phone's browser, which came back without the app page's binding secret. Built (🧪 #511): the server sends a sign-in started in the app back to `reelweb://oidc`, and the app finishes it in its own page (ARCHITECTURE A167). Needs the server deploy and a new APK, then a real Google sign-in on the phone.
+
 ## What's verified on real hardware and data
 
 - **Library:** 178 movies, 4 shows, 4 anime from NFS, with TMDB metadata. Rename detection, multi-episode files and targeted webhook rescans all work.

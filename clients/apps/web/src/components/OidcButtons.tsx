@@ -1,14 +1,28 @@
-import { createResource, createSignal, For, Show, type JSX } from "solid-js";
+import { createResource, createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { api } from "../api";
 import { oidcSupported, startOidc } from "../lib/oidc";
 
 /** A hosted provider is signed in to with an email code; Google and Microsoft keep their names. */
-const buttonLabel = (p: { slug: string; name: string }) => (/google|microsoft/.test(p.slug) ? `Continue with ${p.name}` : "Continue with email");
+const named = (p: { slug: string }) => /google|microsoft/.test(p.slug);
+const buttonLabel = (p: { slug: string; name: string }) => (named(p) ? `Continue with ${p.name}` : "Continue with email");
 
 /** "Continue with email" and friends; nothing at all when no provider is configured. */
 export function OidcButtons(props: { purpose: "login" | "invite"; invite?: string; next?: string; primary?: boolean; onError: (m: string) => void }): JSX.Element {
   const [providers] = createResource(() => (oidcSupported() ? api.oidcProviders().catch(() => []) : []));
   const [busy, setBusy] = createSignal(false);
+  // Reel Web for Android opens the provider in the browser and this page stays put (#511): coming
+  // back to it (or to a page restored from the back/forward cache) must leave the buttons usable.
+  const ready = () => {
+    if (document.visibilityState === "visible") setBusy(false);
+  };
+  onMount(() => {
+    document.addEventListener("visibilitychange", ready);
+    window.addEventListener("pageshow", ready);
+  });
+  onCleanup(() => {
+    document.removeEventListener("visibilitychange", ready);
+    window.removeEventListener("pageshow", ready);
+  });
   const go = async (p: { slug: string; name: string }) => {
     if (busy()) return;
     setBusy(true);
@@ -30,6 +44,9 @@ export function OidcButtons(props: { purpose: "login" | "invite"; invite?: strin
           )}
         </For>
       </div>
+      <Show when={props.primary && providers()?.some((p) => !named(p))}>
+        <p class="auth__foot">We’ll email you a 6-digit code, then ask for your authenticator app.</p>
+      </Show>
     </Show>
   );
 }

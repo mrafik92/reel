@@ -208,7 +208,6 @@ export function Login(): JSX.Element {
           <Show when={oidcSupported()}>
             <Show when={showQr}><div class="auth__or">or</div></Show>
             <OidcButtons purpose="login" primary next={safeNext(params.next)} onError={setError} />
-            <p class="auth__foot">We’ll email you a 6-digit code, then ask for your authenticator app.</p>
             <Show when={!showQr}>
               <div class="auth__or">or</div>
               <p class="state__body">On a TV or computer? Scan the code it shows with this phone.</p>
