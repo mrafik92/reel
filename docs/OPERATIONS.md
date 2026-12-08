@@ -159,7 +159,7 @@ them out. If the **only admin** is locked out, stop Reel, back up the database, 
 (check the id in `users` first), start Reel, sign in with the password and enroll again.
 
 **Passwordless sign-in (#287)**
-The live provider is WorkOS Production (issuer `https://therapeutic-terrain-48.authkit.app`, Connect app *Reel*); its client
+**WorkOS is turned off on the live server since 2026-12-08** (Settings → Sign-in providers → Enabled; its settings are kept, so switching it back on restores *Continue with email*). Google is the live provider. WorkOS Production (issuer `https://therapeutic-terrain-48.authkit.app`, Connect app *Reel*); its client
 secret is only in Reel's database, encrypted. Each person links it in Settings → Account, which deletes their stored
 password. **An admin's password is deleted only after they also add a Reel passkey**: that passkey is the way in if WorkOS is
 down (login page → *Emergency passkey*, LAN or Tailscale only). Keep it. If an admin loses both, follow *Someone lost their
