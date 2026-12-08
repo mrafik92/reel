@@ -473,6 +473,11 @@ impl TmdbClient {
             .map(Self::new)
     }
 
+    /// Talks to the public TMDB API (not a test double), so its image paths are real.
+    pub fn is_public(&self) -> bool {
+        self.base == DEFAULT_BASE_URL.trim_end_matches('/')
+    }
+
     pub fn with_base_url(key: impl Into<String>, base: impl Into<String>) -> Self {
         let key = key.into().trim().to_string();
         let auth = if key.starts_with("eyJ") {
@@ -553,6 +558,17 @@ impl TmdbClient {
         )
     }
 
+    /// [`Self::similar`] if it is cached; never sends a request (the title page's More like this
+    /// reads this and warms the cache in the background).
+    pub fn similar_if_cached(&self, tv: bool, id: i64) -> Option<Paged<SearchResult>> {
+        let kind = if tv { "tv" } else { "movie" };
+        self.peek(
+            &format!("/{kind}/{id}/similar"),
+            &[],
+            Duration::from_secs(86_400),
+        )
+    }
+
     /// This week's trending movies (`tv = false`) or shows, first page, cached 24 h.
     pub async fn trending_week_cached(&self, tv: bool) -> Result<Paged<SearchResult>> {
         let kind = if tv { "tv" } else { "movie" };
@@ -562,6 +578,28 @@ impl TmdbClient {
             Duration::from_secs(86_400),
         )
         .await
+    }
+
+    /// Any TMDB list endpoint (`/trending/all/day`, `/movie/now_playing`, `/discover/movie`, …)
+    /// with its query, cached for `ttl` (Discover lanes, #474).
+    pub async fn list_cached(
+        &self,
+        path: &str,
+        params: &[(&str, String)],
+        ttl: Duration,
+    ) -> Result<Paged<SearchResult>> {
+        self.get_cached_for(path, params, ttl).await
+    }
+
+    /// A film's or series' basics (`/movie/{id}`, `/tv/{id}` without extras) as a list item, for
+    /// lanes that only know TMDB ids (Trakt, the IPTV catalog). Cached 24 h.
+    pub async fn title_cached(&self, tv: bool, id: i64) -> Result<SearchResult> {
+        let kind = if tv { "tv" } else { "movie" };
+        let mut r: SearchResult = self
+            .get_cached_for(&format!("/{kind}/{id}"), &[], Duration::from_secs(86_400))
+            .await?;
+        r.media_type = Some(kind.into());
+        Ok(r)
     }
 
     /// [`Self::trending_week_cached`] if it is cached; never sends a request.

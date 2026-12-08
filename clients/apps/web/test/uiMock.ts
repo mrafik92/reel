@@ -24,6 +24,7 @@ export const uiMock = () => ({
   isSdh,
   languageName,
   isTvUserAgent: () => false,
+  reelShell: () => null,
   getServerUrl: () => "https://reel.test",
   onServerUrlChange: () => undefined,
   setApiBase: () => undefined,

@@ -164,8 +164,9 @@ html[data-input="key"] .pc__mode:focus {
   color: var(--on-light);
   text-shadow: none;
 }
-/* Cast moves up here on phones (see Sizes). */
-.pc__meta .pc__cast--top {
+/* Cast, and Episodes / Details (#456), move up here on phones (see Sizes). */
+.pc__meta .pc__cast--top,
+.pc__meta .pc__titlepage--top {
   display: none;
 }
 
@@ -452,20 +453,6 @@ html[data-input="key"] .pscrub__bar:focus .pscrub__thumb,
   font: 600 0.84rem/1 var(--font-body);
   white-space: nowrap;
 }
-/* Next episode: a labelled pill at the head of the actions */
-.pc__next {
-  width: auto;
-  padding: 0 1.1rem 0 0.85rem;
-  margin-right: 0.5rem;
-  background: var(--fill-row);
-  font-size: 1.1rem;
-}
-.pc__next .ctl__text {
-  display: inline;
-}
-.pc__next:hover {
-  background: rgba(var(--ink-rgb), 0.24);
-}
 /* Value next to the icon (cast remote) */
 .ctl.has-value {
   width: auto;
@@ -584,9 +571,6 @@ html[data-input="pointer"] .ctl:focus:not(:hover),
 html[data-input="pointer"] .ptx__skip:focus:not(:hover),
 html[data-input="pointer"] .ptx__play:focus:not(:hover) {
   background: transparent;
-}
-html[data-input="pointer"] .pc__next:focus:not(:hover) {
-  background: var(--fill-row);
 }
 
 /* ---------- Volume ------------------------------------------------------------------- */
@@ -761,22 +745,7 @@ html.tv .pc__top {
 html.tv .pc__bottom {
   padding-bottom: 2rem;
 }
-/* Narrower desktops: Next loses its words, then picture-in-picture goes */
-@media (max-width: 1240px) {
-  html:not(.tv) .pc__next {
-    width: 2.75rem;
-    padding: 0;
-    margin-right: 0;
-    background: transparent;
-    font-size: 1.4rem;
-  }
-  html:not(.tv) .pc__next:hover {
-    background: var(--fill-row);
-  }
-  html:not(.tv) .pc__next .ctl__text {
-    display: none;
-  }
-}
+/* Narrower desktops: picture-in-picture goes */
 @media (max-width: 1000px) {
   html:not(.tv) .pc__pip {
     display: none;
@@ -824,7 +793,8 @@ html.tv .pc__bottom {
   html:not(.tv) .pc .ctl__tip {
     display: none;
   }
-  html:not(.tv) .pc__meta .pc__cast--top {
+  html:not(.tv) .pc__meta .pc__cast--top,
+  html:not(.tv) .pc__meta .pc__titlepage--top {
     display: inline-flex;
   }
   /* Static, so the transport below is placed against the whole picture; then it must not move. */
@@ -901,26 +871,11 @@ html.tv .pc__bottom {
   html:not(.tv) .pc__next ~ .pc__fs {
     margin-left: 0.125rem;
   }
-}
-/* …with words next to the icons once the row has room for them (most phones on their side) */
-@media (min-width: 700px) and (max-width: 760px), (min-width: 700px) and (max-height: 500px) {
-  html:not(.tv) .pc .pc__side--end > .ctl.has-text {
-    width: auto;
-    padding: 0 0.8rem 0 0.6rem;
-  }
-  html:not(.tv) .pc__side--end > .ctl.has-text .ctl__text {
-    display: inline;
-  }
-  html:not(.tv) .pc__side--end > .ctl.has-badge .ctl__text {
-    margin-left: 0.45rem;
-  }
-  html:not(.tv) .pc__next {
-    margin-right: 0.25rem;
-    background: var(--fill-row);
-    font-size: 1.1rem;
+  /* No room in the row: Episodes / Details sits in the top bar, like cast (#456) */
+  html:not(.tv) .pc__side--end > .pc__titlepage {
+    display: none;
   }
 }
-
 /* Skip intro / credits (#23): a labelled pill above the timeline, at the right. It fades with the
    controls; the doubled class outranks the phone sizes for round buttons. */
 .pc__skip {

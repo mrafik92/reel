@@ -26,11 +26,13 @@ export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 export ANDROID_HOME=/opt/homebrew/share/android-commandlinetools
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 yes | sdkmanager --licenses
-sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "emulator" \
+sdkmanager "platform-tools" "platforms;android-37" "build-tools;36.0.0" "emulator" \
   "system-images;android-34;android-tv;arm64-v8a" "system-images;android-35;google_apis;arm64-v8a"
 ```
 
-AGP 8.7 needs JDK 17–21. A newer default JDK (e.g. 27) fails, so set `JAVA_HOME` as above. CI uses JDK 17.
+AGP 9.5 (Gradle 9.9) runs on JDK 17 or newer; it was checked with 17 in CI and with 21 and 27 on the Mac.
+It builds Kotlin itself, so the app applies no Kotlin plugin; the root build file pins Kotlin 2.5. The app
+compiles against API 37 (the AndroidX libraries require it) but still targets API 35.
 
 ## Build
 
@@ -75,6 +77,22 @@ Back works like the web app's Back key: it leaves full-screen video first, then 
 menu, then goes to the previous page. On Home and on the sign-in page, Back leaves the app. Full-screen video
 turns the phone to landscape and hides the system bars until you leave full screen. Media keys and a wired
 headset's button play and pause the video while the app is open.
+
+**Casting (#485).** *Play on… → Chromecast or Google TV* opens Android's own *Cast to* picker; no Chrome
+needed. The phone then works as the remote, and the notification shade and lock screen show the cast's
+controls. It needs Google Play services. Under the hood the app gives the page one message channel,
+`window.ReelCast`, only on the configured server's origin (`CastBridge.kt`, messages in `CastProtocol.kt`).
+To debug it, open `chrome://inspect` with a debug build and call `ReelCast.postMessage('{"op":"hello","id":1}')`.
+
+**DLNA TVs (#311).** *Play on…* also lists the DLNA TVs on the phone's Wi-Fi (*TVs on this Wi-Fi*), at home
+or away, with no Reel app on the TV. The app searches with SSDP and controls the TV over SOAP (`Dlna.kt`,
+`DlnaClient.kt`); the server only resolves the title. The phone has to stay on the TV's network while it
+plays. A TV that doesn't answer an SSDP search isn't found (no add-by-IP yet).
+
+Picture-in-picture (#480, phones on Android 8+): press Home or swipe away while a video or Live TV plays and
+the video keeps playing in a small floating window, with a play/pause button. Tap it to go back to the player;
+close it to pause. A paused video or any other page leaves the app as usual. Android's *Settings → Apps →
+Reel Web → Picture-in-picture* turns it off.
 
 ### Android TV
 

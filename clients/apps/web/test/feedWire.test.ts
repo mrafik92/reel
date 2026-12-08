@@ -35,16 +35,30 @@ describe("links from ids and play targets (design doc §7.2)", () => {
     expect(playTargetHref({ source: "iptv", id: 900, vod_kind: "episode", series_id: 31 })).toBe("/vod/play/episode/900?series=31");
   });
 
-  test("in Continue watching OK resumes; elsewhere it opens the title", () => {
+  test("OK opens the title everywhere; in Continue watching Play resumes and the episode is named (#456)", () => {
     const show: WireFeedTitle = {
       ...base, key: "show:tmdb:1", kind: "show", item_id: 200, runtime_s: null, seasons: 3, progress: 0.4, remaining_s: 1500,
-      play: { source: "library", id: 240, position_s: 1000, season_no: 2, episode_no: 3 },
+      play: { source: "library", id: 240, position_s: 1000, season_no: 2, episode_no: 3, episode_title: "Lies", episode_overview: "Ulrich digs." },
     };
     const cont = fromWireTitle(show, "continue_watching");
-    expect(cont.href).toBe("/play/240?t=1000");
+    expect(cont.href).toBe("/item/200");
     expect(cont.play_href).toBe("/play/240?t=1000");
+    expect(cont.resumes).toBe(true);
     expect(cont.episode).toBe("S2:E3");
-    expect(fromWireTitle(show, "genre").href).toBe("/item/200");
+    expect(cont.episode_title).toBe("Lies");
+    expect(cont.episode_overview).toBe("Ulrich digs.");
+    const genre = fromWireTitle(show, "genre");
+    expect(genre.href).toBe("/item/200");
+    expect(genre.resumes).toBe(false);
+  });
+
+  test("an IPTV series in Continue watching opens its page too", () => {
+    const t = fromWireTitle(
+      { ...base, kind: "show", item_id: null, vod_id: 9, source: "iptv", play: { source: "iptv", id: 900, vod_kind: "episode", series_id: 9, position_s: 60 } },
+      "continue_watching",
+    );
+    expect(t.href).toBe("/vod/series/9");
+    expect(t.play_href).toBe("/vod/play/episode/900?t=60&series=9");
   });
 
   test("a series without a play target plays by opening its page", () => {

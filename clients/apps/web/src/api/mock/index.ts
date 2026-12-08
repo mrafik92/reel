@@ -3,7 +3,7 @@ import { ApiError } from "../http";
 import type { ItemSummary } from "@reel/ui";
 import type { ReelEvent } from "@reel/sdk";
 import type {
-  AccountSecurity, OidcProviderAdmin, AdminSession, ArrServer, DecideResponse, DiscoverCard, DownloadClient, InviteDto, Me, NotificationTarget,
+  AccountSecurity, AllowedEmailDto, OidcProviderAdmin, AdminSession, ArrServer, DecideResponse, DiscoverCard, DownloadClient, InviteDto, Me, NotificationTarget,
   ProgressDto, RequestDto, RequestState, UserDto, ReportDto,
 } from "../types";
 import { buildDb, detail, home, importTitle, tmdbIndex, SAMPLE_VIDEO } from "./fixtures";
@@ -44,7 +44,8 @@ const mockSecurity: AccountSecurity = {
 };
 
 let mockOidc: OidcProviderAdmin[] = [
-  { id: 1, slug: "google", name: "Google", issuer: "https://accounts.google.com", client_id: "1234.apps.googleusercontent.com", secret_set: true, enabled: true, redirect_uri: "https://reel.example/api/v1/auth/oidc/callback" },
+  { id: 1, slug: "google", name: "Google", issuer: "https://accounts.google.com", client_id: "1234.apps.googleusercontent.com", secret_set: true, enabled: true, trusts_email: false, redirect_uri: "https://reel.example/api/v1/auth/oidc/callback" },
+  { id: 2, slug: "workos", name: "WorkOS", issuer: "https://example-auth.authkit.app", client_id: "client_01MOCK", secret_set: true, enabled: true, trusts_email: true, redirect_uri: "https://reel.example/api/v1/auth/oidc/callback" },
 ];
 
 const ADMIN: Me = {
@@ -247,13 +248,18 @@ export function createMockApi(): MockApi {
   // ---- Admin fixtures ----------------------------------------------------------
   const users: UserDto[] = [
     { id: 1, username: "rafik", role: "admin", disabled: false, library_ids: [], all_libraries: true, created_at: nowS() - 86400 * 90, permissions: permissions(), limits: lim({ auto_approve: true, quota_window_days: 7 }) },
-    { id: 2, username: "maya", role: "user", disabled: false, library_ids: [1, 2], all_libraries: false, created_at: nowS() - 86400 * 30, permissions: permissions(), limits: lim({ auto_approve: true, max_streams: 2, max_transcodes: 1, max_bitrate_kbps: 20000, request_quota_movies: 10, request_quota_tv: 3, quota_window_days: 7 }) },
+    { id: 2, username: "maya", role: "user", disabled: false, allowed_email: "maya@family.net", library_ids: [1, 2], all_libraries: false, created_at: nowS() - 86400 * 30, permissions: permissions(), limits: lim({ auto_approve: true, max_streams: 2, max_transcodes: 1, max_bitrate_kbps: 20000, request_quota_movies: 10, request_quota_tv: 3, quota_window_days: 7 }) },
     { id: 3, username: "theo", role: "user", disabled: false, library_ids: [], all_libraries: true, created_at: nowS() - 86400 * 4, permissions: permissions(), limits: lim({ auto_approve: false, max_streams: 1, max_transcodes: 1, quota_window_days: 7, request_quota_movies: 3 }) },
     { id: 4, username: "guest", role: "user", disabled: true, library_ids: [1], all_libraries: false, created_at: nowS() - 86400 * 120, permissions: permissions(), limits: lim({ auto_approve: false, quota_window_days: 7 }) },
   ];
   const invites: InviteDto[] = [
     { id: 1, code: "Q7WK-PLMN", status: "pending", url: `${location.origin}/invite/Q7WK-PLMN`, library_ids: [], all_libraries: true, permissions: permissions(), limits: lim({ max_streams: 2, quota_window_days: 7 }), expires_at: nowS() + 86400 * 5 },
     { id: 2, code: "ZX81-AABB", status: "used", url: `${location.origin}/invite/ZX81-AABB`, library_ids: [3], all_libraries: false, permissions: permissions(), limits: lim({ quota_window_days: 7 }), used_by: 3, used_at: nowS() - 86400 * 4 },
+  ];
+  // Allowed emails (#502): maya joined with Google and WorkOS, nour hasn't signed in yet.
+  const allowed: AllowedEmailDto[] = [
+    { id: 1, email: "maya@family.net", created_at: nowS() - 86400 * 31, library_ids: [1, 2], all_libraries: false, permissions: permissions(), limits: lim({ max_streams: 2, quota_window_days: 7 }), user_id: 2, username: "maya", providers: ["Google", "WorkOS"], last_used_at: nowS() - 3600 },
+    { id: 2, email: "nour.h@gmail.com", created_at: nowS() - 86400 * 2, library_ids: [3], all_libraries: false, permissions: permissions(), limits: lim({ max_streams: 1, quota_window_days: 7 }), providers: [] },
   ];
   const arr: ArrServer[] = [
     { id: 1, kind: "radarr", name: "Radarr", url: "http://radarr:7878", api_key_hint: "••••3f9a", is_4k: false, default_profile: 4, default_root: "/media/films" },
@@ -359,7 +365,7 @@ export function createMockApi(): MockApi {
     identityRemove: ok,
     adminOidcProviders: async () => mockOidc.map((p) => ({ ...p })),
     adminCreateOidcProvider: async (b) => {
-      const p = { id: mockOidc.length + 1, slug: b.preset, name: b.name || b.preset, issuer: b.issuer || "https://issuer.example", client_id: b.client_id, secret_set: true, enabled: true, redirect_uri: `${location.origin}/api/v1/auth/oidc/callback` };
+      const p = { id: mockOidc.length + 1, slug: b.preset, name: b.name || b.preset, issuer: b.issuer || "https://issuer.example", client_id: b.client_id, secret_set: true, enabled: true, trusts_email: false, redirect_uri: `${location.origin}/api/v1/auth/oidc/callback` };
       mockOidc.push(p);
       return p;
     },
@@ -367,6 +373,7 @@ export function createMockApi(): MockApi {
       const p = mockOidc.find((x) => x.id === id);
       if (!p) throw new ApiError(404, "not found");
       if (b.enabled !== undefined) p.enabled = b.enabled;
+      if (b.trusts_email !== undefined) p.trusts_email = b.trusts_email;
       return { ...p };
     },
     adminDeleteOidcProvider: async (id) => { mockOidc = mockOidc.filter((x) => x.id !== id); },
@@ -435,7 +442,23 @@ export function createMockApi(): MockApi {
     },
     async item(iid) {
       await latency();
-      return need(detail(db, id(iid)), "Item");
+      const d = need(detail(db, id(iid)), "Item");
+      if (d.kind !== "show") return d;
+      // Play's episode (#460), as the server picks it without play times: the episode in
+      // progress, else the one after the last watched; none before the first or after the last.
+      const eps: ItemSummary[] = [];
+      const walk = (n: number) =>
+        db.byId.get(n)!.childIds.forEach((c) => {
+          const r = db.byId.get(c)!;
+          if (r.summary.kind === "episode") eps.push(r.summary);
+          else walk(c);
+        });
+      walk(d.id as number);
+      let last = -1;
+      eps.forEach((e, i) => e.played && (last = i));
+      const going = eps.find((e) => !e.played && (e.progress ?? 0) > 0.005);
+      const up = going ?? (last >= 0 ? eps[last + 1] : undefined);
+      return up ? { ...d, up_next: { ...up } } : d;
     },
     async children(iid) {
       await latency();
@@ -633,6 +656,33 @@ export function createMockApi(): MockApi {
       const per = 20;
       return { page, total_pages: Math.max(1, Math.ceil(all.length / per)), total_results: all.length, results: all.slice((page - 1) * per, page * per).map(cardOf) };
     },
+    async discoverLanes() {
+      await latency();
+      // Sample lanes in the server's order (#474); the sample catalog is small, so titles repeat.
+      const lanes: [string, string, "tmdb" | "trakt" | "iptv" | "for_you", (c: TmdbEntry) => boolean][] = [
+        ["trending-week", "Trending this week", "tmdb", (c) => c.lists.indexOf("trending") >= 0],
+        ["trending-day", "Trending today", "tmdb", (c) => c.lists.indexOf("upcoming") < 0],
+        ["trakt-trending", "Hot right now", "trakt", (c) => c.media_type === "tv" || c.tmdb_id % 3 === 0],
+        ["service-netflix", "New on Netflix", "tmdb", (c) => c.tmdb_id % 2 === 0],
+        ["service-apple", "New on Apple TV+", "tmdb", (c) => c.tmdb_id % 2 === 1],
+        ["iptv-new", "New on IPTV", "iptv", (c) => c.status !== "available" && Object.keys(vodIdsFor(c.tmdb_id)).length > 0],
+        ["digital", "Out this week · digital", "tmdb", (c) => c.media_type === "movie" && c.lists.indexOf("upcoming") < 0],
+        ["new-episodes", "New episodes this week", "tmdb", (c) => c.media_type === "tv"],
+        ["because-movie-1", `Because you watched ${tmdb[0]?.title ?? "Dune Sea"}`, "for_you", (c) => c.tmdb_id % 4 !== 0],
+        ["coming-soon", "Coming soon", "tmdb", (c) => c.lists.indexOf("upcoming") >= 0],
+      ];
+      return {
+        lanes: lanes
+          .map(([id, title, source, keep], i) => {
+            const pool = tmdb.filter(keep);
+            // Rotate each lane so neighbouring lanes don't open on the same posters.
+            const off = pool.length ? (i * 5) % pool.length : 0;
+            const cards = pool.slice(off).concat(pool.slice(0, off)).slice(0, 16).map(cardOf);
+            return { id, title, source, cards };
+          })
+          .filter((l) => l.cards.length >= 4),
+      };
+    },
     async discoverSearch(q, media = "all") {
       await sleep(150 + Math.random() * 150);
       const n = fold(q.trim());
@@ -769,6 +819,32 @@ export function createMockApi(): MockApi {
       await latency();
       const i = invites.findIndex((x) => x.id === iid);
       if (i >= 0) invites.splice(i, 1);
+    },
+    allowedEmails: async () => (await latency(), allowed.map((a) => ({ ...a }))),
+    async addAllowedEmail(b) {
+      await latency();
+      const email = b.email.trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new ApiError(400, "that isn't an email address");
+      if (allowed.some((a) => a.email === email)) throw new ApiError(409, "that email is already on the list");
+      const a: AllowedEmailDto = { id: Math.max(0, ...allowed.map((x) => x.id)) + 1, email, created_at: nowS(), all_libraries: !!b.all_libraries, library_ids: b.all_libraries ? [] : b.library_ids ?? [], permissions: b.permissions ?? permissions(), limits: lim(b.limits ?? {}), providers: [] };
+      allowed.push(a);
+      allowed.sort((x, y) => x.email.localeCompare(y.email));
+      return { ...a };
+    },
+    async patchAllowedEmail(aid, b) {
+      await latency();
+      const a = allowed.find((x) => x.id === aid);
+      if (!a) throw new ApiError(404, "not found");
+      if (b.all_libraries !== undefined && b.all_libraries !== null) a.all_libraries = b.all_libraries;
+      if (b.library_ids) a.library_ids = a.all_libraries ? [] : b.library_ids;
+      if (b.limits) a.limits = lim(b.limits);
+      if (b.permissions) a.permissions = b.permissions;
+      return { ...a };
+    },
+    async removeAllowedEmail(aid) {
+      await latency();
+      const i = allowed.findIndex((x) => x.id === aid);
+      if (i >= 0) allowed.splice(i, 1);
     },
     arrServers: async () => (await latency(), arr.map((a) => ({ ...a }))),
     async createArrServer(b) {

@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createResource, createSignal, For, on, Show, type JSX } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
-  Icon, Row, Sheet, focusElement,
+  Icon, Sheet,
   audioLabel, codecName, channelsLabel, episodeCode, fileTags, formatBytes, formatRemaining, formatRuntime,
   hdrLabel, resolutionLabel, subtitleLabel,
   type ItemDetail, type ItemSummary, type MediaFile,
@@ -19,17 +19,17 @@ import { CastSheet } from "../components/casting/CastSheet";
 import { TV } from "../lib/mode";
 import { ErrorState } from "../components/States";
 import { RatingsStrip, ReviewsSection, useReviews } from "../components/Reviews";
-import { CastTile } from "../components/Cast";
 import { href } from "../lib/mode";
 import { itemActivity } from "../lib/downloads";
 import { episodeTag } from "../lib/continue";
-import { CastText, InfoLine, RoundAction, SeasonPicker, TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
+import { CastText, InfoLine, RoundAction, useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
 import { EpisodeList } from "../components/EpisodeList";
 import { TrailerModal } from "../components/Trailer";
 import { ReportProblem, ReportsNote } from "../components/ReportProblem";
 import { WatchStartSheet } from "../components/watch/WatchStartSheet";
-import { TcCast, TcSeasons, TcSection, TcText, TvTitleCard, TvTitleSkeleton } from "../components/TvTitleCard";
+import { TcCast, TcSeasons, TcSection, TcText, TitlePage, TitlePageSkeleton } from "../components/TitlePage";
+import { MoreLikeThis } from "../components/MoreLikeThis";
 
 type Picker = "audio" | "sub" | "version" | "cast" | null;
 /** Sheet value for "Automatic" (use my playback settings). */
@@ -48,14 +48,14 @@ export default function Item(): JSX.Element {
     <div class="page detail" ref={el}>
       <Show when={!item.error} fallback={<ErrorState error={item.error} onRetry={refetch} />}>
         <Show when={item()} fallback={<DetailSkeleton />}>
-          {(it) => <DetailBody item={it()} onReady={() => setBodyReady(true)} />}
+          {(it) => <DetailBody item={it()} onReady={() => setBodyReady(true)} onChanged={() => void refetch()} />}
         </Show>
       </Show>
     </div>
   );
 }
 
-function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Element {
+function DetailBody(props: { item: ItemDetail; onReady: () => void; onChanged: () => void }): JSX.Element {
   const it = () => props.item;
   const isShow = () => it().kind === "show" || it().kind === "season";
   // "Report a problem" (#144): movies and episodes only.
@@ -136,25 +136,33 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
   createEffect(
     on(seasons, (ss) => {
       if (!ss || !ss.length || seasonId() != null) return;
-      setSeasonId((ss.find((s) => !s.played) ?? ss[0]!).id);
+      // The season of the episode Continue watching resumes (#460), else the first unwatched.
+      const up = it().up_next?.parent_id;
+      setSeasonId((ss.find((s) => s.id === up) ?? ss.find((s) => !s.played) ?? ss[0]!).id);
     }),
   );
-  const [episodes] = createResource(
+  const [episodes, { refetch: refetchEpisodes }] = createResource(
     () => (it().kind === "season" ? it().id : seasonId()),
     (id) => api.children(id),
   );
   createEffect(() => {
     if (!isShow() || episodes() || seasons.error || episodes.error || (seasons() && !seasons()!.length)) props.onReady();
   });
+  /** Play: the episode Continue watching resumes (the server's `up_next`, #460) in any season;
+   *  before the first play or after the last episode, the shown season's first unwatched one. */
   const nextUp = createMemo<ItemSummary | undefined>(() => {
     const eps = episodes();
+    const up = it().up_next;
+    if (up) return eps?.find((e) => e.id === up.id) ?? up;
     if (!eps || !eps.length) return undefined;
-    return eps.find((e) => e.progress) ?? eps.find((e) => !e.played) ?? eps[0];
+    return eps.find((e) => !e.played) ?? eps[0];
   });
 
   const [trailer, setTrailer] = createSignal(false);
   const trailerId = () => (it().kind === "movie" || it().kind === "show" ? it().trailer_youtube_id : null);
   const [played, setPlayedLocal] = createSignal(props.item.played);
+  // Marking episodes can finish (or reopen) the whole show (#460).
+  createEffect(on(() => props.item.played, (p) => setPlayedLocal(p), { defer: true }));
   const [savingPlayed, setSavingPlayed] = createSignal(false);
   const togglePlayed = async () => {
     if (savingPlayed()) return;
@@ -164,6 +172,11 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
     try {
       await api.setPlayed(it().id, next);
       invalidateLibrary();
+      // The episodes and Play's episode follow the show's mark.
+      if (isShow()) {
+        void refetchEpisodes();
+        props.onChanged();
+      }
     } catch (e) {
       setPlayedLocal(!next);
       toast(e instanceof Error ? e.message : "Couldn’t update", "error");
@@ -184,11 +197,6 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
 
   const epProgress = (ep: ItemSummary) => (ep.progress && ep.progress > 0.005 && ep.progress < 0.995 ? ep.progress : 0);
   const castNames = () => it().cast.map((c) => c.name);
-  const jumpToCast = () => {
-    const link = document.querySelector<HTMLElement>(".row--cast a, .row--cast [data-focusable]");
-    if (link) focusElement(link);
-  };
-
   // ---- The page's parts. Each is a function, so a layout builds only the parts it shows.
   const filmPlay = () => (
     <a class="btn btn--primary btn--lg tsheet__play" href={playHref(it(), trackOpts())} data-autofocus>
@@ -206,18 +214,18 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
   );
   const noFile = () => <p class="note"><Icon name="alert" /> No playable file for this title yet.</p>;
   const loadingEpisodes = () => <span class="btn btn--primary btn--lg tsheet__play is-disabled"><Icon name="play" /> <span>Loading episodes…</span></span>;
-  const showPlay = (ep: ItemSummary) => (
-    <a class="btn btn--primary btn--lg tsheet__play" href={playHref(ep)} data-autofocus>
+  const showPlay = (ep: () => ItemSummary) => (
+    <a class="btn btn--primary btn--lg tsheet__play" href={playHref(ep())} data-autofocus>
       <Icon name="play" />
-      <span>{epProgress(ep) ? "Resume" : "Play"} {episodeTag(ep)}</span>
-      <Show when={epProgress(ep) && ep.runtime_s}>
-        <small class="btn__aside">{formatRemaining(ep.runtime_s!, epProgress(ep))}</small>
+      <span>{epProgress(ep()) ? "Resume" : "Play"} {episodeTag(ep())}</span>
+      <Show when={epProgress(ep()) && ep().runtime_s}>
+        <small class="btn__aside">{formatRemaining(ep().runtime_s!, epProgress(ep()))}</small>
       </Show>
     </a>
   );
-  const showFromStart = (ep: ItemSummary) => (
-    <Show when={epProgress(ep)}>
-      <RoundAction icon={<Icon name="replay" />} label="From the beginning" href={playHref(ep, { fromStart: true })} />
+  const showFromStart = (ep: () => ItemSummary) => (
+    <Show when={epProgress(ep())}>
+      <RoundAction icon={<Icon name="replay" />} label="From the beginning" href={playHref(ep(), { fromStart: true })} />
     </Show>
   );
   /** The secondary actions every layout has, in order. */
@@ -280,25 +288,6 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
         )}</Show>
         </>
       )}
-    </Show>
-  );
-  const selects = (line = false) => (
-    <Show when={!isShow() && file()}>
-      <div class="tinfo__selects" data-nav-group data-tc-line={line ? "" : undefined}>
-        <button type="button" class="btn btn--sm btn--select" onClick={() => setPicker("audio")} disabled={!file()!.audio.length}>
-          <Icon name="audio" /> <span class="btn__label">Audio</span> <span class="btn__value">{audioText()}</span>
-        </button>
-        <button type="button" class="btn btn--sm btn--select" onClick={() => setPicker("sub")}>
-          <Icon name="cc" /> <span class="btn__label">Subtitles</span> <span class="btn__value">{subText()}</span>
-          <Show when={sub() == null && preview()}><small class="btn__tag">Auto</small></Show>
-        </button>
-        <Show when={it().files.length > 1}>
-          <button type="button" class="btn btn--sm btn--select" onClick={() => setPicker("version")}>
-            <Icon name="layers" /> <span class="btn__label">Version</span>
-            <span class="btn__value">{tags().slice(0, 2).join(" ")}</span>
-          </button>
-        </Show>
-      </div>
     </Show>
   );
   const seasonOptions = () => (seasons() ?? []).map((x) => ({ value: x.id, label: x.title }));
@@ -417,215 +406,109 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void }): JSX.Eleme
     </>
   );
 
-  // TV: picture left, information right (#424).
-  if (TV) {
-    const KIND: Record<string, string> = { movie: "Film", show: "Series", season: "Season", episode: "Episode" };
-    return (
-      <TvTitleCard
-        backdrop={it().backdrop_url}
-        eyebrow={
-          <p class="eyebrow tcard__source">
-            <span class="tcard__chip">Library</span>
-            <span>{KIND[it().kind] ?? it().kind}</span>
-            <Show when={it().kind === "episode"}><span>{episodeCode(it())}</span></Show>
-          </p>
-        }
-        title={it().title}
-        meta={meta(true)}
-        ratings={<RatingsStrip data={reviews()} />}
-        play={
-          <Show when={isShow()} fallback={<Show when={file()} fallback={noFile()}>{filmPlay()}</Show>}>
-            <Show when={nextUp()} fallback={loadingEpisodes()}>{(ep) => showPlay(ep())}</Show>
-          </Show>
-        }
-        actions={
-          <>
-            <Show when={isShow()} fallback={<Show when={file()}>{filmFromStart()}</Show>}>
-              <Show when={nextUp()}>{(ep) => showFromStart(ep())}</Show>
-            </Show>
-            {actions()}
-            <Show when={activity()}>
-              <a class="btn" href={href("/downloads")}>
-                <Icon name="download" /> <span>See downloads</span>
-              </a>
-            </Show>
-          </>
-        }
-        overlays={overlays()}
-      >
-        <Show when={activity() || (reports() ?? []).length || it().overview}>
-          <TcText class="tcard__overview">
-            {activityBlock(false)}
-            <ReportsNote reports={reports() ?? []} />
-            <Show when={it().overview}>
-              <p class="detail__overview" dir="auto">{it().overview}</p>
-            </Show>
-          </TcText>
-        </Show>
-        {selects(true)}
-        <Show when={isShow()}>
-          <TcSection class="tcard__series">
-            <Show when={it().kind === "show" && seasons() && seasons()!.length}>
-              <TcSeasons seasons={seasonOptions()} selected={seasonId() ?? seasons()![0]!.id} onSelect={(v) => setSeasonId(v)} />
-            </Show>
-            <Show when={episodes()} fallback={<div class="episodes-loading" />} keyed>
-              {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} series={it().backdrop_url} />}
-            </Show>
-          </TcSection>
-        </Show>
-        <TcCast cast={it().cast} />
-        <TcText class="tcard__about" label={`About ${it().title}`}>
-          <h2 class="tcard__heading">About {it().title}</h2>
-          {aboutLines()}
-        </TcText>
-        <Show when={it().files.length}>
-          <TcSection title="File & streams" class="tech">
-            <For each={it().files}>{(f, i) => techFile(f, i, true)}</For>
-          </TcSection>
-        </Show>
-        <ReviewsSection data={reviews()} compact />
-      </TvTitleCard>
-    );
-  }
-
-  const head = (
-    <>
-      <Show when={it().kind === "episode"}>
-        <p class="eyebrow">{episodeCode(it())}</p>
+  /** Audio, Subtitles and Version as options of the wheel (films and episodes). */
+  const selectOptions = () => (
+    <Show when={!isShow() && file()}>
+      <button type="button" class="btn btn--select" onClick={() => setPicker("audio")} disabled={!file()!.audio.length}>
+        <Icon name="audio" /> <span class="btn__label">Audio</span> <small class="btn__aside">{audioText()}</small>
+      </button>
+      <button type="button" class="btn btn--select" onClick={() => setPicker("sub")}>
+        <Icon name="cc" /> <span class="btn__label">Subtitles</span>
+        <small class="btn__aside">{subText()}{sub() == null && preview() ? " · Auto" : ""}</small>
+      </button>
+      <Show when={it().files.length > 1}>
+        <button type="button" class="btn btn--select" onClick={() => setPicker("version")}>
+          <Icon name="layers" /> <span class="btn__label">Version</span>
+          <small class="btn__aside">{tags().slice(0, 2).join(" ")}</small>
+        </button>
       </Show>
-      <h1 class="detail__title">{it().title}</h1>
-      <div class="actions tsheet__actions" data-nav-group>
-        <Show when={isShow()} fallback={
-          <Show when={file()} fallback={noFile()}>
-            {filmPlay()}
-            {filmFromStart()}
-          </Show>
-        }>
+    </Show>
+  );
+  const KIND: Record<string, string> = { movie: "Film", show: "Series", season: "Season", episode: "Episode" };
+  const barPlay = () => (isShow() ? (nextUp() ? playHref(nextUp()!) : null) : file() ? playHref(it(), trackOpts()) : null);
+
+  // One page on every form factor (#481): the header, the wheel of options, then the rows.
+  return (
+    <TitlePage
+      backdrop={it().backdrop_url}
+      logo={it().kind === "movie" || it().kind === "show" ? it().logo_url : null}
+      title={it().title}
+      eyebrow={
+        <p class="eyebrow tpage__source">
+          <span class="tcard__chip">Library</span>
+          <span>{KIND[it().kind] ?? it().kind}</span>
+          <Show when={it().kind === "episode"}><span>{episodeCode(it())}</span></Show>
+        </p>
+      }
+      meta={meta(true)}
+      ratings={<RatingsStrip data={reviews()} />}
+      notes={
+        <>
+          {activityBlock(false)}
+          <ReportsNote reports={reports() ?? []} />
+          <Show when={!isShow() && !file()}>{noFile()}</Show>
+        </>
+      }
+      synopsis={it().overview}
+      barPlay={barPlay()}
+      play={
+        <Show when={isShow()} fallback={<Show when={file()}>{filmPlay()}{filmFromStart()}</Show>}>
           <Show when={nextUp()} fallback={loadingEpisodes()}>
             {(ep) => (
               <>
-                {showPlay(ep())}
-                {showFromStart(ep())}
+                {showPlay(ep)}
+                {showFromStart(ep)}
               </>
             )}
           </Show>
         </Show>
-        {actions()}
-        <Show when={!TV && !isShow() && file()}>
-          <RoundAction
-            icon={<Icon name="cast" />}
-            label={castNow() ? `On ${castNow()!.remote.device()}` : "Play on…"}
-            onClick={() => setPicker("cast")}
-          />
-        </Show>
-      </div>
-    </>
-  );
-
-  return (
-    <TitleSheet backdrop={it().backdrop_url} head={head}>
-      <section class="tinfo" data-nav-anchor>
-        <div class="tinfo__main">
-          {meta()}
-          <RatingsStrip data={reviews()} />
-          <ReportsNote reports={reports() ?? []} />
-          {activityBlock(true)}
-          <Show when={it().overview}>
-            <p class="detail__overview">{it().overview}</p>
+      }
+      actions={
+        <>
+          {actions()}
+          {selectOptions()}
+          <Show when={!TV && !isShow() && file()}>
+            <RoundAction
+              icon={<Icon name="cast" />}
+              label={castNow() ? `On ${castNow()!.remote.device()}` : "Play on…"}
+              onClick={() => setPicker("cast")}
+            />
           </Show>
-          {selects()}
-        </div>
-        <div class="tinfo__side">
-          <Show when={it().cast.length}>
-            <InfoLine label="Cast">
-              {/* On TV the names aren't extra focus stops: the cast row below has them. */}
-              <Show when={!TV} fallback={<CastText names={castNames().slice(0, 4)} />}>
-                <For each={it().cast.slice(0, 4)}>
-                  {(c, i) => (
-                    <>
-                      {i() > 0 ? ", " : ""}
-                      <Show when={c.person_tmdb_id} fallback={c.name}>
-                        <a class="tinfo__link" href={href(`/person/${c.person_tmdb_id}`)}>{c.name}</a>
-                      </Show>
-                    </>
-                  )}
-                </For>
-                <Show when={it().cast.length > 4}>
-                  {", "}
-                  <button type="button" class="tinfo__more" onClick={jumpToCast}>more</button>
-                </Show>
-              </Show>
-            </InfoLine>
+          <Show when={activity()}>
+            <a class="btn" href={href("/downloads")}>
+              <Icon name="download" /> <span>See downloads</span>
+            </a>
           </Show>
-          <Show when={it().genres.length}>
-            <InfoLine label="Genres">{it().genres.join(", ")}</InfoLine>
-          </Show>
-        </div>
-      </section>
-
+        </>
+      }
+      overlays={overlays()}
+    >
       <Show when={isShow()}>
-        <section class="tepisodes" data-nav-anchor>
-          <header class="tepisodes__head">
-            <h2 class="section-title">Episodes</h2>
-            <Show when={it().kind === "show" && seasons() && seasons()!.length}>
-              <SeasonPicker
-                seasons={seasonOptions()}
-                selected={seasonId() ?? seasons()![0]!.id}
-                onSelect={(v) => setSeasonId(v)}
-              />
-            </Show>
-          </header>
-          <Show when={episodes()} fallback={<div class="episodes-loading" />} keyed>
-            {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} series={it().backdrop_url} />}
+        <TcSection title="Episodes" class="tcard__series">
+          <Show when={it().kind === "show" && seasons() && seasons()!.length}>
+            <TcSeasons seasons={seasonOptions()} selected={seasonId() ?? seasons()![0]!.id} onSelect={(v) => setSeasonId(v)} />
           </Show>
-        </section>
+          <Show when={episodes()} fallback={<div class="episodes-loading" />} keyed>
+            {(eps) => <EpisodeList episodes={eps} nextId={nextUp()?.id} series={it().backdrop_url} onMarked={props.onChanged} />}
+          </Show>
+        </TcSection>
       </Show>
-
-      <Show when={it().cast.length}>
-        <Row title="Cast" variant="cast">
-          <For each={it().cast.slice(0, 20)}>
-            {(c) => (
-              <CastTile c={c} />
-            )}
-          </For>
-        </Row>
-      </Show>
-
-      <ReviewsSection data={reviews()} />
-
-      <section class="tabout" data-nav-anchor>
-        <h2 class="section-title">About {it().title}</h2>
+      <MoreLikeThis of={it().kind === "movie" || it().kind === "show" ? { item_id: it().id } : null} />
+      <TcCast cast={it().cast} />
+      <ReviewsSection data={reviews()} strip />
+      <TcText class="tcard__about" label={`About ${it().title}`}>
+        <h2 class="tcard__heading">About {it().title}</h2>
         {aboutLines()}
-      </section>
-
+      </TcText>
       <Show when={it().files.length}>
-        <section class="tech" data-nav-anchor>
-          <h2 class="section-title">File &amp; streams</h2>
-          <For each={it().files}>{(f, i) => techFile(f, i)}</For>
-        </section>
+        <TcSection title="File & streams" class="tech">
+          <For each={it().files}>{(f, i) => techFile(f, i, true)}</For>
+        </TcSection>
       </Show>
-
-      {overlays()}
-    </TitleSheet>
+    </TitlePage>
   );
 }
 
 function DetailSkeleton(): JSX.Element {
-  if (TV) return <TvTitleSkeleton />;
-  return (
-    <TitleSheet head={
-      <div aria-busy="true" aria-label="Loading">
-        <span class="skel skel--title" />
-        <span class="skel skel--text" style={{ width: "14rem", height: "3.25rem" }} />
-      </div>
-    }>
-      <section class="tinfo">
-        <div class="tinfo__main">
-          <span class="skel skel--text" style={{ width: "60%" }} />
-          <span class="skel skel--text" style={{ width: "90%" }} />
-          <span class="skel skel--text" style={{ width: "80%" }} />
-        </div>
-      </section>
-    </TitleSheet>
-  );
+  return <TitlePageSkeleton />;
 }

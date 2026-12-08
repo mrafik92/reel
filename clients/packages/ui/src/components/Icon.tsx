@@ -37,6 +37,7 @@ const PATHS = {
   star: "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z",
   sort: "M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4",
   grid: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+  list: "M4 6h16M4 12h16M4 18h10",
   // Three dots: the phone bottom bar's More tab (#180).
   more: "M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zM19 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z",
   compass: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5z",
@@ -70,6 +71,10 @@ const PATHS = {
   quality: "M3 6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM7.5 9.5v5M7.5 12h3M10.5 9.5v5M13.5 9.5h1.5a2.5 2.5 0 0 1 0 5h-1.5z",
   pip: "M3 6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM12.5 12.5h6v4h-6z",
   speed: "M4.6 17.5A8.5 8.5 0 1 1 19.4 17.5M12 13.2l4-4.2M12 14.2a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+  // TV search keyboard (#483).
+  backspace: "M21 6H9l-6 6 6 6h12zM17 10l-4 4M13 10l4 4",
+  space: "M4 10v4h16v-4",
+  globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z",
 } as const;
 
 export type IconName = keyof typeof PATHS;

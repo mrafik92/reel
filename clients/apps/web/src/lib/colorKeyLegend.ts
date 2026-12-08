@@ -3,12 +3,16 @@
 // `colorKeys.ts`.
 
 export type ColorKey = "red" | "green" | "yellow" | "blue";
+/** The legend also lists the remote's Play key where it does something other than OK (#456). */
+export type LegendKey = ColorKey | "play";
 
 /** The order the buttons sit on LG and Samsung remotes, and the order the legend lists them. */
 export const COLOR_KEYS: readonly ColorKey[] = ["red", "green", "yellow", "blue"];
+/** Play first, then the colour keys. */
+const LEGEND_ORDER: readonly LegendKey[] = ["play", ...COLOR_KEYS];
 
 export interface ColorKeyAction {
-  key: ColorKey;
+  key: LegendKey;
   /** Short verb or noun shown next to the dot: "Groups", "Favourite". */
   label: string | (() => string);
   /** Whether the key does something right now (focus, playback state…). Default: always. */
@@ -27,14 +31,14 @@ export interface ColorKeyGroup {
 }
 
 export interface LegendItem {
-  key: ColorKey;
+  key: LegendKey;
   label: string;
 }
 
 export function resolveLegend(groups: readonly ColorKeyGroup[]): LegendItem[] {
   if (!groups.length) return [];
   const top = Math.max(...groups.map((g) => g.layer));
-  const byKey = new Map<ColorKey, { label: string; seq: number }>();
+  const byKey = new Map<LegendKey, { label: string; seq: number }>();
   for (const g of groups) {
     if (g.layer !== top) continue;
     for (const a of g.actions) {
@@ -44,5 +48,5 @@ export function resolveLegend(groups: readonly ColorKeyGroup[]): LegendItem[] {
       byKey.set(a.key, { label: typeof a.label === "function" ? a.label() : a.label, seq: g.seq });
     }
   }
-  return COLOR_KEYS.filter((k) => byKey.has(k)).map((k) => ({ key: k, label: byKey.get(k)!.label }));
+  return LEGEND_ORDER.filter((k) => byKey.has(k)).map((k) => ({ key: k, label: byKey.get(k)!.label }));
 }

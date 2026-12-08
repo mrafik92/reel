@@ -1,6 +1,6 @@
 import { createEffect, createSignal, For, Show, type Accessor, type JSX } from "solid-js";
 import { Icon, mediaUrl } from "@reel/ui";
-import { focusBadge, metaParts, type FeedBadge, type FeedTitle } from "../../lib/feed";
+import { episodeHeading, episodeLine, focusBadge, metaParts, resumeState, type FeedBadge, type FeedTitle } from "../../lib/feed";
 import { ProgressEdge, SeeAllArt } from "./parts";
 import type { TvSlot } from "./TvRows";
 
@@ -86,17 +86,34 @@ export function FocusCard(props: { slot: Accessor<TvSlot | null>; moving: Access
         {(t) => (
           <>
             <span class="fcard__scrim" aria-hidden="true" />
-            <TitleMark title={t()} logoShown={logoFor() === t().key} logo={(el) => (logo = el)} class="fcard__mark" />
-            <Show when={t().tagline}>
-              <span class="fcard__quote" dir="auto">{t().tagline}</span>
+            {/* The poster's IPTV mark stays when it grows into the focus card (#504). */}
+            <Show when={t().source === "iptv"}>
+              <span class="fmark fcard__iptv">IPTV</span>
             </Show>
-            <Show when={focusBadge(t())}>
-              {(b) => (
-                <span class="fcard__badge fbadge">
-                  <BadgeGlyph badge={b()} />
-                  {b().label}
-                </span>
-              )}
+            <TitleMark title={t()} logoShown={logoFor() === t().key} logo={(el) => (logo = el)} class="fcard__mark" />
+            {/* Continue watching (#456): the episode instead of the tagline, the time left instead of the badge. */}
+            <Show
+              when={t().resumes}
+              fallback={
+                <>
+                  <Show when={t().tagline}>
+                    <span class="fcard__quote" dir="auto">{t().tagline}</span>
+                  </Show>
+                  <Show when={focusBadge(t())}>
+                    {(b) => (
+                      <span class="fcard__badge fbadge">
+                        <BadgeGlyph badge={b()} />
+                        {b().label}
+                      </span>
+                    )}
+                  </Show>
+                </>
+              }
+            >
+              <Show when={episodeLine(t())}>
+                {(line) => <span class="fcard__quote fcard__quote--ep" dir="auto">{line()}</span>}
+              </Show>
+              <Show when={resumeState(t())}>{(state) => <span class="fcard__left">{state()}</span>}</Show>
             </Show>
             <ProgressEdge title={t()} class="fcard__bar" />
           </>
@@ -126,9 +143,24 @@ export function MetaLine(props: { title: FeedTitle; class?: string }): JSX.Eleme
   );
 }
 
+/** `S1:E7` in a box, then the episode's name (Continue watching, #456). */
+export function EpisodeHeading(props: { title: FeedTitle; class: string }): JSX.Element {
+  return (
+    <Show when={episodeHeading(props.title)}>
+      {(h) => (
+        <p class={props.class} dir="auto">
+          <b class="epcode">{h().code}</b>
+          <Show when={h().name}><span>{h().name}</span></Show>
+        </p>
+      )}
+    </Show>
+  );
+}
+
 /**
  * Under the focused row, in a slot of fixed height so the next row never moves: the metadata line and
- * up to three lines of synopsis. It fades in after a snap lands.
+ * up to three lines of synopsis. It fades in after a snap lands. In Continue watching an episode adds
+ * its code and name above the line, and its own synopsis (two lines) replaces the series' (#456).
  */
 export function FocusDetail(props: { slot: Accessor<TvSlot | null>; landing: Accessor<boolean> }): JSX.Element {
   const title = (): FeedTitle | null => {
@@ -140,9 +172,14 @@ export function FocusDetail(props: { slot: Accessor<TvSlot | null>; landing: Acc
       <Show when={title()}>
         {(t) => (
           <>
+            <EpisodeHeading title={t()} class="tvdetail__ep" />
             <MetaLine title={t()} />
-            <Show when={t().overview}>
-              <p class="tvdetail__syn" dir="auto">{t().overview}</p>
+            <Show when={(episodeHeading(t()) && t().episode_overview) || t().overview}>
+              {(syn) => (
+                <p class="tvdetail__syn" classList={{ "tvdetail__syn--short": !!episodeHeading(t()) }} dir="auto">
+                  {syn()}
+                </p>
+              )}
             </Show>
           </>
         )}

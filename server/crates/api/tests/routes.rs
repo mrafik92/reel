@@ -370,6 +370,19 @@ async fn continue_watching_groups_episodes_by_series() {
     );
     assert!(cw[1]["series"].get("poster_url").is_none());
 
+    // The show page's Play picks the same episode (#460), not the first one with progress.
+    let (_, a) = get(&app, "/api/v1/items/10").await;
+    assert_eq!(a["up_next"]["id"], 14, "the episode played last, not S1E3");
+    assert_eq!(a["up_next"]["resume_s"], 30.0);
+    assert_eq!(a["up_next"]["parent_id"], 12);
+    let (_, b) = get(&app, "/api/v1/items/20").await;
+    assert_eq!(
+        b["up_next"]["id"], 24,
+        "the next playable episode after the finished one"
+    );
+    let (_, film) = get(&app, "/api/v1/items/1").await;
+    assert!(film.get("up_next").is_none());
+
     let (_, movies) = get(&app, "/api/v1/libraries/1/continue-watching").await;
     assert_eq!(movies, json!([cw[2]]));
     let (_, series) = get(&app, "/api/v1/libraries/2/continue-watching").await;
@@ -381,6 +394,14 @@ async fn continue_watching_groups_episodes_by_series() {
     assert_eq!(
         get(&app, "/api/v1/libraries/2/continue-watching").await.1,
         json!([cw[0]])
+    );
+    // Everything watched: the page falls back to its own choice.
+    assert!(
+        get(&app, "/api/v1/items/20")
+            .await
+            .1
+            .get("up_next")
+            .is_none()
     );
 }
 

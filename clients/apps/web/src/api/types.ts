@@ -17,6 +17,9 @@ export type DiscoverCard = S["DiscoverCardDto"];
 export type DiscoverPage = S["DiscoverPageDto"];
 export type DiscoverDetail = S["DiscoverDetailDto"];
 export type DiscoverList = "trending" | "popular" | "upcoming";
+export type DiscoverLane = S["DiscoverLaneDto"];
+export type DiscoverLanes = S["DiscoverLanesDto"];
+export type LaneSource = S["LaneSource"];
 export type RequestDto = S["RequestDto"];
 export type RequestState = S["RequestState"];
 export type ProgressDto = S["ProgressDto"];
@@ -37,6 +40,9 @@ export type CreateUser = S["CreateUserBody"];
 export type PatchUser = S["PatchUserBody"];
 export type InviteDto = S["InviteDto"];
 export type CreateInvite = S["CreateInviteBody"];
+export type AllowedEmailDto = S["AllowedEmailDto"];
+export type CreateAllowedEmail = S["CreateAllowedEmailBody"];
+export type PatchAllowedEmail = S["PatchAllowedEmailBody"];
 export type ArrServer = S["ArrServerDto"];
 export type CreateArrServer = S["CreateArrServer"];
 export type UpdateArrServer = S["UpdateArrServer"];
@@ -183,6 +189,8 @@ export interface OidcProviderAdmin extends OidcProviderPublic {
   client_id: string;
   secret_set: boolean;
   enabled: boolean;
+  /** A sign-in without an `email_verified` claim counts as verified for the allowed-email list (#502). */
+  trusts_email: boolean;
   redirect_uri?: string | null;
 }
 export interface CreateOidcProvider {
@@ -197,6 +205,7 @@ export interface PatchOidcProvider {
   client_id?: string;
   client_secret?: string;
   enabled?: boolean;
+  trusts_email?: boolean;
 }
 export interface LinkedIdentity {
   id: number;

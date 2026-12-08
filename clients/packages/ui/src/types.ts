@@ -131,6 +131,8 @@ export interface ItemDetail extends ItemSummary {
   files: MediaFile[];
   /** YouTube id of the title's trailer (films and shows, from TMDB). */
   trailer_youtube_id?: string | null;
+  /** Shows: the episode Play picks, the same one Continue watching resumes (#460). */
+  up_next?: ItemSummary | null;
 }
 
 export interface Page<T> {

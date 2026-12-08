@@ -48,3 +48,21 @@
   .topbar ~ .main .logo--auth { display: none; }
 }
 html.tv .topbar ~ .main .logo--auth { display: none; }
+
+/* ---------- Privacy notice (#502) ---------------------------------------- */
+.privacy {
+  max-width: 46rem;
+  padding-top: 2.5rem;
+  padding-bottom: 3rem;
+}
+.privacy__section {
+  margin-bottom: 1.8rem;
+}
+.privacy__title {
+  margin: 0 0 0.6rem;
+  font: 700 1.25rem/1.25 var(--font-display);
+}
+.privacy .state__body {
+  margin-bottom: 0.6rem;
+  line-height: 1.55;
+}

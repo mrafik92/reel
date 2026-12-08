@@ -2,8 +2,11 @@ import { createSignal, type Accessor } from "solid-js";
 import { api } from "../../api";
 import { casting, type CastDevice, type CastPlayBody } from "../../api/casting";
 import type { Selected } from "../../api/prefs";
-import { castContext, loadOnReceiver, requestCastSession } from "./chromecast";
+import { castContext, loadOnReceiver, nativeCast, requestCastSession, type CastLoad, type NativeSession } from "./chromecast";
+import { nativeLoadArgs, type NativeCast } from "./nativeCast";
+import { isPhoneTv, phoneDlnaRemote } from "./phoneDlna";
 import { watchAirplayRoute, type AirplayElement } from "./airplayRoute";
+import { holdDeployReload } from "../staleBuild";
 
 /**
  * One cast at a time, app-wide. The player (and Live TV) hand in a `CastSource` — how to
@@ -100,6 +103,8 @@ export interface Remote {
   volume: Accessor<number | null>;
   /** The receiver's volume can be changed from here. */
   canVolume: boolean;
+  /** This page started the stream's playback session and ends it with the cast (phone DLNA, #311). */
+  ownsStream?: boolean;
   stream: Accessor<CastStream | undefined>;
   play(): void;
   pause(): void;
@@ -159,6 +164,7 @@ export async function startCast(
   }
   let remote: Remote;
   if (target.kind === "chromecast") remote = await chromecastRemote(source, o);
+  else if (target.kind === "dlna" && isPhoneTv(target.id)) remote = await phoneDlnaRemote(target, source, o, release);
   else if (target.kind === "dlna") remote = await dlnaRemote(target, source, o);
   else remote = airplayRemote(airplay!.video, airplay!.load, airplay!.stop);
 
@@ -175,6 +181,7 @@ export async function startCast(
   const a: ActiveCast = { target, source, remote, audio, sub, error, busy };
   tracks.set(a, { setAudio, setSub, setError, setBusy });
   setActive(a);
+  holdDeployReload("cast", true); // a reload would drop the remote (#461)
 
   remote.onEnd((r, position) => {
     if (active() !== a) return;
@@ -202,12 +209,13 @@ function finish(a: ActiveCast, r: EndReason, position: number): void {
   if (keepAlive) clearInterval(keepAlive);
   keepAlive = undefined;
   const s = a.remote.stream();
-  if (s && a.remote.kind === "chromecast") {
+  if (s && (a.remote.kind === "chromecast" || a.remote.ownsStream)) {
     if (position > 1 && !a.source.meta.live) ping(s, position, true);
     release(s);
   }
   a.remote.dispose();
   setActive(undefined);
+  holdDeployReload("cast", false);
   endListeners.forEach((f) => f(a, r, position));
 }
 
@@ -267,8 +275,34 @@ export function castRetry(): void {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const TRACK_BASE = 1000; // Cast track ids: stream index + 1000 (keeps 0 and negatives out)
 
+/** What the receiver loads for stream `s`: side-loaded subtitles and art on the cast base. */
+function receiverLoad(source: CastSource, s: CastStream, oo: CastOpen): CastLoad {
+  const wantSub = oo.subtitle ?? s.selected?.subtitle_index ?? -1;
+  const tracks = s.subtitles.filter((t) => t.url).map((t) => ({ id: t.index + TRACK_BASE, url: t.url!, name: t.title, language: t.language }));
+  return {
+    url: s.url,
+    contentType: s.contentType,
+    fmp4: s.fmp4,
+    live: s.live,
+    start: oo.start,
+    title: source.meta.title,
+    subtitle: source.meta.eyebrow,
+    images: [source.meta.poster, source.meta.backdrop].filter((x): x is string => !!x).map((u) => absoluteOn(u, s.url)),
+    tracks,
+    activeTrack: wantSub >= 0 && tracks.some((t) => t.id === wantSub + TRACK_BASE) ? wantSub + TRACK_BASE : null,
+  };
+}
+
+/** Subtitles can switch on the receiver without a reload (side-loaded, and not leaving burned-in ones). */
+function sideloadedSwitch(s: CastStream, index: number): boolean {
+  if (index >= 0 && !s.subtitles.some((t) => t.index === index && t.url)) return false;
+  return !(s.selected && s.selected.subtitle_index != null && !s.subtitles.some((t) => t.index === s.selected!.subtitle_index && t.url));
+}
+
 async function chromecastRemote(source: CastSource, o: CastOpen): Promise<Remote> {
   const session = await requestCastSession();
+  const nc = nativeCast();
+  if (nc) return nativeChromecastRemote(nc, session as NativeSession, source, o);
   const w = window as any;
   const fw = w.cast.framework;
   const [state, setState] = createSignal<RemoteState>("connecting");
@@ -314,20 +348,7 @@ async function chromecastRemote(source: CastSource, o: CastOpen): Promise<Remote
     const s = await source.open("chromecast", oo);
     setStream(s);
     if (prev && prev.sessionId !== s.sessionId) release(prev);
-    const wantSub = oo.subtitle ?? s.selected?.subtitle_index ?? -1;
-    const tracks = s.subtitles.filter((t) => t.url).map((t) => ({ id: t.index + TRACK_BASE, url: t.url!, name: t.title, language: t.language }));
-    await loadOnReceiver(session, {
-      url: s.url,
-      contentType: s.contentType,
-      fmp4: s.fmp4,
-      live: s.live,
-      start: oo.start,
-      title: source.meta.title,
-      subtitle: source.meta.eyebrow,
-      images: [source.meta.poster, source.meta.backdrop].filter((x): x is string => !!x).map((u) => absoluteOn(u, s.url)),
-      tracks,
-      activeTrack: wantSub >= 0 && tracks.some((t) => t.id === wantSub + TRACK_BASE) ? wantSub + TRACK_BASE : null,
-    });
+    await loadOnReceiver(session, receiverLoad(source, s, oo));
     loaded = true;
     sync();
   };
@@ -370,10 +391,8 @@ async function chromecastRemote(source: CastSource, o: CastOpen): Promise<Remote
     setSubtitle: (index) => {
       const s = stream();
       const ms = session.getMediaSession?.();
-      if (!s || !ms) return false;
-      if (index >= 0 && !s.subtitles.some((t) => t.index === index && t.url)) return false;
       // Leaving burned-in subtitles needs a clean stream.
-      if (s.selected && s.selected.subtitle_index != null && !s.subtitles.some((t) => t.index === s.selected!.subtitle_index && t.url)) return false;
+      if (!s || !ms || !sideloadedSwitch(s, index)) return false;
       const req = new w.chrome.cast.media.EditTracksInfoRequest(index >= 0 ? [index + TRACK_BASE] : []);
       ms.editTracksInfo(req, () => undefined, () => undefined);
       return true;
@@ -386,6 +405,101 @@ async function chromecastRemote(source: CastSource, o: CastOpen): Promise<Remote
     dispose: () => {
       done = true;
       ctrl.removeEventListener(fw.RemotePlayerEventType.ANY_CHANGE, sync);
+    },
+  };
+}
+
+/**
+ * Chromecast through the Reel Web for Android app (#485): the same receiver and stream as Chrome's
+ * sender, driven by the app's Android Cast SDK over `window.ReelCast`.
+ */
+async function nativeChromecastRemote(nc: NativeCast, picked: NativeSession, source: CastSource, o: CastOpen): Promise<Remote> {
+  const [state, setState] = createSignal<RemoteState>("connecting");
+  const [pos, setPos] = createSignal(o.start);
+  const [dur, setDur] = createSignal(source.meta.duration ?? 0);
+  const [vol, setVol] = createSignal<number | null>(null);
+  const [stream, setStream] = createSignal<CastStream>();
+  const [device] = createSignal<string>(picked.device || nc.state()?.device || "Chromecast");
+  let loaded = false;
+  let ended: ((r: EndReason, p: number) => void) | undefined;
+  let done = false;
+  const end = (r: EndReason) => {
+    if (done) return;
+    done = true;
+    ended?.(r, pos());
+  };
+
+  const offMedia = nc.onMedia((m) => {
+    if (!loaded || done) return;
+    if (m.position > 0) setPos(m.position);
+    if (m.duration > 0) setDur(m.duration);
+    setVol(m.muted ? 0 : m.volume);
+    if (m.playerState === "PLAYING") setState("playing");
+    else if (m.playerState === "PAUSED") setState("paused");
+    else if (m.playerState === "BUFFERING" || m.playerState === "LOADING") setState("buffering");
+    else if (m.playerState === "IDLE") {
+      if (m.idleReason === "FINISHED") end("ended");
+      else if (m.idleReason === "ERROR") setState("idle");
+    }
+  });
+  const offEnded = nc.onEnded(() => end("disconnected"));
+
+  const load = async (oo: CastOpen) => {
+    setState("connecting");
+    const prev = stream();
+    const s = await source.open("chromecast", oo);
+    setStream(s);
+    if (prev && prev.sessionId !== s.sessionId) release(prev);
+    const r = await nc.call("load", nativeLoadArgs(receiverLoad(source, s, oo)), 60_000);
+    if (!r.ok) throw new Error(r.error || "The TV couldn’t play this");
+    loaded = true;
+  };
+
+  try {
+    await load(o);
+  } catch (e) {
+    offMedia();
+    offEnded();
+    const s = stream();
+    if (s) release(s);
+    throw e;
+  }
+
+  return {
+    kind: "chromecast",
+    canVolume: true,
+    device,
+    state,
+    position: pos,
+    duration: dur,
+    volume: vol,
+    stream,
+    play: () => nc.send("play"),
+    pause: () => nc.send("pause"),
+    seek: (t) => {
+      setPos(t);
+      nc.send("seek", { t });
+    },
+    setVolume: (v) => {
+      const level = Math.max(0, Math.min(1, v));
+      setVol(level);
+      nc.send("volume", { level });
+    },
+    setSubtitle: (index) => {
+      const s = stream();
+      if (!s || !loaded || !sideloadedSwitch(s, index)) return false;
+      nc.send("tracks", { ids: index >= 0 ? [index + TRACK_BASE] : [] });
+      return true;
+    },
+    load,
+    stop: async () => {
+      await nc.call("stop", undefined, 5_000).catch(() => undefined);
+    },
+    onEnd: (fn) => (ended = fn),
+    dispose: () => {
+      done = true;
+      offMedia();
+      offEnded();
     },
   };
 }

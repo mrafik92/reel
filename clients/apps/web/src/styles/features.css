@@ -461,14 +461,92 @@ button.rail__link {
   padding-left: var(--gutter);
   padding-right: var(--gutter);
 }
-.discover .page-head__row .btn {
-  margin-bottom: 0.4rem;
+/* Discover on TV (#504): Home's row engine takes the screen under the top bar, as on Home. */
+html.tv .discover--tv {
+  height: 100vh;
+  overflow: hidden;
+}
+html.tv .discover--tv > .page-head {
+  display: none;
+}
+/* "Search everything", drawn as a search field: beside the title, full width under it on phones. */
+.dsearch {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  box-sizing: border-box;
+  width: 20rem;
+  max-width: 100%;
+  height: 2.7rem;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  background: var(--fill-input);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-3);
+  font: 500 0.95rem/1 var(--font-body);
+  text-decoration: none;
+}
+.dsearch .icon {
+  flex: none;
+  font-size: 1.1rem;
+  color: var(--ink-2);
+}
+.dsearch span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dsearch:hover {
+  background: var(--fill-row);
+  color: var(--ink-2);
+}
+.dsearch:focus {
+  outline: none;
+}
+html[data-input="key"] .dsearch:focus {
+  box-shadow: var(--focus-ring);
+  color: var(--ink);
+}
+@media (max-width: 640px) {
+  .discover .page-head__row {
+    display: block;
+  }
+  .dsearch {
+    width: 100%;
+    height: 3rem;
+    margin-top: 1rem;
+  }
 }
 .discover__rows .row {
   margin-bottom: 1.2rem;
 }
 html.tv .discover__rows .row {
   --nav-anchor-top: 18vh;
+}
+/* Lane source tag (#474): TMDB · Trakt · IPTV · For you. */
+.discover__rows .row__sub {
+  display: inline-block;
+  margin-left: 0.7rem;
+  padding: 0.22rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  font: 700 0.62rem/1 var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: 0.25em;
+}
+.row--src-trakt .row__sub {
+  border-color: rgba(237, 28, 36, 0.45);
+  color: #f0646b;
+}
+.row--src-iptv .row__sub {
+  border-color: rgba(124, 196, 255, 0.4);
+  color: #8ccbff;
+}
+.row--src-for_you .row__sub {
+  border-color: rgba(var(--ok-rgb), 0.45);
+  color: var(--ok);
 }
 .search__section {
   margin-bottom: 3rem;
@@ -477,78 +555,7 @@ html.tv .discover__rows .row {
   grid-row-gap: 1.5rem;
 }
 
-/* Detail sheet */
-.dsheet__panel {
-  width: 46rem;
-  padding: 0;
-  overflow: hidden;
-}
-.dsheet__art {
-  position: relative;
-  flex-shrink: 0;
-  height: 13rem;
-}
-.dsheet__backdrop {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-}
-.dsheet__art::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 70%;
-  background: linear-gradient(0deg, var(--bg-1), rgba(var(--bg-1-rgb), 0));
-}
-.dsheet__close {
-  position: absolute;
-  top: 1rem;
-  right: 1rem;
-  z-index: 1;
-  background: rgba(var(--bg-rgb), 0.7);
-}
-/* The body scrolls under the picture. Its first 2rem are empty padding (the margin makes up for it, so
-   the resting layout is unchanged) and carry a fade: content dissolves there instead of being cut by a
-   hard line across the picture (#439). No mask on TV, where masks are costly on the GPU. */
-.dsheet__body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 2rem 2.25rem 2rem;
-  margin-top: -7.5rem;
-  position: relative;
-}
-html:not(.tv) .dsheet__body {
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 2rem);
-  mask-image: linear-gradient(180deg, transparent 0, #000 2rem);
-}
-.dsheet__head {
-  display: flex;
-  align-items: flex-end;
-  margin-bottom: 1.2rem;
-}
-.dsheet__poster {
-  flex: 0 0 8.5rem;
-  height: 12.75rem;
-  margin-right: 1.5rem;
-  border-radius: var(--radius);
-  box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.55);
-}
-.dsheet__poster .card__fallback {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-}
-.dsheet__title {
-  margin: 0.4rem 0 0.4rem;
-  font: 800 2.5rem/0.98 var(--font-display);
-  letter-spacing: -0.035em;
-}
+/* Discover's title page (#481): the parts of its notes. */
 .dsheet__status {
   margin-top: 0.4rem;
 }
@@ -574,11 +581,6 @@ html:not(.tv) .dsheet__body {
 .dsheet__progress--stalled strong { color: var(--warn); }
 .dsheet__progress--failed strong,
 .dsheet__progress--not_found strong { color: var(--danger); }
-.dsheet__overview {
-  color: var(--ink-2);
-  font-size: 1.05rem;
-  line-height: 1.55;
-}
 .dsheet__seasons {
   margin-top: 1.4rem;
 }
@@ -1191,6 +1193,19 @@ html[data-input="key"] .admin__link:focus {
 .list__row .subform {
   margin-top: 1rem;
 }
+/* Phones: a row's buttons go under its text instead of squeezing it to one word per line (#502). */
+@media (max-width: 600px) {
+  .list__line,
+  .list__row:not(.list__row--stack) {
+    flex-wrap: wrap;
+  }
+  .list__line > .list__actions,
+  .list__row > .list__actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    margin: 0.6rem 0 0;
+  }
+}
 .pill--admin { color: var(--accent-hi); }
 .pill--disabled { color: var(--danger); }
 .pill--used, .pill--expired, .pill--revoked { color: var(--ink-3); }
@@ -1368,9 +1383,6 @@ html[data-input="key"] .admin__link:focus {
   .req__status {
     flex: 1 1 100%;
     margin: 0.8rem 0 0.5rem;
-  }
-  .dsheet__panel {
-    width: 100%;
   }
 }
 
@@ -1559,6 +1571,21 @@ html.reel-avplay-active .grain {
   border-radius: 50%;
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
 }
+/* The Play key (#456): a small key cap with the glyph. */
+.keylegend__key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 1.5rem;
+  height: 1.15rem;
+  margin-right: 0.5rem;
+  border-radius: 0.3rem;
+  box-shadow: inset 0 0 0 0.08rem rgba(var(--ink-rgb), 0.7);
+  color: var(--ink);
+  font-size: 0.7rem;
+  font-style: normal;
+}
 .keylegend__dot--red { background: var(--key-red); }
 .keylegend__dot--green { background: var(--key-green); }
 .keylegend__dot--yellow { background: var(--key-yellow); }
@@ -1569,4 +1596,46 @@ html.reel-avplay-active .grain {
 }
 @media (prefers-reduced-motion: reduce) {
   .keylegend--float { animation: none; }
+}
+
+/* ---------- Picture-in-picture in Reel Web for Android (#480) -------------
+   The shell's whole window is the PiP window: show only the playing video (lib/shellPip.ts marks it)
+   and the subtitles, sized for a window a few centimetres wide. */
+html.shell-pip,
+html.shell-pip body {
+  background: #000 !important;
+  overflow: hidden !important;
+}
+html.shell-pip body * {
+  visibility: hidden !important;
+  animation: none !important;
+  transition: none !important;
+}
+html.shell-pip video[data-shell-pip] {
+  visibility: visible !important;
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+  transform: none !important;
+  object-fit: contain !important;
+  background: #000 !important;
+  z-index: 2147483646 !important;
+}
+html.shell-pip .subs,
+html.shell-pip .subs * {
+  visibility: visible !important;
+}
+html.shell-pip .subs {
+  position: fixed !important;
+  bottom: 6% !important;
+  padding: 0 4% !important;
+  z-index: 2147483647 !important;
+}
+html.shell-pip .subs__text {
+  font-size: 9vh !important;
 }

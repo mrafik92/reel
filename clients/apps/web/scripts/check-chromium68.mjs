@@ -102,10 +102,10 @@ try {
     for (const key of ["ArrowDown", "ArrowDown", "ArrowRight"]) seen = await focusAfter(key, seen);
     if (screenshots) await page.screenshot({ path: `${screenshots}/304-tv.png` });
 
-    // The title card on TV (#424): it opens on Play in the left column; Right enters the right column
-    // (the overview), Down moves along it, and Left from there returns to Play.
+    // The title page on TV (#481): it opens on Play in the wheel; Down turns the wheel and, past its
+    // last option, enters the rows; Up from the first row returns to the wheel, and up to Play.
     await page.goto(new URL("/item/100?mock=1&tv=1", server.url).href);
-    await waitFor(page.locator(".tcard"));
+    await waitFor(page.locator(".tpage"));
     const focusIn = () =>
       page.evaluate(() => {
         const el = document.activeElement;
@@ -120,20 +120,51 @@ try {
         if (now && now.startsWith(want)) return now;
         await page.waitForTimeout(100);
       }
-      throw new Error(`title card: focus not in the ${want} column after ${key || "load"} (${now})\npage errors:\n${errors.join("\n") || "(none)"}`);
+      throw new Error(`title page: focus not in the ${want} after ${key || "load"} (${now})\npage errors:\n${errors.join("\n") || "(none)"}`);
     };
-    const play = await columnAfter(null, "left");
-    await columnAfter("ArrowRight", "right");
-    await page.waitForTimeout(150);
-    await columnAfter("ArrowDown", "right");
-    await page.waitForTimeout(150);
-    // Left from the first item of a line returns to the button last focused on the left.
-    for (let i = 0; i < 5 && ((await focusIn()) || "").startsWith("right"); i++) {
-      await page.keyboard.press("ArrowLeft");
+    const play = await columnAfter(null, "wheel");
+    // The rows peek under the header, also when the page got its size after it was built (#492:
+    // on the TV the rows covered the header until a key press).
+    const rowsUnderHead = () =>
+      page.evaluate(() => {
+        const head = document.querySelector(".tpage__head").getBoundingClientRect();
+        const rows = document.querySelector(".tpage__rows").getBoundingClientRect();
+        return rows.top >= head.bottom;
+      });
+    assert.equal(await rowsUnderHead(), true, "the rows start under the header");
+    await page.evaluate(() => {
+      const l = document.querySelector(".tpage");
+      l.style.setProperty("--tp-rows-top", "0px");
+      l.style.setProperty("--tp-peek", "0px");
+      const parent = l.parentNode;
+      const next = l.nextSibling;
+      parent.removeChild(l);
+      parent.insertBefore(l, next);
+    });
+    // They slide back (a 360 ms transition).
+    let placed = false;
+    for (let i = 0; i < 30 && !placed; i++) {
+      await page.waitForTimeout(100);
+      placed = await rowsUnderHead();
+    }
+    assert.equal(placed, true, "the rows are placed again once the page has its size");
+    await page.evaluate((label) => {
+      const el = [...document.querySelectorAll(".tpage__track a, .tpage__track button")].find((b) => b.getAttribute("aria-label") === label || b.textContent.trim().startsWith(label));
+      if (el) el.focus();
+    }, play.replace(/^wheel: /, ""));
+    for (let i = 0; i < 15 && ((await focusIn()) || "").startsWith("wheel"); i++) {
+      await page.keyboard.press("ArrowDown");
       await page.waitForTimeout(150);
     }
-    assert.equal(await focusIn(), play, "Left from the right column returns to Play");
-    if (screenshots) await page.screenshot({ path: `${screenshots}/424-tv-title.png` });
+    await columnAfter(null, "rows");
+    assert.equal(await page.locator(".tpage.is-rows").count(), 1, "the rows slide up once entered");
+    await columnAfter("ArrowUp", "wheel");
+    for (let i = 0; i < 15 && (await focusIn()) !== play; i++) {
+      await page.keyboard.press("ArrowUp");
+      await page.waitForTimeout(150);
+    }
+    assert.equal(await focusIn(), play, "Up through the wheel returns to Play");
+    if (screenshots) await page.screenshot({ path: `${screenshots}/481-tv-title.png` });
 
     // The previous Home stays reachable with `?next=0` until the device pass (#360): spatial navigation.
     await page.goto(new URL("/?next=0", server.url).href);
@@ -145,6 +176,33 @@ try {
     assert.equal(await tile.evaluate((el) => el === document.activeElement), false);
     await page.goto(new URL("/?next=1", server.url).href);
     await waitFor(page.locator("main .bb"));
+
+    // TV Search (#483): the on-screen keys type (no text box takes focus), Right enters the results,
+    // Up from their top row reaches the top bar, never the keyboard, and Back returns to the keys.
+    await page.goto(new URL("/search?tv=1", server.url).href);
+    await waitFor(page.locator(".tvkb__key:focus"));
+    for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowRight", "Enter"]) {
+      await page.keyboard.press(k);
+      await page.waitForTimeout(80);
+    }
+    assert.equal(await page.locator(".tvkb__text").textContent(), "t", "the on-screen keys type");
+    assert.equal(await page.locator("input:focus").count(), 0, "TV Search never focuses a text box");
+    await waitFor(page.locator(".tvs__scroll .tvs__cell").first());
+    // Results arrive after a debounce: keep pressing Right (at the keyboard's edge it waits for them).
+    for (let i = 0; i < 20 && !(await page.locator(".tvs__scroll :focus").count()); i++) {
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(150);
+    }
+    assert.equal(await page.locator(".tvs__scroll :focus").count(), 1, "Right enters the results");
+    await page.keyboard.press("ArrowUp");
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator(".topbar :focus").count(), 1, "Up from the top row reaches the top bar");
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(80);
+    if (!(await page.locator(".tvs__scroll :focus").count())) await page.locator(".tvs__scroll .card").first().focus();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator(".tvkb__key:focus").count(), 1, "Back from the results returns to the keyboard");
 
     // IPTV exercises the lazy mock catalogue (flatMap). Live TV exercises a lazy page.
     await page.goto(new URL("/movies?source=iptv", server.url).href);

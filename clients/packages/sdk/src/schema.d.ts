@@ -4,6 +4,48 @@
  */
 
 export interface paths {
+    "/api/v1/admin/allowed-emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The allowed-email list, by email. */
+        get: operations["list"];
+        put?: never;
+        /** Add an email to the list. */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/allowed-emails/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Take an email off the list. The account made from it is signed out on every device and can't
+         *     sign in until the email is listed again; the account and its history stay.
+         */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        /**
+         * Change what the account made from an entry gets. An account that already exists keeps its
+         *     settings; change those under Users.
+         */
+        patch: operations["patch"];
+        trace?: never;
+    };
     "/api/v1/admin/arr-servers": {
         parameters: {
             query?: never;
@@ -1183,6 +1225,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discover/lanes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Discover's lanes for this viewer, in order, each title once. */
+        get: operations["discover_lanes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discover/search": {
         parameters: {
             query?: never;
@@ -2145,6 +2204,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/playback/dlna-media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve a title for a DLNA TV that **the client** finds and controls on its own network
+         *     (Reel Web for Android, #311): the same `dlna` preset and DIDL metadata as
+         *     `/cast/devices/{id}/play`, but the URLs are on the sender's network base, and the server talks
+         *     to no TV. The client keeps the session alive and ends it. Lives under `/playback` because the
+         *     public edge refuses `/cast/*` (server-driven casting is for the home network only).
+         */
+        post: operations["dlna_media"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/playback/{file_id}/decide": {
         parameters: {
             query?: never;
@@ -2503,6 +2585,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/titles/similar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * More like this: up to 20 titles TMDB recommends for this title or lists as similar,
+         *     recommendations first, each once. Library and IPTV titles come as the Home rows' cards
+         *     (`title`); for users who may request, the others come as Discover cards (`discover`).
+         * @description Reads TMDB's cached lists only. On a miss they load in the background and `pending` is true.
+         *     Fewer than six titles return none. Restricted users only get titles they can open; a title in
+         *     a library they can't see is left out, not offered for request.
+         */
+        get: operations["similar_titles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vod/categories": {
         parameters: {
             query?: never;
@@ -2715,6 +2821,24 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vod/{kind}/{id}/played": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Mark an IPTV movie, episode or whole series watched (with the title's other versions). */
+        post: operations["vod_mark_played"];
+        /** Mark an IPTV movie, episode or whole series unwatched and forget its progress. */
+        delete: operations["vod_mark_unplayed"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3075,6 +3199,31 @@ export interface components {
              */
             priority: number;
         };
+        AllowedEmailDto: {
+            all_libraries: boolean;
+            /** Format: int64 */
+            created_at: number;
+            email: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Its last provider sign-in.
+             */
+            last_used_at?: number | null;
+            /** @description Libraries of the account this entry makes (empty: none, unless `all_libraries`). */
+            library_ids: number[];
+            limits: components["schemas"]["LimitsDto"];
+            permissions: components["schemas"]["PermissionsDto"];
+            /** @description Providers that account signs in with. */
+            providers: string[];
+            /**
+             * Format: int64
+             * @description The account made from this entry, once the person has signed in.
+             */
+            user_id?: number | null;
+            username?: string | null;
+        };
         ArrProfiles: {
             quality_profiles: components["schemas"]["QualityProfileDto"][];
             root_folders: components["schemas"]["RootFolderDto"][];
@@ -3314,6 +3463,14 @@ export interface components {
              */
             position_s?: number | null;
         };
+        CreateAllowedEmailBody: {
+            all_libraries?: boolean;
+            email: string;
+            /** @description Libraries of the account this entry makes (empty: none, unless `all_libraries`). */
+            library_ids?: number[];
+            limits?: components["schemas"]["LimitsDto"] | null;
+            permissions?: components["schemas"]["PermissionsDto"] | null;
+        };
         CreateArrServer: {
             api_key: string;
             /** Format: int64 */
@@ -3345,8 +3502,8 @@ export interface components {
             expires_in_days?: number | null;
             /** @description Libraries the new user may access (empty: none, unless `all_libraries`). */
             library_ids?: number[];
-            limits?: null | components["schemas"]["LimitsDto"];
-            permissions?: null | components["schemas"]["PermissionsDto"];
+            limits?: components["schemas"]["LimitsDto"] | null;
+            permissions?: components["schemas"]["PermissionsDto"] | null;
         };
         CreateLibrary: {
             kind: components["schemas"]["LibraryKind"];
@@ -3415,10 +3572,10 @@ export interface components {
             all_libraries?: boolean;
             /** @description Libraries the user may access (empty: none, unless `all_libraries`). */
             library_ids?: number[];
-            limits?: null | components["schemas"]["LimitsDto"];
+            limits?: components["schemas"]["LimitsDto"] | null;
             password: string;
-            permissions?: null | components["schemas"]["PermissionsDto"];
-            role?: null | components["schemas"]["RoleDto"];
+            permissions?: components["schemas"]["PermissionsDto"] | null;
+            role?: components["schemas"]["RoleDto"] | null;
             username: string;
         };
         DebugError: {
@@ -3510,8 +3667,8 @@ export interface components {
             max_bitrate_kbps?: number | null;
             /** @description Built-in preset: web_chrome (default), web_safari, webos, tizen, android_exoplayer. */
             preset?: string | null;
-            profile?: null | components["schemas"]["DeviceProfile"];
-            quality?: null | components["schemas"]["Quality"];
+            profile?: components["schemas"]["DeviceProfile"] | null;
+            quality?: components["schemas"]["Quality"] | null;
             /**
              * Format: double
              * @description Start position in seconds (transcode sessions start there).
@@ -3545,7 +3702,7 @@ export interface components {
             session_id: string;
             /** @description Effective intro and credits ranges in source-file seconds. */
             skip_markers?: components["schemas"]["Marker"][];
-            start_variant?: null | components["schemas"]["Quality"];
+            start_variant?: components["schemas"]["Quality"] | null;
             subtitles: components["schemas"]["SubtitleOption"][];
             /** @description `/api/v1/direct/{id}` for direct play, else `/api/v1/stream/{session}/master.m3u8`. */
             url: string;
@@ -3637,7 +3794,7 @@ export interface components {
             media_type: components["schemas"]["MediaTypeDto"];
             overview?: string | null;
             poster_url?: string | null;
-            progress?: null | components["schemas"]["ProgressDto"];
+            progress?: components["schemas"]["ProgressDto"] | null;
             /** @description Library availability badge. */
             status: components["schemas"]["Availability"];
             /** @description The title's TMDB tagline, from the same cache. */
@@ -3672,6 +3829,16 @@ export interface components {
             /** Format: int64 */
             tvdb_id?: number | null;
         };
+        DiscoverLaneDto: {
+            cards: components["schemas"]["DiscoverCardDto"][];
+            /** @description Stable id, e.g. `trending-week`, `service-netflix`, `because-movie-603`. */
+            id: string;
+            source: components["schemas"]["LaneSource"];
+            title: string;
+        };
+        DiscoverLanesDto: {
+            lanes: components["schemas"]["DiscoverLaneDto"][];
+        };
         DiscoverPageDto: {
             /** Format: int32 */
             page: number;
@@ -3680,6 +3847,35 @@ export interface components {
             total_pages: number;
             /** Format: int32 */
             total_results: number;
+        };
+        /** @description A title resolved for a DLNA TV that the client drives itself (#311). */
+        DlnaMedia: {
+            /** Format: double */
+            duration_s?: number | null;
+            /** @description `item` | `vod` | `channel`, as requested. */
+            kind: string;
+            /** @description DIDL-Lite for `SetAVTransportURI`'s `CurrentURIMetaData` (title, protocolInfo, captions). */
+            metadata: string;
+            mime: string;
+            /**
+             * Format: double
+             * @description Seek here after `Play` (direct play only; a converted stream already starts at `start_s`).
+             */
+            seek_to?: number | null;
+            /** @description The TV can seek this URL (direct play). Converted streams restart at a new position. */
+            seekable: boolean;
+            /**
+             * @description Playback session: keep it alive with `POST /playback/{id}/progress` (library, VOD) and end
+             *     it with `DELETE /playback/{id}`; a live channel lives while the TV fetches it and ends with
+             *     `DELETE /iptv/sessions/{id}`.
+             */
+            session_id: string;
+            title: string;
+            /**
+             * @description Absolute signed media URL on the sender's network base (`cast_base_url` at home,
+             *     `public_url` elsewhere, #309).
+             */
+            url: string;
         };
         DownloadClientDto: {
             /** Format: int64 */
@@ -3840,6 +4036,10 @@ export interface components {
         FeedPlay: {
             /** Format: int64 */
             episode_no?: number | null;
+            /** @description An episode in Continue watching: its synopsis, up to 240 characters (#456). */
+            episode_overview?: string | null;
+            /** @description An episode in Continue watching: its name (#456). */
+            episode_title?: string | null;
             /**
              * Format: int64
              * @description Library item id, or IPTV movie / episode id.
@@ -3858,7 +4058,7 @@ export interface components {
              */
             series_id?: number | null;
             source: components["schemas"]["PlaySource"];
-            vod_kind?: null | components["schemas"]["VodPlayKind"];
+            vod_kind?: components["schemas"]["VodPlayKind"] | null;
         };
         FeedRow: {
             /** @description Stable within a feed: `continue`, `my-list`, `because-<key>`, `new`, `genre-<slug>`. */
@@ -3866,7 +4066,7 @@ export interface components {
             /** @description At most 20. */
             items: components["schemas"]["FeedTitle"][];
             kind: components["schemas"]["FeedRowKind"];
-            see_all?: null | components["schemas"]["FeedSeeAll"];
+            see_all?: components["schemas"]["FeedSeeAll"] | null;
             title: string;
         };
         /** @enum {string} */
@@ -3897,7 +4097,7 @@ export interface components {
          *     no other request.
          */
         FeedTitle: {
-            alt_play?: null | components["schemas"]["FeedPlay"];
+            alt_play?: components["schemas"]["FeedPlay"] | null;
             backdrop_url?: string | null;
             /** @description At most three, most important first (#352). */
             badges: components["schemas"]["FeedBadge"][];
@@ -3917,7 +4117,7 @@ export interface components {
             logo_url?: string | null;
             /** @description Up to 240 characters. */
             overview?: string | null;
-            play?: null | components["schemas"]["FeedPlay"];
+            play?: components["schemas"]["FeedPlay"] | null;
             poster_url?: string | null;
             /**
              * Format: double
@@ -4146,6 +4346,7 @@ export interface components {
              *     `youtube-nocookie.com`. Absent when TMDB has none or it hasn't been looked up yet.
              */
             trailer_youtube_id?: string | null;
+            up_next?: components["schemas"]["ItemSummary"] | null;
         };
         /** @enum {string} */
         ItemKind: "movie" | "show" | "season" | "episode";
@@ -4213,7 +4414,7 @@ export interface components {
             runtime_s?: number | null;
             /** Format: int64 */
             season_no?: number | null;
-            series?: null | components["schemas"]["SeriesRef"];
+            series?: components["schemas"]["SeriesRef"] | null;
             /** @description The title's TMDB tagline (movies and shows). */
             tagline?: string | null;
             title: string;
@@ -4237,12 +4438,17 @@ export interface components {
             items: components["schemas"]["ItemSummary"][];
             key: string;
             kind: components["schemas"]["LaneKind"];
-            see_all?: null | components["schemas"]["SeeAll"];
+            see_all?: components["schemas"]["SeeAll"] | null;
             subtitle?: string | null;
             title: string;
         };
         /** @enum {string} */
         LaneKind: "because_you_watched" | "top_unwatched" | "short" | "new" | "genre" | "rediscover";
+        /**
+         * @description Where a lane's titles come from (the small tag next to its heading).
+         * @enum {string}
+         */
+        LaneSource: "tmdb" | "trakt" | "iptv" | "for_you";
         Library: {
             /** Format: int64 */
             id: number;
@@ -4302,6 +4508,8 @@ export interface components {
         LinkStartBody: {
             binding_hash: string;
             password: string;
+            /** @description `android-web`: as for `/auth/oidc/{slug}/start`. */
+            return_to?: string | null;
         };
         /** @enum {string} */
         LiveModeDto: "passthrough" | "hls" | "direct";
@@ -4311,7 +4519,7 @@ export interface components {
             channel_name: string;
             /** @description Open `stream.ts` connections. */
             connections: number;
-            hls?: null | components["schemas"]["HlsDetailDto"];
+            hls?: components["schemas"]["HlsDetailDto"] | null;
             id: string;
             /** Format: int64 */
             idle_s: number;
@@ -4425,7 +4633,7 @@ export interface components {
             subtitles: components["schemas"]["SubtitleStream"][];
             /** @description `/api/v1/direct/{id}` */
             url: string;
-            video?: null | components["schemas"]["VideoStream"];
+            video?: components["schemas"]["VideoStream"] | null;
         };
         /** @enum {string} */
         MediaTypeDto: "movie" | "tv";
@@ -4473,7 +4681,7 @@ export interface components {
             added_at: number;
             /** Format: int64 */
             id: number;
-            library?: null | components["schemas"]["ItemSummary"];
+            library?: components["schemas"]["ItemSummary"] | null;
             /** @description IPTV series: the provider lists episodes you haven't seen on its page yet. */
             new_episodes: boolean;
             /** @description TMDB poster, for an entry with no library or IPTV source. */
@@ -4483,7 +4691,7 @@ export interface components {
             tmdb_id?: number | null;
             /** @description `movie` | `series` */
             type: string;
-            vod?: null | components["schemas"]["VodCard"];
+            vod?: components["schemas"]["VodCard"] | null;
             /** Format: int64 */
             year?: number | null;
         };
@@ -4520,8 +4728,8 @@ export interface components {
         NowNext: {
             /** Format: int64 */
             channel_id: number;
-            next?: null | components["schemas"]["Program"];
-            now?: null | components["schemas"]["Program"];
+            next?: components["schemas"]["Program"] | null;
+            now?: components["schemas"]["Program"] | null;
         };
         OidcExchangeBody: {
             /** @description The secret whose hash was sent to `/start`. */
@@ -4540,6 +4748,8 @@ export interface components {
             redirect_uri?: string | null;
             secret_set: boolean;
             slug: string;
+            /** @description A sign-in without an `email_verified` claim counts as verified for the allowed-email list. */
+            trusts_email: boolean;
         };
         OidcProviderPublicDto: {
             name: string;
@@ -4553,6 +4763,11 @@ export interface components {
             device_name?: string | null;
             /** @description `login` (default) or `invite`. */
             purpose?: string | null;
+            /**
+             * @description `android-web`: the provider's answer goes back to Reel Web for Android (`reelweb://oidc#…`),
+             *     which runs the provider in the system browser, instead of this site's `/login/oidc`.
+             */
+            return_to?: string | null;
         };
         OidcStartDto: {
             /** @description Send the browser here. */
@@ -4610,12 +4825,20 @@ export interface components {
             /** @description At least 12 characters, and not a common password. */
             new_password: string;
         };
+        PatchAllowedEmailBody: {
+            all_libraries?: boolean | null;
+            library_ids?: number[] | null;
+            limits?: components["schemas"]["LimitsDto"] | null;
+            permissions?: components["schemas"]["PermissionsDto"] | null;
+        };
         PatchOidcProviderBody: {
             client_id?: string | null;
             /** @description Omit or leave empty to keep the current secret. */
             client_secret?: string | null;
             enabled?: boolean | null;
             name?: string | null;
+            /** @description Treat a sign-in without an `email_verified` claim as verified, for the allowed-email list. */
+            trusts_email?: boolean | null;
         };
         PatchRoom: {
             wait_for_buffering: boolean;
@@ -4633,11 +4856,11 @@ export interface components {
              *     as true).
              */
             library_ids?: number[] | null;
-            limits?: null | components["schemas"]["LimitsDto"];
+            limits?: components["schemas"]["LimitsDto"] | null;
             /** @description Admin password reset; signs the user out everywhere. */
             password?: string | null;
-            permissions?: null | components["schemas"]["PermissionsDto"];
-            role?: null | components["schemas"]["RoleDto"];
+            permissions?: components["schemas"]["PermissionsDto"] | null;
+            role?: components["schemas"]["RoleDto"] | null;
             username?: string | null;
         };
         /** @description What a user may use. Admins can do everything regardless. */
@@ -5336,6 +5559,17 @@ export interface components {
             /** @description True until the first admin account has been created. */
             needs_setup: boolean;
         };
+        /** @description One title of the row: exactly one of the two is set. */
+        SimilarItem: {
+            discover?: components["schemas"]["DiscoverCardDto"] | null;
+            title?: components["schemas"]["FeedTitle"] | null;
+        };
+        SimilarTitles: {
+            /** @description 6 to 20 titles in TMDB's order, or none. */
+            items: components["schemas"]["SimilarItem"][];
+            /** @description TMDB's lists weren't cached yet and are loading: ask again in a few seconds. */
+            pending: boolean;
+        };
         /** @enum {string} */
         SkipKind: "intro" | "credits";
         /** @enum {string} */
@@ -5371,7 +5605,7 @@ export interface components {
             remote: boolean;
             /** @description e.g. `subrip · eng`, `hdmv_pgs_subtitle · eng · external`. */
             subtitle?: string | null;
-            video?: null | components["schemas"]["SourceVideo"];
+            video?: components["schemas"]["SourceVideo"] | null;
         };
         SourceDto: {
             /** Format: int64 */
@@ -5486,7 +5720,7 @@ export interface components {
             username?: string | null;
         };
         SourceTest: {
-            account?: null | components["schemas"]["AccountDto"];
+            account?: components["schemas"]["AccountDto"] | null;
             /** @description Channels found (M3U: all; Xtream: live streams). */
             channels?: number | null;
             /** @description EPG URL advertised by the playlist. */
@@ -5638,10 +5872,10 @@ export interface components {
              *     8-hour signed URL on `cast_base_url`.
              */
             for_cast?: boolean | null;
-            mode?: null | components["schemas"]["LiveModeDto"];
+            mode?: components["schemas"]["LiveModeDto"] | null;
             /** @description Built-in device preset (decides which codecs HLS may copy). */
             preset?: string | null;
-            profile?: null | components["schemas"]["DeviceProfile"];
+            profile?: components["schemas"]["DeviceProfile"] | null;
             /**
              * @description Admins only: if every provider connection is held by other users, stop their streams and
              *     take the slot (answer to a 409 with `takeover: true`).
@@ -5652,7 +5886,7 @@ export interface components {
             /** Format: int64 */
             channel_id: number;
             channel_name: string;
-            hls?: null | components["schemas"]["HlsDetailDto"];
+            hls?: components["schemas"]["HlsDetailDto"] | null;
             mode: components["schemas"]["LiveModeDto"];
             session_id: string;
             /**
@@ -5678,6 +5912,11 @@ export interface components {
         UserDto: {
             /** @description Sees every library, including ones added later (`library_ids` is then empty). */
             all_libraries: boolean;
+            /**
+             * @description The allowed-list email this account was made from (#502); it can only sign in while
+             *     that email is listed.
+             */
+            allowed_email?: string | null;
             /** Format: int64 */
             created_at: number;
             disabled: boolean;
@@ -5720,7 +5959,7 @@ export interface components {
             height: number;
             id: string;
             label: string;
-            last_error?: null | components["schemas"]["DebugError"];
+            last_error?: components["schemas"]["DebugError"] | null;
             /**
              * Format: double
              * @description Seconds since the player last asked for one of its files.
@@ -5946,7 +6185,7 @@ export interface components {
             key: string;
             /** @description `new` (recently added), `top_unwatched` (top rated) or `genre` (a category). */
             kind: components["schemas"]["LaneKind"];
-            see_all?: null | components["schemas"]["VodSeeAll"];
+            see_all?: components["schemas"]["VodSeeAll"] | null;
             subtitle?: string | null;
             title: string;
         };
@@ -5997,8 +6236,8 @@ export interface components {
              */
             max_bitrate_kbps?: number | null;
             preset?: string | null;
-            profile?: null | components["schemas"]["DeviceProfile"];
-            quality?: null | components["schemas"]["Quality"];
+            profile?: components["schemas"]["DeviceProfile"] | null;
+            quality?: components["schemas"]["Quality"] | null;
             /** Format: double */
             start_s?: number | null;
             /** Format: int64 */
@@ -6029,6 +6268,13 @@ export interface components {
              */
             preferred_version_id?: number | null;
             seasons: components["schemas"]["VodSeason"][];
+            /**
+             * Format: int64
+             * @description The episode Play picks, the same one Continue watching resumes (#460): the episode played
+             *     last, or the next unwatched one once that one is watched. Absent before the first episode
+             *     is played and after the last is watched.
+             */
+            up_next_id?: number | null;
             /** @description Every version of this show, best first; empty when there's only this one (#137). */
             versions?: components["schemas"]["VodVersion"][];
         };
@@ -6114,6 +6360,143 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowedEmailDto"][];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAllowedEmailBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowedEmailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Entry id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Entry id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchAllowedEmailBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowedEmailDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_arr_servers: {
         parameters: {
             query?: never;
@@ -6123,6 +6506,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6146,6 +6530,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -6154,6 +6539,7 @@ export interface operations {
                     "application/json": components["schemas"]["ArrServerDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6183,6 +6569,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6209,6 +6596,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6217,6 +6605,7 @@ export interface operations {
                     "application/json": components["schemas"]["ArrServerDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6225,6 +6614,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6247,6 +6637,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6255,6 +6646,7 @@ export interface operations {
                     "application/json": components["schemas"]["ArrProfiles"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6263,6 +6655,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Bad Gateway */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -6287,6 +6680,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6310,6 +6704,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6338,6 +6733,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6369,6 +6765,7 @@ export interface operations {
                     "application/json": Record<string, never>;
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6388,6 +6785,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6411,6 +6809,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -6419,6 +6818,7 @@ export interface operations {
                     "application/json": components["schemas"]["DownloadClientDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6448,6 +6848,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6473,6 +6874,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6481,6 +6883,7 @@ export interface operations {
                     "application/json": components["schemas"]["EpisodeSegment"][];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6489,6 +6892,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6508,6 +6912,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6527,6 +6932,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6550,6 +6956,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -6558,6 +6965,7 @@ export interface operations {
                     "application/json": components["schemas"]["InviteDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6587,6 +6995,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6612,6 +7021,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6645,6 +7055,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6653,6 +7064,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6686,6 +7098,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6694,6 +7107,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6713,6 +7127,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6732,6 +7147,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6751,6 +7167,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6774,6 +7191,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -6782,6 +7200,7 @@ export interface operations {
                     "application/json": components["schemas"]["SourceDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6805,6 +7224,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6813,6 +7233,7 @@ export interface operations {
                     "application/json": components["schemas"]["SourceTest"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6835,6 +7256,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6843,6 +7265,7 @@ export interface operations {
                     "application/json": components["schemas"]["SourceDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6872,6 +7295,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6898,6 +7322,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6906,6 +7331,7 @@ export interface operations {
                     "application/json": components["schemas"]["SourceDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6914,6 +7340,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6943,6 +7370,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6981,6 +7409,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7012,6 +7441,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7020,6 +7450,7 @@ export interface operations {
                     "application/json": components["schemas"]["SourceTest"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7053,6 +7484,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7061,6 +7493,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7080,6 +7513,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7103,6 +7537,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -7111,6 +7546,7 @@ export interface operations {
                     "application/json": components["schemas"]["NotificationDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7140,6 +7576,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7169,6 +7606,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7197,6 +7635,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7220,6 +7659,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -7228,6 +7668,7 @@ export interface operations {
                     "application/json": components["schemas"]["OidcProviderDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7236,6 +7677,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7265,6 +7707,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7291,6 +7734,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7299,6 +7743,7 @@ export interface operations {
                     "application/json": components["schemas"]["OidcProviderDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7321,6 +7766,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7329,6 +7775,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportDto"][];
                 };
             };
+            /** @description Forbidden */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -7355,6 +7802,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7363,6 +7811,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7371,6 +7820,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7393,6 +7843,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7401,6 +7852,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7438,6 +7890,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7467,6 +7920,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7486,6 +7940,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7509,6 +7964,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7536,12 +7992,14 @@ export interface operations {
             };
         };
         responses: {
+            /** @description No Content */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7550,6 +8008,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7569,6 +8028,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7592,6 +8052,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7611,6 +8072,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7634,6 +8096,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -7642,6 +8105,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7650,6 +8114,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7672,6 +8137,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7680,6 +8146,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7709,6 +8176,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7717,6 +8185,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7743,6 +8212,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7751,6 +8221,7 @@ export interface operations {
                     "application/json": components["schemas"]["UserDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7759,6 +8230,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7788,6 +8260,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7817,6 +8290,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -7891,6 +8365,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7922,6 +8397,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7948,6 +8424,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -7956,6 +8433,7 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7997,6 +8475,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8014,6 +8493,7 @@ export interface operations {
                     "application/json": components["schemas"]["MfaChallengeDto"];
                 };
             };
+            /** @description Unauthorized */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -8046,6 +8526,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8054,6 +8535,7 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8095,6 +8577,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8103,6 +8586,7 @@ export interface operations {
                     "application/json": Record<string, never>;
                 };
             };
+            /** @description Unauthorized */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -8126,6 +8610,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8134,6 +8619,7 @@ export interface operations {
                     "application/json": components["schemas"]["PasskeyLoginDto"];
                 };
             };
+            /** @description Unauthorized */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -8151,6 +8637,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Too Many Requests */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -8214,6 +8701,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8231,6 +8719,7 @@ export interface operations {
                     "application/json": components["schemas"]["MfaChallengeDto"];
                 };
             };
+            /** @description Unauthorized */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -8239,6 +8728,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Too Many Requests */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -8258,6 +8748,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8284,6 +8775,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8292,6 +8784,7 @@ export interface operations {
                     "application/json": components["schemas"]["OidcStartDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8300,6 +8793,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Too Many Requests */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -8308,6 +8802,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Bad Gateway */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -8327,6 +8822,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8346,6 +8842,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8354,6 +8851,7 @@ export interface operations {
                     "application/json": components["schemas"]["WsTicket"];
                 };
             };
+            /** @description Too Many Requests */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -8376,6 +8874,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8384,6 +8883,7 @@ export interface operations {
                     "application/json": components["schemas"]["Lane"][];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8403,6 +8903,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8429,6 +8930,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8437,6 +8939,7 @@ export interface operations {
                     "application/json": components["schemas"]["CastPlayResponse"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8445,6 +8948,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8453,6 +8957,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8461,6 +8966,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Too Many Requests */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -8492,6 +8998,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8500,6 +9007,7 @@ export interface operations {
                     "application/json": components["schemas"]["CastSessionState"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8508,6 +9016,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Bad Gateway */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -8541,6 +9050,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8549,6 +9059,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8557,6 +9068,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Bad Gateway */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -8582,7 +9094,7 @@ export interface operations {
         /** @description seek: {position_s} */
         requestBody?: {
             content: {
-                "application/json": null | components["schemas"]["ControlBody"];
+                "application/json": components["schemas"]["ControlBody"] | null;
             };
         };
         responses: {
@@ -8593,6 +9105,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8601,6 +9114,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8609,6 +9123,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Bad Gateway */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -8635,6 +9150,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8643,6 +9159,7 @@ export interface operations {
                     "application/json": components["schemas"]["FeedTile"][];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8672,6 +9189,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8680,6 +9198,7 @@ export interface operations {
                     "application/json": components["schemas"]["CategoryPage"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8688,6 +9207,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8734,6 +9254,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8751,6 +9272,35 @@ export interface operations {
             };
         };
     };
+    discover_lanes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverLanesDto"];
+                };
+            };
+            /** @description TMDB not configured */
+            424: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     discover_search: {
         parameters: {
             query?: {
@@ -8765,6 +9315,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8801,6 +9352,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8809,6 +9361,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiscoverPageDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8817,6 +9370,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8850,6 +9404,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8858,6 +9413,7 @@ export interface operations {
                     "application/json": components["schemas"]["DiscoverDetailDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8886,6 +9442,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8918,6 +9475,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Unauthorized */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -8949,6 +9507,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8957,6 +9516,7 @@ export interface operations {
                     "application/json": components["schemas"]["GenreCount"][];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -8976,6 +9536,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8995,6 +9556,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9024,6 +9586,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9032,6 +9595,7 @@ export interface operations {
                     "application/json": components["schemas"]["Feed"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9083,6 +9647,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9091,6 +9656,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9142,6 +9708,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9168,6 +9735,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9197,6 +9765,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9226,6 +9795,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9252,6 +9822,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9269,6 +9840,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9315,6 +9887,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9323,6 +9896,7 @@ export interface operations {
                     "application/json": components["schemas"]["EpgGrid"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9342,6 +9916,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9382,6 +9957,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Unauthorized */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -9390,6 +9966,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9439,6 +10016,7 @@ export interface operations {
                     "image/png": unknown;
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9461,6 +10039,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9490,6 +10069,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9519,6 +10099,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9541,6 +10122,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9549,6 +10131,7 @@ export interface operations {
                     "application/json": components["schemas"]["ItemDetail"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9571,6 +10154,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9579,6 +10163,7 @@ export interface operations {
                     "application/json": components["schemas"]["ItemSummary"][];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9608,6 +10193,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9637,6 +10223,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9659,6 +10246,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9667,6 +10255,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportDto"][];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9711,6 +10300,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReportCreated"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9719,6 +10309,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9747,6 +10338,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9770,6 +10362,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -9778,6 +10371,7 @@ export interface operations {
                     "application/json": components["schemas"]["Library"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9800,6 +10394,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9808,6 +10403,7 @@ export interface operations {
                     "application/json": components["schemas"]["ItemSummary"][];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9853,6 +10449,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9861,6 +10458,7 @@ export interface operations {
                     "application/json": components["schemas"]["ItemPage"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9869,6 +10467,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9898,6 +10497,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9917,6 +10517,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9925,6 +10526,7 @@ export interface operations {
                     "application/json": components["schemas"]["Me"];
                 };
             };
+            /** @description Unauthorized */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -9955,6 +10557,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9963,6 +10566,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9993,6 +10597,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10016,6 +10621,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10024,6 +10630,7 @@ export interface operations {
                     "application/json": components["schemas"]["DeviceLinkInfoDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10032,6 +10639,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Too Many Requests */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -10051,6 +10659,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10081,6 +10690,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10089,6 +10699,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10122,6 +10733,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10130,6 +10742,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10156,6 +10769,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10164,6 +10778,7 @@ export interface operations {
                     "application/json": components["schemas"]["OidcStartDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10172,6 +10787,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10195,6 +10811,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10203,6 +10820,7 @@ export interface operations {
                     "application/json": components["schemas"]["RecoveryCodesDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10226,6 +10844,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10234,6 +10853,7 @@ export interface operations {
                     "application/json": Record<string, never>;
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10242,6 +10862,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10275,6 +10896,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10308,6 +10930,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10316,6 +10939,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10324,6 +10948,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10374,6 +10999,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10397,6 +11023,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10405,6 +11032,7 @@ export interface operations {
                     "application/json": components["schemas"]["PlaybackPrefs"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10428,6 +11056,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10436,6 +11065,7 @@ export interface operations {
                     "application/json": components["schemas"]["RecoveryCodesDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10455,6 +11085,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10474,6 +11105,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10503,6 +11135,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10526,6 +11159,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10534,6 +11168,7 @@ export interface operations {
                     "application/json": components["schemas"]["RecoveryCodesDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10564,6 +11199,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10572,6 +11208,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10595,6 +11232,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10603,6 +11241,7 @@ export interface operations {
                     "application/json": components["schemas"]["TotpStartDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10611,6 +11250,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10633,6 +11273,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10641,6 +11282,7 @@ export interface operations {
                     "application/json": components["schemas"]["MyListEntry"][];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10664,6 +11306,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10672,6 +11315,7 @@ export interface operations {
                     "application/json": components["schemas"]["MyListEntry"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10680,6 +11324,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10714,6 +11359,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10722,6 +11368,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10749,6 +11396,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10757,6 +11405,7 @@ export interface operations {
                     "application/json": components["schemas"]["MyListStatus"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10765,6 +11414,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10787,6 +11437,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10795,6 +11446,7 @@ export interface operations {
                     "application/json": components["schemas"]["PersonDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10834,6 +11486,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10844,6 +11497,75 @@ export interface operations {
             };
             /** @description Nothing matches */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dlna_media: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CastPlayRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DlnaMedia"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Casting isn't enabled for this account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10869,6 +11591,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10877,6 +11600,7 @@ export interface operations {
                     "application/json": components["schemas"]["DecideResponse"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -10894,6 +11618,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -10934,6 +11659,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -10973,6 +11699,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11009,6 +11736,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11031,6 +11759,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11039,6 +11768,7 @@ export interface operations {
                     "application/json": components["schemas"]["CastUrl"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11056,6 +11786,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11081,6 +11812,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11089,6 +11821,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionDebug"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11115,6 +11848,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11123,6 +11857,7 @@ export interface operations {
                     "application/json": components["schemas"]["SavedDebugReport"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11131,6 +11866,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11139,6 +11875,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Too Many Requests */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -11172,6 +11909,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11185,7 +11923,7 @@ export interface operations {
     list_requests: {
         parameters: {
             query?: {
-                status?: null | components["schemas"]["RequestState"];
+                status?: components["schemas"]["RequestState"] | null;
                 /** @description Page size (default 100, max 1000). */
                 limit?: number | null;
                 offset?: number | null;
@@ -11196,6 +11934,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11219,6 +11958,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -11265,6 +12005,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11287,6 +12028,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11295,6 +12037,7 @@ export interface operations {
                     "application/json": components["schemas"]["RequestDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11303,6 +12046,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11330,6 +12074,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11338,6 +12083,7 @@ export interface operations {
                     "application/json": components["schemas"]["RequestDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11346,6 +12092,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11368,6 +12115,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11376,6 +12124,7 @@ export interface operations {
                     "application/json": components["schemas"]["RequestDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11384,6 +12133,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11408,6 +12158,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11416,6 +12167,7 @@ export interface operations {
                     "application/json": components["schemas"]["ReviewsDto"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11449,6 +12201,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11473,6 +12226,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11492,6 +12246,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11515,6 +12270,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -11523,6 +12279,7 @@ export interface operations {
                     "application/json": components["schemas"]["LoginResponse"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11571,6 +12328,7 @@ export interface operations {
                     "application/vnd.apple.mpegurl": unknown;
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11610,6 +12368,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11664,6 +12423,54 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    similar_titles: {
+        parameters: {
+            query?: {
+                /** @description A library movie or show. */
+                item_id?: number | null;
+                /** @description An IPTV title: `movie` or `series`, with `vod_id`. */
+                vod_kind?: string | null;
+                vod_id?: number | null;
+                /** @description A TMDB title (Discover): `movie` or `show`, with `tmdb_id`. */
+                kind?: string | null;
+                tmdb_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilarTitles"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11686,6 +12493,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11694,6 +12502,7 @@ export interface operations {
                     "application/json": components["schemas"]["VodCategory"][];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11716,6 +12525,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11724,6 +12534,7 @@ export interface operations {
                     "application/json": components["schemas"]["VodContinuation"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11768,6 +12579,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11776,6 +12588,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Bad Gateway */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -11798,6 +12611,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11806,6 +12620,7 @@ export interface operations {
                     "application/json": string[];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11846,6 +12661,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11868,6 +12684,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11876,6 +12693,7 @@ export interface operations {
                     "application/json": components["schemas"]["VodLane"][];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11907,6 +12725,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11915,6 +12734,7 @@ export interface operations {
                     "application/json": components["schemas"]["VodPage"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11937,6 +12757,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11945,6 +12766,7 @@ export interface operations {
                     "application/json": components["schemas"]["VodMovieDetail"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -11968,6 +12790,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11976,6 +12799,7 @@ export interface operations {
                     "application/json": components["schemas"]["DecideResponse"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -11984,6 +12808,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12001,6 +12826,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Too Many Requests */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -12009,6 +12835,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Bad Gateway */
             502: {
                 headers: {
                     [name: string]: unknown;
@@ -12040,6 +12867,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12048,6 +12876,7 @@ export interface operations {
                     "application/json": components["schemas"]["VodPage"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12070,6 +12899,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12078,6 +12908,7 @@ export interface operations {
                     "application/json": components["schemas"]["VodSeriesDetail"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12120,6 +12951,7 @@ export interface operations {
                     "text/vtt": unknown;
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12130,6 +12962,88 @@ export interface operations {
             };
             /** @description Not available on single-connection providers */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_mark_played: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movies`, `series` or `episodes` */
+                kind: string;
+                /** @description VOD movie, series or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Marked watched */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    vod_mark_unplayed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `movies`, `series` or `episodes` */
+                kind: string;
+                /** @description VOD movie, series or episode id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Marked unwatched */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12150,6 +13064,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12158,6 +13073,7 @@ export interface operations {
                     "application/json": components["schemas"]["InvitablePerson"][];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12177,6 +13093,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12200,6 +13117,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12208,6 +13126,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoomJoined"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12249,6 +13168,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12257,6 +13177,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoomJoined"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12314,6 +13235,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12322,6 +13244,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoomInfo"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12343,6 +13266,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description No Content */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -12358,6 +13282,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12383,6 +13308,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12391,6 +13317,7 @@ export interface operations {
                     "application/json": components["schemas"]["RoomView"];
                 };
             };
+            /** @description Forbidden */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12399,6 +13326,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12424,6 +13352,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12432,6 +13361,7 @@ export interface operations {
                     "application/json": components["schemas"]["Invited"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12457,12 +13387,14 @@ export interface operations {
             };
         };
         responses: {
+            /** @description No Content */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12471,6 +13403,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Forbidden */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -12479,6 +13412,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12500,12 +13434,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description No Content */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12537,6 +13473,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Unauthorized */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12594,6 +13531,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12602,6 +13540,7 @@ export interface operations {
                     "application/json": components["schemas"]["WsTicket"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12610,6 +13549,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Too Many Requests */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -12642,6 +13582,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12650,6 +13591,7 @@ export interface operations {
                     "application/json": components["schemas"]["WebhookResult"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12698,6 +13640,7 @@ export interface operations {
                     "application/vnd.apple.mpegurl": unknown;
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12737,6 +13680,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;

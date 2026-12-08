@@ -20,7 +20,7 @@ use std::{
 use async_trait::async_trait;
 use bytes::{Bytes, BytesMut};
 use futures_util::{Stream, StreamExt};
-use rand::Rng;
+use rand::RngExt;
 use serde::Serialize;
 use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
@@ -1096,7 +1096,7 @@ impl ChannelHub {
 
 fn jitter(base: Duration, attempt: u32, max: Duration) -> Duration {
     let d = base.saturating_mul(1u32 << attempt.min(6)).min(max);
-    let f: f64 = rand::thread_rng().gen_range(0.75..1.25);
+    let f: f64 = rand::rng().random_range(0.75..1.25);
     d.mul_f64(f)
 }
 

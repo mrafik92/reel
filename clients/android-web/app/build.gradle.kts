@@ -1,8 +1,9 @@
 import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
+    // AGP 9 compiles Kotlin itself; the Kotlin version comes from the root build file.
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
 }
 
 // Optional release signing:
@@ -20,7 +21,7 @@ android {
     // Never change it: installed releases update only under this package id (#225; app.reel.android was the
     // Compose app, removed in #260).
     namespace = "app.reel.android.web"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "app.reel.android.web"
@@ -59,9 +60,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         buildConfig = true
     }
@@ -71,12 +69,26 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity)
     // Only for HttpUrl parsing and the server check on the setup screen; the WebView has its own stack.
     implementation(libs.okhttp)
+    // Google Cast from the phone (#485): the Cast SDK, the system device picker (MediaRouter, which needs
+    // AppCompat for its dialog) and the origin-scoped web message channel to the page.
+    implementation(libs.play.services.cast.framework)
+    implementation(libs.androidx.mediarouter)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.webkit)
 
     testImplementation(libs.junit)
+    // org.json in android.jar is stubbed for unit tests (CastProtocolTest).
+    testImplementation(libs.json)
     testImplementation(libs.okhttp.mockwebserver)
 }

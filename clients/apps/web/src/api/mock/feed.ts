@@ -6,8 +6,9 @@
  * taglines. Rows follow the approved mockups; every badge kind of design doc §7.4 appears somewhere, and
  * some titles are IPTV only.
  */
-import type { FeedApi, FeedSource, FeedType, WireCategoryPage, WireFeed, WireFeedPlay, WireFeedRow, WireFeedTile, WireFeedTitle } from "../feed";
+import type { FeedApi, FeedSource, FeedType, SimilarRef, WireCategoryPage, WireFeed, WireFeedPlay, WireFeedRow, WireFeedTile, WireFeedTitle, WireSimilar } from "../feed";
 import { ApiError } from "../http";
+import { buildTmdb } from "./discover";
 import { buildDb, type Rec } from "./fixtures";
 import { vodDb } from "./vod";
 
@@ -294,6 +295,14 @@ function present(st: MockState, t: MockTitle): MockTitle {
   return { ...withBadges(t, st.badges, st.now), in_list: st.myList.includes(t.title) };
 }
 
+/** Episode names and synopses for the series in Continue watching (#456). */
+const MOCK_EPISODES: { title: string; overview: string }[] = [
+  { title: "Family Meal", overview: "Service collapses when the walk-in freezer dies an hour before the critic arrives, and the kitchen bets everything on a staff meal nobody has written down." },
+  { title: "Low Tide", overview: "A storm cuts the harbour off for a night, and two old rivals have to share the last working radio." },
+  { title: "The Long Count", overview: "An audit turns up a ledger that should not exist, and everyone who signed it starts to remember things differently." },
+  { title: "Static", overview: "The signal returns after eleven years of silence, carrying a voice that knows every name in town." },
+];
+
 /** Continue watching: a series resumes an episode with its own season and episode numbers. */
 function continueRow(st: MockState, type: FeedType): MockTitle[] {
   const out: MockTitle[] = [];
@@ -307,7 +316,14 @@ function continueRow(st: MockState, type: FeedType): MockTitle[] {
     const play: WireFeedPlay | null = !base
       ? null
       : t.kind === "show"
-        ? { ...base, position_s: position, season_no: 1 + (i % 2), episode_no: 3 + i }
+        ? {
+            ...base,
+            position_s: position,
+            season_no: 1 + (i % 2),
+            episode_no: 3 + i,
+            episode_title: MOCK_EPISODES[i % MOCK_EPISODES.length]!.title,
+            episode_overview: MOCK_EPISODES[i % MOCK_EPISODES.length]!.overview,
+          }
         : { ...base, position_s: position };
     out.push({ ...present(st, t), progress, remaining_s: len - position, play });
   });
@@ -428,8 +444,47 @@ function page<T>(all: T[], cursor?: string | null): { items: T[]; next: string |
   return { items: all.slice(offset, end), next: end < all.length ? String(end) : null };
 }
 
+/** The catalog title a More like this request names. */
+function seedOf(cat: Catalog, of: SimilarRef): MockTitle | undefined {
+  if ("item_id" in of) return cat.titles.find((t) => t.item_id === of.item_id);
+  if ("vod_id" in of) return cat.titles.find((t) => t.vod_id === of.vod_id && t.kind === (of.vod_kind === "series" ? "show" : "movie"));
+  return cat.titles.find((t) => t.key === `${of.kind}:tmdb:${of.tmdb_id}`);
+}
+
+/**
+ * More like this (#397): titles of the same kind sharing a genre, best rated first, with three TMDB
+ * titles that aren't on Reel mixed in (third, sixth and tenth, as TMDB's order would put them); none
+ * under six. The first request for a title is `pending`, as on a cold server cache, so the client's
+ * second ask is exercised too.
+ */
+function similarOf(st: MockState, of: SimilarRef, asked: Set<string>): WireSimilar {
+  const key = JSON.stringify(of);
+  if (!asked.has(key)) {
+    asked.add(key);
+    return { items: [], pending: true };
+  }
+  const seed = seedOf(st.cat, of);
+  // Discover titles outside the catalog: the genres aren't known here, so take the films.
+  const kind = seed?.kind ?? ("kind" in of ? of.kind : "vod_kind" in of && of.vod_kind === "series" ? "show" : "movie");
+  const items = st.cat.titles
+    .filter((t) => t !== seed && t.kind === kind && (!seed || t.all_genres.some((g) => seed.all_genres.includes(g))))
+    .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
+    .slice(0, ROW_ITEMS - 3)
+    .map((t): WireSimilar["items"][number] => ({ title: wire(present(st, t)) }));
+  if (items.length < MIN_ROW) return { items: [], pending: false };
+  const media = kind === "show" ? "tv" : "movie";
+  // Never the title itself (a Discover title's own row).
+  const self = "tmdb_id" in of ? of.tmdb_id : null;
+  const missing = buildTmdb([]).filter((c) => c.media_type === media && c.tmdb_id !== self).slice(0, 3);
+  missing.forEach(({ genres: _g, runtime_minutes: _r, seasons: _s, lists: _l, ...card }, i) => {
+    items.splice([2, 5, 9][i]!, 0, { discover: card });
+  });
+  return { items, pending: false };
+}
+
 export function mockFeedApi(): FeedApi {
   const states = new Map<FeedSource, MockState>();
+  const asked = new Set<string>();
   const get = (source: FeedSource = "all") => {
     let st = states.get(source);
     if (!st) {
@@ -479,6 +534,10 @@ export function mockFeedApi(): FeedApi {
       if (!c || !c.rows.length) throw new ApiError(404, "category not found");
       const p = page(c.rows, cursor);
       return { slug, label: c.label, style: styleOf(slug), rows: p.items, next: p.next };
+    },
+    async similar(of) {
+      await latency();
+      return similarOf(get(), of, asked);
     },
   };
 }

@@ -3,12 +3,12 @@ import { getServerUrl, onServerUrlChange, setApiBase } from "@reel/ui";
 import { MOCK } from "../lib/mode";
 import { http } from "./http";
 import type {
-  AdminSession, ArrProfiles, ArrServer, CreateArrServer, CreateDownloadClient, CreateInvite, CreateLibrary,
+  AdminSession, AllowedEmailDto, ArrProfiles, ArrServer, CreateArrServer, CreateDownloadClient, CreateAllowedEmail, CreateInvite, CreateLibrary,
   CreateNotification, CreateRequest, CreateUser, DecideRequest, DecideResponse, DiscoverCard, DiscoverDetail,
-  DiscoverList, DiscoverPage, DownloadClient, HwAccelStatus, InviteDto, InviteInfo, LoginResponse, Me, MediaType,
+  DiscoverLanes, DiscoverList, DiscoverPage, DownloadClient, HwAccelStatus, InviteDto, InviteInfo, LoginResponse, Me, MediaType,
   NotificationTarget, PatchUser, ProgressDto, RequestDto, RequestState, SetupStatus, UpdateArrServer, UserDto,
   DiscoverDetailWithCast, PersonDetail, Reviews, DownloadItem, GenreCount, LibraryFilters, BrowseLane, SearchAll,
-  CreateOidcProvider, LinkedIdentity, LoginOptions, OidcProviderAdmin, OidcProviderPublic, PatchOidcProvider,
+  CreateOidcProvider, LinkedIdentity, LoginOptions, OidcProviderAdmin, OidcProviderPublic, PatchAllowedEmail, PatchOidcProvider,
   TrickplayIndex, TrickplaySettings,
   AccountSecurity, DeviceLinkInfo, DevicePairing, DeviceSession, MfaChallenge, MfaLogin, RecoveryCodes, TotpEnrollment,
   CreateReport, ReportCreated, ReportDto, ReportStatus,
@@ -66,10 +66,10 @@ export interface Api {
   loginOptions(): Promise<LoginOptions>;
   passkeyLogin(b: { username: string; device_id?: string; device_name?: string; client?: string }): Promise<{ mfa_token: string; options: unknown }>;
   oidcProviders(): Promise<OidcProviderPublic[]>;
-  oidcStart(slug: string, b: { binding_hash: string; purpose: string; device_id?: string; device_name?: string; client?: string }): Promise<{ authorization_url: string }>;
+  oidcStart(slug: string, b: { binding_hash: string; purpose: string; device_id?: string; device_name?: string; client?: string; return_to?: string }): Promise<{ authorization_url: string }>;
   oidcExchange(ticket: string, binding: string): Promise<LoginResponse | MfaChallenge>;
   myIdentities(): Promise<LinkedIdentity[]>;
-  identityStart(slug: string, password: string, bindingHash: string): Promise<{ authorization_url: string }>;
+  identityStart(slug: string, password: string, bindingHash: string, returnTo?: string): Promise<{ authorization_url: string }>;
   identityComplete(ticket: string, binding: string): Promise<void>;
   identityRemove(id: number, password: string): Promise<void>;
   adminOidcProviders(): Promise<OidcProviderAdmin[]>;
@@ -139,6 +139,8 @@ export interface Api {
 
   // Discover & requests
   discover(list: DiscoverList, media?: "movie" | "tv" | "all", page?: number): Promise<DiscoverPage>;
+  /** Discover's lanes in order, each title once (#474). */
+  discoverLanes(): Promise<DiscoverLanes>;
   discoverSearch(q: string, media?: "movie" | "tv" | "all"): Promise<DiscoverCard[]>;
   discoverDetail(media: MediaType, tmdbId: number): Promise<DiscoverDetailWithCast>;
   /** Person + filmography (newest first), each credit with availability. */
@@ -163,6 +165,10 @@ export interface Api {
   invites(): Promise<InviteDto[]>;
   createInvite(b: CreateInvite): Promise<InviteDto>;
   deleteInvite(id: number): Promise<void>;
+  allowedEmails(): Promise<AllowedEmailDto[]>;
+  addAllowedEmail(b: CreateAllowedEmail): Promise<AllowedEmailDto>;
+  patchAllowedEmail(id: number, b: PatchAllowedEmail): Promise<AllowedEmailDto>;
+  removeAllowedEmail(id: number): Promise<void>;
   arrServers(): Promise<ArrServer[]>;
   createArrServer(b: CreateArrServer): Promise<ArrServer>;
   updateArrServer(id: number, b: UpdateArrServer): Promise<ArrServer>;
@@ -241,7 +247,7 @@ const httpApi: Api = {
   oidcStart: (slug, b) => http.post(`/auth/oidc/${encodeURIComponent(slug)}/start`, b, noAuth),
   oidcExchange: (ticket, binding) => http.post("/auth/oidc/exchange", { ticket, binding }, noAuth),
   myIdentities: () => http.get("/me/identities"),
-  identityStart: (slug, password, binding_hash) => http.post(`/me/identities/${encodeURIComponent(slug)}/start`, { password, binding_hash }),
+  identityStart: (slug, password, binding_hash, return_to) => http.post(`/me/identities/${encodeURIComponent(slug)}/start`, { password, binding_hash, return_to }),
   identityComplete: (ticket, binding) => http.post("/me/identities/complete", { ticket, binding }),
   identityRemove: (id, password) => http.post(`/me/identities/${id}/remove`, { password }),
   adminOidcProviders: () => http.get("/admin/oidc/providers"),
@@ -283,6 +289,7 @@ const httpApi: Api = {
   saveDebugReport: (sid, client) => http.post(`/playback/${encodeURIComponent(sid)}/debug-report`, { client }),
 
   discover: (list, media = "all", page = 1) => http.get(`/discover/${list}`, { media, page }),
+  discoverLanes: () => http.get("/discover/lanes"),
   discoverSearch: (q, media = "all") => http.get("/discover/search", { q, media }),
   discoverDetail: (media, id) => http.get(`/discover/${media}/${id}`),
   person: (id) => http.get(`/people/${id}`),
@@ -303,6 +310,10 @@ const httpApi: Api = {
   invites: () => http.get("/admin/invites"),
   createInvite: (b) => http.post("/admin/invites", b),
   deleteInvite: (id) => http.del(`/admin/invites/${id}`),
+  allowedEmails: () => http.get("/admin/allowed-emails"),
+  addAllowedEmail: (b) => http.post("/admin/allowed-emails", b),
+  patchAllowedEmail: (id, b) => http.patch(`/admin/allowed-emails/${id}`, b),
+  removeAllowedEmail: (id) => http.del(`/admin/allowed-emails/${id}`),
   arrServers: () => http.get("/admin/arr-servers"),
   createArrServer: (b) => http.post("/admin/arr-servers", b),
   updateArrServer: (id, b) => http.patch(`/admin/arr-servers/${id}`, b),
@@ -365,7 +376,7 @@ export function invalidate(prefix = ""): void {
 const READS: Partial<Record<keyof Api, number>> = {
   libraries: TTL, libraryItems: TTL, item: TTL, children: TTL, home: TTL, search: TTL,
   genres: 5 * 60_000, browseLanes: 60_000, searchAll: 60_000,
-  discover: 5 * 60_000, discoverDetail: 5 * 60_000, discoverSearch: 60_000,
+  discover: 5 * 60_000, discoverLanes: 2 * 60_000, discoverDetail: 5 * 60_000, discoverSearch: 60_000,
   person: 10 * 60_000, reviews: 30 * 60_000, itemReports: 10_000,
 };
 

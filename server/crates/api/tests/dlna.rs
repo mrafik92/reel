@@ -703,3 +703,104 @@ async fn casting_needs_a_cast_base_url_and_surfaces_tv_errors() {
     );
     assert_eq!(e2.state.playback.list().await.len(), 0);
 }
+
+/// #311: a phone finds and drives the DLNA TV itself. The server only resolves the title, with the
+/// `dlna` preset and DIDL metadata, on the URL base of the phone's network (as for Chromecast,
+/// #309), and talks to no TV.
+#[tokio::test]
+async fn dlna_media_resolves_on_the_senders_network_for_a_phone_driven_tv() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = reel_core::db::connect_url("sqlite::memory:").await.unwrap();
+    let cfg = reel_core::Config {
+        data_dir: dir.path().join("data"),
+        cast_base_url: Some("http://10.10.10.207:8420".into()),
+        public_url: Some("https://reel.example.com/".into()),
+        cast_lan_networks: vec!["10.10.10.0/24".into()],
+        ..Default::default()
+    };
+    let state = AppState::new(db.clone(), cfg);
+    let raw = app(state.clone());
+    let admin = common::authed(&state, raw.clone()).await;
+    let e = Env {
+        state,
+        admin,
+        raw,
+        db,
+        _dir: dir,
+    };
+    let fid = library_file(&e, None).await;
+
+    let call = |app: Router, peer: &'static str, body: Value| async move {
+        let mut req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/playback/dlna-media")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        req.extensions_mut()
+            .insert(axum::extract::ConnectInfo(SocketAddr::new(
+                peer.parse().unwrap(),
+                50000,
+            )));
+        let res = app.oneshot(req).await.unwrap();
+        let s = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (
+            s,
+            serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+        )
+    };
+
+    for (peer, base) in [
+        ("10.10.10.42", "http://10.10.10.207:8420/"),
+        ("100.101.102.103", "https://reel.example.com/"),
+    ] {
+        let (s, d) = call(
+            e.admin.clone(),
+            peer,
+            json!({"kind": "item", "file_id": fid, "start_s": 600, "subtitle_index": 3}),
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK, "{peer}: {d}");
+        let url = d["url"].as_str().unwrap();
+        assert!(url.starts_with(base), "{peer}: {url}");
+        assert_eq!(d["kind"], "item");
+        assert_eq!(d["title"], "Polyglot");
+        assert_eq!(d["duration_s"], 3600.0);
+        assert!(!d["session_id"].as_str().unwrap().is_empty());
+        // the DIDL carries the same URL, escaped, and the title
+        let meta = d["metadata"].as_str().unwrap();
+        assert!(meta.contains("<dc:title>Polyglot</dc:title>"), "{meta}");
+        assert!(meta.contains(&url.replace('&', "&amp;")), "{meta}");
+        // an mp4/h264/aac file plays direct: the TV seeks after Play, and the chosen text
+        // subtitle rides along as a caption on the same base
+        assert_eq!(d["mime"], "video/mp4");
+        assert_eq!(d["seekable"], true);
+        assert_eq!(d["seek_to"], 600.0);
+        assert!(meta.contains("DLNA.ORG_OP=01"), "{meta}");
+        assert!(meta.contains(&format!("sec:URI=\"{base}")), "{meta}");
+    }
+
+    // casting is opt-in per user; signed out is 401
+    let dana = user(&e, "dana").await;
+    sqlx::query("UPDATE users SET can_cast = 0 WHERE username = 'dana'")
+        .execute(&e.db)
+        .await
+        .unwrap();
+    let (s, _) = call(dana, "10.10.10.42", json!({"kind": "item", "file_id": fid})).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = call(
+        e.raw.clone(),
+        "10.10.10.42",
+        json!({"kind": "item", "file_id": fid}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+    let (s, _) = call(
+        e.admin.clone(),
+        "10.10.10.42",
+        json!({"kind": "film", "id": 1}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

@@ -3,6 +3,7 @@ package app.reel.android.web
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
@@ -41,20 +42,24 @@ import androidx.core.graphics.drawable.IconCompat
 /**
  * Reel Web: the server's own web app in a WebView (#225). The shell adds what a browser tab can't:
  * a remembered server, Android Back (see [BackPolicy] for the order), full-screen video ([FullScreen]),
- * and a native screen when the server can't be loaded, which retries by itself when the network returns
- * (#228: [LoadErrors], [RetryPolicy], [NetworkWatch]).
+ * picture-in-picture on phones ([PictureInPicture], #480), and a native screen when the server can't be
+ * loaded, which retries by itself when the network returns (#228: [LoadErrors], [RetryPolicy], [NetworkWatch]).
  *
  * Security (#226): navigation stays on the configured origin ([LinkPolicy]), TLS errors always cancel,
- * file and content access are off, mixed content is blocked, and there is no JavaScript bridge.
+ * file and content access are off and mixed content is blocked. The only bridge to native code is
+ * Google Cast on phones ([CastBridge], #485): one web message channel, offered to the configured origin's
+ * main frame only. Picture-in-picture adds none: the app calls the page with `evaluateJavascript`.
  */
 class MainActivity : ComponentActivity() {
     private val store by lazy { ServerStore(this) }
     private var configured: ServerAddress? = null
     private val server: ServerAddress get() = checkNotNull(configured)
     private var web: WebView? = null
+    private var cast: CastBridge? = null
 
     private lateinit var container: FrameLayout
     private lateinit var fullScreen: FullScreen
+    private lateinit var pip: PictureInPicture
     private val pageKeys = PageKeys()
     private lateinit var progress: ProgressBar
     private lateinit var errorPanel: View
@@ -107,6 +112,7 @@ class MainActivity : ComponentActivity() {
         setContentView(R.layout.activity_main)
         findViewById<View>(R.id.content).padForSystemBars()
         fullScreen = FullScreen(this, findViewById(R.id.full_screen), isTelevision())
+        pip = PictureInPicture(this, { web }, isTelevision(), onEntered = { web?.onResume() }, onClosed = { web?.onPause() })
         container = findViewById(R.id.web_container)
         progress = findViewById(R.id.progress)
         errorPanel = findViewById(R.id.error_panel)
@@ -117,11 +123,16 @@ class MainActivity : ComponentActivity() {
         findViewById<Button>(R.id.retry).setOnClickListener { retry(auto = false) }
         findViewById<Button>(R.id.change_server).setOnClickListener { changeServer() }
         network = NetworkWatch(this, ::onNetworkChanged)
+        if (!isTelevision()) cast = CastBridge(this).also { it.start() }
 
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         val view = createWebView()
         val restored = savedInstanceState?.let { view.restoreState(it) } != null
-        if (restored && view.url?.let { LinkPolicy.classify(server, it) } == LinkTarget.IN_APP) {
+        val signIn = if (savedInstanceState == null) signInReturn(intent) else null
+        if (signIn != null) {
+            // Started cold: the page's binding is gone, so this shows "expired" with a way back (#511).
+            load(view, signIn)
+        } else if (restored && view.url?.let { LinkPolicy.classify(server, it) } == LinkTarget.IN_APP) {
             watchLoad(view.url)
         } else {
             load(view, server.home)
@@ -133,6 +144,22 @@ class MainActivity : ComponentActivity() {
             override fun handleOnBackPressed() = onBack()
         })
         publishShortcut()
+    }
+
+    /** The browser hands back a provider sign-in (#511): finish it in the page that started it. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (configured == null) return
+        val url = signInReturn(intent) ?: return
+        hideError()
+        load(web ?: createWebView(), url)
+    }
+
+    private fun signInReturn(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val link = intent.dataString ?: return null
+        return SignInReturn.target(server, link).also { debug(if (it == null) "ignored a reelweb link" else "sign-in return") }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -147,6 +174,7 @@ class MainActivity : ComponentActivity() {
         val current = store.server
         if (current != null && current != configured) switchServer(current)
         network.start() // delivers the current network at once: a panel left up retries on return
+        pip.start()
     }
 
     override fun onResume() {
@@ -173,14 +201,26 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        web?.onPause()
+        // Going into picture-in-picture pauses the activity too: the page must keep playing there.
+        if (!isInPictureInPictureMode && !(::pip.isInitialized && pip.entering)) web?.onPause()
         super.onPause()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (::pip.isInitialized) pip.onUserLeaveHint()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (::pip.isInitialized) pip.onModeChanged(isInPictureInPictureMode)
     }
 
     override fun onStop() {
         // The web session is in localStorage; cookies are flushed too in case the server sets any.
         CookieManager.getInstance().flush()
         if (::network.isInitialized) network.stop()
+        if (::pip.isInitialized) pip.stop()
         stopAutoRetry()
         super.onStop()
     }
@@ -188,7 +228,9 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         if (::fullScreen.isInitialized) fullScreen.hide()
+        if (::pip.isInitialized) pip.release()
         destroyWebView()
+        cast?.release()
         super.onDestroy()
     }
 
@@ -212,6 +254,7 @@ class MainActivity : ComponentActivity() {
         AppFeel.apply(view)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
+        cast?.install(view, server.origin) // before the first load: documents get it as they start
         view.webViewClient = ShellClient()
         view.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
@@ -522,7 +565,7 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(this, SetupActivity::class.java).setAction(SetupActivity.ACTION_CHANGE_SERVER))
     }
 
-    /** Long-press the launcher icon → "Change server": the page can't reach native UI (no bridge). */
+    /** Long-press the launcher icon → "Change server": the page can't reach native UI (only Cast has a bridge). */
     private fun publishShortcut() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
         val shortcut = ShortcutInfoCompat.Builder(this, "change-server")

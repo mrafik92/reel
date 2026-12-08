@@ -16,6 +16,7 @@
 pub(crate) mod badges;
 pub(crate) mod catalog;
 pub(crate) mod categories;
+pub(crate) mod similar;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -94,7 +95,7 @@ impl From<TitleKind> for FeedKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaySource {
     Library,
@@ -127,6 +128,12 @@ pub struct FeedPlay {
     pub season_no: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub episode_no: Option<i64>,
+    /// An episode in Continue watching: its name (#456).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub episode_title: Option<String>,
+    /// An episode in Continue watching: its synopsis, up to 240 characters (#456).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub episode_overview: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -459,6 +466,16 @@ impl FeedCache {
         });
     }
 
+    /// More like this (#397): TMDB's recommendations and similar titles, under the same key as
+    /// [`Self::warm_recommendations`].
+    fn warm_similar(self: &Arc<Self>, tmdb: &reel_metadata::TmdbClient, tv: bool, id: i64) {
+        let tmdb = tmdb.clone();
+        self.warm((tv, id), async move {
+            let (recs, like) = tokio::join!(tmdb.recommendations(tv, id), tmdb.similar(tv, id));
+            recs.and(like).map(drop)
+        });
+    }
+
     fn warm_trending(self: &Arc<Self>, tmdb: &reel_metadata::TmdbClient, tv: bool) {
         let tmdb = tmdb.clone();
         self.warm((tv, 0), async move {
@@ -565,10 +582,10 @@ pub(crate) struct Plan {
 
 /// A title the user played or started, and the latest activity.
 #[derive(Debug, Clone, Copy, Default)]
-struct Seen {
+pub(crate) struct Seen {
     /// The film played to the end, or an episode of the series did.
-    finished: bool,
-    last: i64,
+    pub finished: bool,
+    pub last: i64,
 }
 
 fn now_s() -> i64 {
@@ -947,6 +964,8 @@ async fn continuation(
                     position_s: item.resume_s,
                     season_no: item.season_no,
                     episode_no: item.episode_no,
+                    episode_title: None,
+                    episode_overview: None,
                 },
                 progress: item.progress.filter(|_| item.resume_s.is_some()),
                 remaining_s,
@@ -986,6 +1005,8 @@ async fn continuation(
                         position_s: pos,
                         season_no: row.get("season_no"),
                         episode_no: row.get("episode_no"),
+                        episode_title: None,
+                        episode_overview: None,
                     },
                     progress: pos.zip(dur).map(|(p, d)| (p / d).clamp(0.0, 1.0)),
                     remaining_s: dur.map(|d| (d - pos.unwrap_or(0.0)).max(0.0).round() as i64),
@@ -1000,11 +1021,86 @@ async fn continuation(
             out.push((idx, c));
         }
     }
+    episode_details(st, &mut out).await?;
     Ok(out)
 }
 
+/// The name and synopsis of each episode Continue watching resumes (#456), from stored data
+/// only: the library item, else the IPTV episode with TMDB's cached episode (#444) as fallback.
+async fn episode_details(st: &AppState, out: &mut [(u32, Cont)]) -> ApiResult<()> {
+    let ids = |source: PlaySource| -> String {
+        let ids: Vec<i64> = out
+            .iter()
+            .map(|(_, c)| &c.play)
+            .filter(|p| p.source == source && p.episode_no.is_some())
+            .map(|p| p.id)
+            .collect();
+        serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into())
+    };
+    let (lib_ids, vod_ids) = (ids(PlaySource::Library), ids(PlaySource::Iptv));
+    let mut found: HashMap<(PlaySource, i64), (String, Option<String>)> = HashMap::new();
+    if lib_ids != "[]" {
+        let rows = sqlx::query(
+            "SELECT id, title, overview FROM media_items \
+             WHERE id IN (SELECT value FROM json_each(?1))",
+        )
+        .bind(&lib_ids)
+        .fetch_all(&st.db)
+        .await?;
+        for r in rows {
+            found.insert(
+                (PlaySource::Library, r.get("id")),
+                (r.get("title"), r.get("overview")),
+            );
+        }
+    }
+    if vod_ids != "[]" {
+        let rows = sqlx::query(
+            "SELECT e.id, e.title, e.overview, e.episode_no, te.name AS tmdb_name, \
+               te.overview AS tmdb_overview \
+             FROM vod_episodes e JOIN vod_series s ON s.id = e.series_pk \
+             LEFT JOIN tmdb_episodes te ON te.tmdb_id = s.tmdb_id \
+               AND te.season_no = e.season_no AND te.episode_no = e.episode_no AND e.episode_no > 0 \
+             WHERE e.id IN (SELECT value FROM json_each(?1))",
+        )
+        .bind(&vod_ids)
+        .fetch_all(&st.db)
+        .await?;
+        for r in rows {
+            let provider: String = r.get("title");
+            let title = reel_core::episode_title::display(
+                r.get::<Option<String>, _>("tmdb_name").as_deref(),
+                &provider,
+                r.get("episode_no"),
+            );
+            // The provider's synopsis first, as on the series page.
+            let overview = r
+                .get::<Option<String>, _>("overview")
+                .filter(|o| !o.trim().is_empty())
+                .or_else(|| r.get("tmdb_overview"));
+            found.insert((PlaySource::Iptv, r.get("id")), (title, overview));
+        }
+    }
+    for (_, c) in out.iter_mut() {
+        if c.play.episode_no.is_none() {
+            continue;
+        }
+        if let Some((title, overview)) = found.remove(&(c.play.source, c.play.id)) {
+            c.play.episode_title = Some(title).filter(|t| !t.trim().is_empty());
+            c.play.episode_overview = overview
+                .filter(|o| !o.trim().is_empty())
+                .map(|o| short_overview(&o));
+        }
+    }
+    Ok(())
+}
+
 /// Titles the user played or started (library and IPTV), with the latest activity.
-async fn history(st: &AppState, uid: i64, cat: &Catalog) -> ApiResult<HashMap<u32, Seen>> {
+pub(crate) async fn history(
+    st: &AppState,
+    uid: i64,
+    cat: &Catalog,
+) -> ApiResult<HashMap<u32, Seen>> {
     let mut seen: HashMap<u32, Seen> = HashMap::new();
     let mut note = |idx: u32, finished: bool, last: i64| {
         let s = seen.entry(idx).or_default();
@@ -1343,6 +1439,8 @@ fn vod_play(kind: TitleKind, id: i64, copy: &CopyRow) -> Option<FeedPlay> {
             position_s: copy.position_s.filter(|_| !copy.played),
             season_no: None,
             episode_no: None,
+            episode_title: None,
+            episode_overview: None,
         }),
         TitleKind::Series => copy.first_episode.map(|e| FeedPlay {
             source: PlaySource::Iptv,
@@ -1352,6 +1450,8 @@ fn vod_play(kind: TitleKind, id: i64, copy: &CopyRow) -> Option<FeedPlay> {
             position_s: None,
             season_no: None,
             episode_no: None,
+            episode_title: None,
+            episode_overview: None,
         }),
     }
 }
@@ -1371,6 +1471,8 @@ fn library_play(kind: TitleKind, id: i64, copy: &CopyRow) -> Option<FeedPlay> {
             .filter(|_| kind == TitleKind::Movie && !copy.played),
         season_no: None,
         episode_no: None,
+        episode_title: None,
+        episode_overview: None,
     })
 }
 

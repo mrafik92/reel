@@ -31,6 +31,11 @@ an issue in `mrafik92/reel`. When asked to "work on #N":
 6. **After merge** (by the owner, or by you when explicitly asked), CI builds the image. To deploy (only when
    asked), run `deploy/ct113/deploy.py` from the Mac (`--dry-run` first). It moves every ticket referenced in the shipped commits to **Deployed** and
    comments the build SHA. Then run `scripts/sync_obsidian.py` so the owner's Obsidian notes match `docs/`.
+   **Once the PR is merged, remove the ticket's worktree** (merging counts, deploying isn't needed): each one
+   keeps its own multi-GB `server/target`, and leftovers have filled the Mac's disk. From the main checkout run
+   `git worktree remove <path>` for the ticket's worktree. Skip it if its commits aren't all in `origin/main`,
+   if anything is still running in it, or if Git refuses because of modified or untracked files: say so instead
+   of adding `--force`. Leave other tickets' unmerged worktrees alone. The branch stays.
 7. **Verified** and **Done** belong to the owner. They check the change on the real setup, fill in
    *Verified on*, and close the issue, which moves the card to Done. Don't close tickets yourself
    unless told to.
@@ -71,7 +76,7 @@ bun run --filter @reel/web gen:api
 ```
 
 ```sh
-# Reel Web for Android, the only Android app (WebView client, #225; JDK 17–21 + Android SDK,
+# Reel Web for Android, the only Android app (WebView client, #225; JDK 17+ + Android SDK,
 # setup in clients/android-web/README.md)
 cd clients/android-web && ./gradlew lint testDebugUnitTest assembleDebug
 # release script (#232): unit tests, no build or network

@@ -24,6 +24,7 @@ import {
   castFor, onCastEnd, startCast, stopCast, type CastOpen, type CastSource, type CastStream, type CastTarget, type CastTrack,
 } from "../lib/casting";
 import { CastCancelled } from "../lib/casting/chromecast";
+import { isPhoneTv, phoneTvs } from "../lib/casting/phoneDlna";
 import { TV, href } from "../lib/mode";
 import { toast } from "../lib/toast";
 import { ErrorState } from "../components/States";
@@ -32,12 +33,14 @@ import { playerHeading, volumeIcon } from "../lib/playerChrome";
 import { frameAt } from "../lib/trickplay";
 import { overlayStep, type OverlayEvent } from "../lib/playerOverlay";
 import { skipMarkerAt } from "../lib/skipMarkers";
+import { cuesAt } from "../lib/subtitleCues";
 import { episodeSegment, resumePosition, segmentAfter } from "../lib/episodeSegments";
 import { TracksMenu } from "../components/player/TracksMenu";
 import { StreamInfo, type StreamInfoApi } from "../components/player/StreamInfo";
 import { ElementStats, type Row } from "../lib/streamDebug";
 import { ReportProblem } from "../components/ReportProblem";
 import { playHref, toPath } from "../lib/links";
+import { previousPlace, titleLeave } from "../lib/navTrail";
 import { createDoubleTap, createTapToggle, pointerKind, zoneOf, type TapResult } from "../lib/tap";
 import { CastSheet } from "../components/casting/CastSheet";
 import { CastRemote } from "../components/casting/CastRemote";
@@ -200,6 +203,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   const [scrub, setScrub] = createSignal<number | null>(null);
   const [picker, setPicker] = createSignal<"tracks" | "report" | null>(null);
   const [series, setSeries] = createSignal<string>();
+  /** A library episode's show, for the way to its page (#456). */
+  const [showId, setShowId] = createSignal<number | undefined>(props.item.series?.id ?? undefined);
   const [session, setSession] = createSignal<DecideResponse>();
   const [info, setInfo] = createSignal(false);
   /**
@@ -288,7 +293,10 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   if (props.item.kind === "episode" && props.item.parent_id != null) {
     api.item(props.item.parent_id)
       .then((season) => (season.parent_id != null ? api.item(season.parent_id) : season))
-      .then((show) => setSeries(show.title), () => undefined);
+      .then((show) => {
+        setSeries(show.title);
+        setShowId(show.id);
+      }, () => undefined);
   }
 
   // Multi-episode files (#25): this episode's stretch of the file, and the one after it.
@@ -562,6 +570,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         }
         setPos(t.positionSec);
         if (t.durationSec && isFinite(t.durationSec)) setDur(t.durationSec);
+        if (cueTrack) renderCuesAt(cueTrack, t.positionSec);
       }),
       a.on("ready", (r) => r.durationSec && isFinite(r.durationSec) && setDur(r.durationSec)),
       a.on("buffered", (b) => setBuffered(b.endSec)),
@@ -690,9 +699,19 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     renderCues(t);
   }
   function renderCues(t: TextTrack): void {
-    const active = t.activeCues;
+    drawCues(t.activeCues as ArrayLike<VTTCue> | null);
+  }
+  /**
+   * The cues at the player's own position. The LG TV browser stops firing `cuechange` (and stops
+   * updating `activeCues`) along with `timeupdate` (#468): the adapter's clock still moves, so every
+   * position update redraws from the track's cue list.
+   */
+  function renderCuesAt(t: TextTrack, at: number): void {
+    drawCues(cuesAt(t.cues as ArrayLike<VTTCue> | null, at));
+  }
+  function drawCues(active: ArrayLike<VTTCue> | null): void {
     const parts: string[] = [];
-    if (active) for (let i = 0; i < active.length; i++) parts.push(cueToHtml((active[i] as VTTCue).text ?? ""));
+    if (active) for (let i = 0; i < active.length; i++) parts.push(cueToHtml(active[i]!.text ?? ""));
     setCueHtml(parts.filter(Boolean).join("<br>"));
   }
 
@@ -1248,6 +1267,36 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     if (window.history.length > 1) window.history.back();
     else navigate(props.source ? props.source.back : `/item/${props.item.id}`);
   };
+  /**
+   * The page of what is playing (#456): the series for an episode, else the movie. IPTV hands it in as
+   * `back`. Undefined while a library episode's show is still being looked up.
+   */
+  const titlePage = (): string | undefined => {
+    if (props.source) return props.source.back;
+    if (props.item.kind !== "episode") return href(`/item/${props.item.id}`);
+    const show = showId();
+    return show != null ? href(`/item/${show}`) : undefined;
+  };
+  /** Open it in the player's place; progress is saved as on Back, when the player closes. */
+  const openTitle = () => {
+    const to = titlePage();
+    if (!to) return;
+    if (titleLeave(toPath(to), previousPlace()) === "back" && window.history.length > 1) window.history.back();
+    else navigate(toPath(to), { replace: true });
+  };
+  /** Episodes (an episode) or Details (a film): its name and the title show in the label on hover / focus. */
+  const titleButton = (place?: string) => {
+    const episode = props.item.kind === "episode";
+    return (
+      <CtlButton
+        class={"pc__titlepage" + (place ? " " + place : "")}
+        icon={episode ? "list" : "info"}
+        label={episode ? "Episodes" : "Details"}
+        hint={episode ? series() : undefined}
+        onClick={openTitle}
+      />
+    );
+  };
   // Full screen goes on the route's wrapper when there is one, so "Next" keeps it (#247).
   const fs = playerFullscreen({ doc: document, host: useContext(FullscreenHost), own: () => root });
   const fullscreen = fs.toggle;
@@ -1326,7 +1375,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         let t: CastTarget = { kind: "chromecast", id: "chromecast", name: "Chromecast" };
         if (castParam !== "chromecast") {
           const id = castParam.slice(5);
-          const d = (await casting.devices().catch(() => [])).find((x) => x.id === id);
+          const list = isPhoneTv(id) ? phoneTvs() : await casting.devices().catch(() => []);
+          const d = list.find((x) => x.id === id);
           t = { kind: "dlna", id, name: d?.name ?? "your TV", device: d };
         }
         await pickTarget(t);
@@ -1783,6 +1833,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                 {modeLabel()}
               </button>
             </Show>
+            {/* Phones have no room for it in the bottom row: it sits up here, like cast (#456). */}
+            <Show when={!TV && titlePage()}>{titleButton("pc__titlepage--top")}</Show>
             {/* Phones have no room for it in the bottom row. Casting in a room is #390. */}
             <Show when={!TV && !room()}>
               <CtlButton
@@ -1850,14 +1902,15 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
             {/* Every item has a fixed width and Next sits in the same row, so nothing can slide under it (#264). */}
             <div class="pc__side pc__side--end">
               <Show when={nextEp()}>
-                {(n) => <CtlButton class="pc__next" icon="next" label={`Next: ${episodeCode(n())}`} text="Next episode" onClick={playNext} />}
+                {(n) => <CtlButton class="pc__next" icon="next" label={`Next: ${episodeCode(n())}`} onClick={playNext} />}
               </Show>
+              {/* The series' or the movie's page (#456): a fixed-width icon like the other actions (A84). */}
+              <Show when={titlePage()}>{titleButton()}</Show>
               <CtlButton
                 class="pc__tracks"
                 icon="tracks"
                 label="Audio & subtitles"
                 hint={tracksHint()}
-                text="Audio & subtitles"
                 active={sub() >= 0}
                 disabled={audioList().length < 2 && !subList().length}
                 onClick={() => setPicker("tracks")}
@@ -1869,7 +1922,6 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                   badge={qualityBadge()}
                   label="Quality"
                   hint={`${QUALITY_NAME[quality()]}${playingQuality() && playingQuality() !== quality() ? `, playing ${QUALITY_NAME[playingQuality()!]}` : ""}`}
-                  text="Quality"
                   onClick={() => session() && setQualitySheet(true)}
                 />
               </Show>
@@ -1886,7 +1938,6 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                   icon="speed"
                   label="Playback speed"
                   hint={speed() !== 1 ? `${speed()}×` : undefined}
-                  text={speed() !== 1 ? `${speed()}×` : "Speed"}
                   active={speed() !== 1}
                   onClick={() => setSpeedSheet(true)}
                 />

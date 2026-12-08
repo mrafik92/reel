@@ -191,7 +191,7 @@ async fn decide_direct_play_chrome() {
     let bad = Some(json!({"preset":"nope"}));
     assert_eq!(send(&fx.app, "POST", &decide_uri(fid), bad).await.0, 400);
 
-    // progress -> watch_state + continue watching, then played at >= 90%
+    // progress -> watch_state + continue watching, then played near the end (a 3 s file: 90%)
     let sid = v["session_id"].as_str().unwrap();
     let prog = format!("/api/v1/playback/{sid}/progress");
     let (s, _) = send(

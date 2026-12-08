@@ -1,7 +1,9 @@
 import "./lib/tvPolyfills";
 import "./lib/startupTiming";
-import { installStaleBuildReload } from "./lib/staleBuild";
+import { installDeployReload, installStaleBuildReload } from "./lib/staleBuild";
+import { onResume } from "./lib/connection";
 import { rememberPoster } from "./lib/posterMotion";
+import { installShellPip } from "./lib/shellPip";
 import { render } from "solid-js/web";
 import { lazy } from "solid-js";
 import { HashRouter, Route, Router } from "@solidjs/router";
@@ -27,6 +29,7 @@ const Player = lazy(() => import("./pages/Player"));
 const WatchJoin = lazy(() => import("./pages/WatchJoin"));
 const WatchRooms = lazy(() => import("./pages/WatchRooms"));
 const Search = lazy(() => import("./pages/Search"));
+const Privacy = lazy(() => import("./pages/Privacy"));
 const Discover = lazy(() => import("./pages/Discover"));
 const Requests = lazy(() => import("./pages/Requests"));
 const Downloads = lazy(() => import("./pages/Downloads"));
@@ -47,6 +50,10 @@ const DevWatch = lazy(() => import("./pages/DevWatch"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 installStaleBuildReload();
+// #461: an open page (the Google TV app above all) picks up a deploy by itself, never mid-playback.
+installDeployReload({ onResume, hashRouting: HASH_ROUTING });
+// #480: Reel Web for Android's picture-in-picture window shows only the playing video.
+installShellPip();
 
 const root = document.documentElement;
 if (TV) root.classList.add("tv");
@@ -61,6 +68,7 @@ function Routes() {
       <Route path="/setup" component={Setup} />
       <Route path="/connect" component={Connect} />
       <Route path="/invite/:code" component={Invite} />
+      <Route path="/privacy" component={Privacy} />
       <Route path="/" component={NEXT ? NextHome : Home} />
       <Route path="/category/:slug" component={NEXT ? Category : NotFound} />
       <Route path="/movies" component={NEXT ? () => <TypeTab type="movie" /> : () => <Library kind="movies" />} />

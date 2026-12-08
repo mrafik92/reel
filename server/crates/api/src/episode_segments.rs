@@ -311,7 +311,11 @@ pub fn credit(segments: &[EpisodeSegment], session_item: i64, pos: f64) -> Credi
         Some(s) => {
             let len = s.end_s - s.start_s;
             let rel = (pos - s.start_s).clamp(0., len);
-            (s.item_id, rel, len > 0. && rel >= len * 0.9)
+            (
+                s.item_id,
+                rel,
+                crate::watched::finished(rel, Some(len), None),
+            )
         }
         None => (session_item, pos, false),
     };

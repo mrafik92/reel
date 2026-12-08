@@ -34,6 +34,8 @@ class TvManifestTest {
         val features = elements("uses-feature").associate { it.attr("name") to it.attr("required") }
         assertEquals("false", features["android.software.leanback"])
         assertEquals("false", features["android.hardware.touchscreen"])
+        // #311's multicast permission implies Wi-Fi: TVs on Ethernet must still install
+        assertEquals("false", features["android.hardware.wifi"])
     }
 
     @Test

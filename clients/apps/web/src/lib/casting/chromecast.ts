@@ -1,12 +1,13 @@
 import { createSignal } from "solid-js";
 import { inReelShell } from "@reel/ui";
 import { TV } from "../mode";
+import { shellCast, type NativeCast } from "./nativeCast";
 
 /**
  * Google Cast Web Sender, loaded lazily (only when a cast menu opens) from gstatic.
  * Works in Chrome / Edge on desktop and Android; everywhere else the SDK reports
- * "unavailable" and the menu says so. The Android WebView has no Cast sender, so inside the
- * Reel Web shell (#229) it isn't loaded at all.
+ * "unavailable" and the menu says so. The Android WebView has no Cast sender: inside the
+ * Reel Web shell the app's own Android Cast SDK stands in for it (#485, `nativeCast.ts`).
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -33,6 +34,12 @@ const [unavailableWhy, setWhy] = createSignal("");
 export { status as castSdkStatus, castState, unavailableWhy as castUnavailableWhy };
 
 let loading: Promise<boolean> | undefined;
+let native: NativeCast | undefined;
+
+/** The Reel Web app's native Cast, once it said it can cast (#485). */
+export function nativeCast(): NativeCast | undefined {
+  return status() === "ready" ? native : undefined;
+}
 
 /** Load + initialise the sender once. Resolves `false` when casting isn't possible here. */
 export function loadCastSdk(): Promise<boolean> {
@@ -44,7 +51,22 @@ export function loadCastSdk(): Promise<boolean> {
       resolve(false);
     };
     if (typeof window === "undefined" || TV) return fail("Not available on this device");
-    if (inReelShell) return fail("Not available in the Reel Web app. Open Reel in Chrome to cast");
+    if (inReelShell) {
+      const nc = shellCast();
+      if (!nc) return fail("Update the Reel Web app to cast");
+      setStatus("loading");
+      nc.onState((s) => setCastState(s.castState));
+      nc.call("hello", undefined, 10_000).then(
+        (r) => {
+          if (!r.ok) return fail(r.error || "Google Cast isn’t available on this phone");
+          native = nc;
+          setStatus("ready");
+          resolve(true);
+        },
+        () => fail("Google Cast didn’t start"),
+      );
+      return;
+    }
     if (!window.isSecureContext) return fail("Needs a secure (https) connection");
     if (window.cast?.framework) {
       init();
@@ -94,9 +116,27 @@ export function castContext(): Any {
   return (window as Any).cast.framework.CastContext.getInstance();
 }
 
-/** Chrome's device picker (needs a user gesture). Resolves the session, rejects on cancel. */
+/** The native picker's answer (Reel Web app): the TV's name. */
+export interface NativeSession {
+  native: true;
+  device: string | null;
+}
+
+/**
+ * Chrome's device picker (needs a user gesture), or Android's in the Reel Web app. Resolves the
+ * session, rejects with `CastCancelled` on cancel.
+ */
 export async function requestCastSession(): Promise<Any> {
   if (!(await loadCastSdk())) throw new Error(unavailableWhy() || "Google Cast isn’t available");
+  if (native) {
+    // No timeout to speak of: the picker stays open while the person looks for their TV.
+    const r = await native.call("pick", undefined, 10 * 60_000);
+    if (!r.ok) {
+      if (r.error === "cancel") throw new CastCancelled("cancel");
+      throw new Error(r.error || "Couldn’t connect to the TV");
+    }
+    return { native: true, device: r.device } satisfies NativeSession;
+  }
   const ctx = castContext();
   const cur = ctx.getCurrentSession();
   if (cur) return cur;

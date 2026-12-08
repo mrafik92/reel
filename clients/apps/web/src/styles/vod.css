@@ -286,69 +286,108 @@ html[data-input="pointer"] .cchip:focus:not(:hover):not([aria-pressed="true"]) .
   max-height: 6.4em;
 }
 
-/* Discover: "Play now · IPTV" under Add */
-.dtile {
-  position: relative;
-  flex: 0 0 auto;
-  width: var(--poster-w);
-  container-type: inline-size;
+/* Discover card's OK menu (#496): beside the poster on TV and desktop, a bottom sheet on phones.
+   Above the title page (70), its pop-over (80) and the Discover sheet (85), whose More like this
+   row has Discover cards too (#397); under the key legend (90) and toasts. */
+.dmenu-host {
+  position: fixed;
+  inset: 0;
+  z-index: 86;
 }
-.results-grid .dtile {
-  width: auto;
+.dmenu-host .dmenu.glass {
+  background: var(--bg-2);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
-.dtile .dcard {
-  width: 100%;
+.dmenu {
+  position: fixed;
+  width: 16rem;
+  padding: 1rem;
+  border-radius: var(--radius-l);
+  box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.7);
+  visibility: hidden;
 }
-.dtile .dcard__action {
-  min-height: 0;
+.dmenu.is-placed {
+  visibility: visible;
 }
-/* Spans the poster and never wider: on phones the poster is 7rem and the
-   pill used to spill into the next tile. */
-.pill--iptv {
+.dmenu__title {
+  margin: 0;
+  font: 800 1.15rem/1.2 var(--font-display);
+}
+.dmenu__meta,
+.dmenu__note {
+  margin: 0.3rem 0 0;
+  color: var(--ink-3);
+  font-size: 0.8rem;
+}
+.dmenu__note {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+.dmenu__items {
   display: flex;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  margin-top: 0.45rem;
-  padding: 0 0.6rem;
-  overflow: hidden;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-top: 0.8rem;
+}
+.dmenu__item {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  height: 2.6rem;
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: var(--radius-s);
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-hi-rgb), 0.55);
-  color: var(--accent-hi);
-  text-decoration: none;
+  color: var(--ink-2);
+  font: 700 0.95rem/1 var(--font-body);
+  text-align: left;
+  cursor: pointer;
 }
-.pill--iptv span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Too narrow for the tag: the live icon and the aria-label still say IPTV. */
-@container (max-width: 9rem) {
-  .pill--iptv small {
-    display: none;
-  }
-}
-.pill--iptv small {
-  margin-left: 0.4rem;
+.dmenu__item small {
+  margin-left: auto;
+  color: var(--live);
   font: 800 0.62rem/1 var(--font-body);
   letter-spacing: 0.12em;
-  opacity: 0.8;
 }
-.pill--iptv:hover {
-  background: var(--accent-dim);
+.dmenu__item:hover {
+  background: var(--fill-row);
+  color: var(--ink);
 }
-.pill--iptv:focus {
-  box-shadow: none;
+.dmenu__item:focus {
+  outline: none;
+  background: var(--ink);
+  color: var(--on-light);
 }
-html[data-input="key"] .pill--iptv:focus {
-  box-shadow: var(--focus-ring);
+.dmenu__item:focus small {
+  color: #b0003a;
 }
-html[data-input="pointer"] .pill--iptv:focus:not(:hover) {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px rgba(var(--accent-hi-rgb), 0.55);
-  color: var(--accent-hi);
-  transform: none;
+@media (max-width: 640px) {
+  .dmenu-host {
+    background: rgba(0, 0, 0, 0.5);
+  }
+  .dmenu {
+    left: 0 !important;
+    right: 0;
+    top: auto !important;
+    bottom: 0;
+    width: auto;
+    padding: 1rem 1rem calc(1.2rem + env(safe-area-inset-bottom));
+    border-radius: var(--radius-l) var(--radius-l) 0 0;
+    background: var(--bg-2);
+  }
+  .dmenu__item {
+    height: 2.9rem;
+    background: var(--fill-chip);
+    color: var(--ink);
+  }
+  .dmenu__item:first-child {
+    background: var(--ink);
+    color: var(--on-light);
+  }
+  .dmenu__item:first-child small {
+    color: #b0003a;
+  }
 }
 .btn--iptv {
   box-shadow: inset 0 0 0 1.5px rgba(var(--accent-hi-rgb), 0.55);
@@ -393,12 +432,6 @@ html[data-input="pointer"] .btn--iptv:focus:not(:hover) {
 }
 .vseasons .chip {
   height: 2.25rem;
-}
-@media (max-width: 760px) {
-  /* Phones wrap the IPTV buttons onto a second row: keep the rows apart. */
-  .vdetail .tsheet__actions > * {
-    margin-bottom: 0.6rem;
-  }
 }
 .veyebrow {
   display: flex;
@@ -480,8 +513,33 @@ html[data-input="pointer"] .btn--iptv:focus:not(:hover) {
   text-decoration: none;
   transition: background-color var(--t-fast) var(--ease), transform var(--t) var(--ease-out);
 }
+/* A row and its Mark watched button (#460): the button sits on the row's right end. */
+.epitem {
+  position: relative;
+}
+.epitem > .eprow {
+  padding-right: 4.2rem;
+}
+.eprow__mark {
+  position: absolute;
+  top: 50%;
+  right: 0.8rem;
+  transform: translateY(-50%);
+}
+.eprow__mark .iconbtn--ring {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+.eprow__mark[aria-pressed="true"] .iconbtn--ring {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-light);
+}
+.eprow__mark[aria-disabled="true"] {
+  opacity: 0.6;
+}
 /* The divider is inset, so it stays straight under a row's rounded fill. */
-.eprow + .eprow::before {
+.epitem + .epitem > .eprow::before {
   content: "";
   position: absolute;
   top: 0;
@@ -493,8 +551,8 @@ html[data-input="pointer"] .btn--iptv:focus:not(:hover) {
 .eprow.is-next {
   background: var(--fill-row);
 }
-.eprow.is-next::before,
-.eprow.is-next + .eprow::before {
+.epitem.is-next > .eprow::before,
+.epitem.is-next + .epitem > .eprow::before {
   display: none;
 }
 .eprow__index {
@@ -594,7 +652,8 @@ html[data-input="pointer"] .btn--iptv:focus:not(:hover) {
   color: var(--ink-2);
 }
 @media (hover: hover) {
-  .eprow:hover {
+  .eprow:hover,
+  .epitem:hover > .eprow {
     background: var(--fill-row);
   }
   .eprow:hover .eprow__play {
@@ -623,9 +682,6 @@ html[data-input="key"] .eprow:focus .eprow__play {
 html.tv .vsearch {
   width: 19rem;
 }
-html.tv .eplist .eprow {
-  --nav-anchor-top: 34vh;
-}
 
 @media (max-width: 760px) {
   .vsearch {
@@ -649,5 +705,17 @@ html.tv .eplist .eprow {
   }
   .eprow__body {
     padding-left: 0.7rem;
+  }
+  .epitem > .eprow {
+    padding-right: 3.4rem;
+  }
+  .eprow__mark {
+    right: 0.2rem;
+    /* 44 px tap target around the 2.2rem ring */
+    padding: 0.2rem;
+  }
+  .eprow__mark .iconbtn--ring {
+    width: 2.2rem;
+    height: 2.2rem;
   }
 }

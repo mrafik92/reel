@@ -36,12 +36,15 @@
 
 ```
 merge to main ──► GitHub Actions
-                   ├── ci.yml:    cargo fmt/clippy/nextest (rustc 1.100.1, ffmpeg, mold), bun typecheck/build
+                   ├── ci.yml:    cargo fmt/clippy/nextest (rustc 1.100.1, ffmpeg, mold), bun typecheck/build (bun 1.4.5)
                    └── image.yml: docker buildx (deploy/Dockerfile) → ghcr.io/mrafik92/reel:latest + :sha-xxxx
                                   build args GIT_SHA / BUILD_DATE → shown in Settings → About
 CT 113:  deploy/ct113/deploy.py on the Mac  (ssh minix-local → pct exec 113 → compose pull/up/prune)
 ```
 
+- Tool versions are pinned in one place each: Rust in `server/rust-toolchain.toml` (and `RUST_VERSION` in
+  `deploy/Dockerfile`), Bun in `clients/package.json` → `packageManager` (and `BUN_VERSION` in the Dockerfile), Gradle
+  in `clients/android-web/gradle/wrapper/gradle-wrapper.properties` (with its SHA-256). Change both places together.
 - CI runs **once** per PR (`pull_request`) and once per push to `main`. The `server` job is skipped on PRs
   that touch neither `server/**` nor `ci.yml` (the `clients` and `docs` checks still run). Tests run with
   `cargo nextest run --workspace --profile ci` (parallel across test binaries; no doctests exist), debug info is off
@@ -138,7 +141,9 @@ Backlog → To do → Implementing → Reviewing → **Deployed** (automatic, `d
 | `REEL_IMAGE_CACHE_MAX_MB` / `REEL_IPTV_IMAGE_CACHE_MAX_MB` | unset (`4096` / `1024`) | Disk budgets of the TMDB image cache (`/appdata/images`) and the IPTV logo + VOD image caches (`/appdata/iptv/{logos,vod-images}`). Beyond them the least recently used files are deleted (log line `image cache over budget`). `0` = unlimited. Live sizes on 2026-11-15: 772 MB and 62 MB |
 | `REEL_CAST_DISCOVERY` | unset (`true`) | DLNA SSDP discovery every minute. `false` = only TVs added by IP (Settings or `POST /api/v1/admin/cast/devices`) are used; they are kept in `/appdata/cast_devices.json`. Discovered TVs must answer from the same IP their description and control URLs use (#12) |
 | `REEL_TMDB_API_KEY`, `REEL_WEBHOOK_SECRET` | in `.env` | The TMDB key also enables the IPTV movie genre backfill and the title artwork worker (#350: one TMDB request a second, only for library, My List, recently watched IPTV and feed titles). The worker makes one serial movie attempt at a time, waits at least one second between attempts, and pauses before retrying TMDB errors |
-| `REEL_OMDB_API_KEY`, `REEL_TRAKT_CLIENT_ID` | optional | IMDb/RT scores, Trakt comments |
+| `REEL_OMDB_API_KEY`, `REEL_TRAKT_CLIENT_ID` | optional (Trakt set on CT 113 since 2026-12-08) | IMDb/RT scores, Trakt comments; the Trakt client id also turns on the Discover lanes *Hot right now* and *Most anticipated* (#474). A free Trakt API app gives one; only the client id is needed |
+| `REEL_DISCOVER_REGION` | unset (`US`) | Country (ISO 3166-1, e.g. `GB`, `EG`) whose streaming catalogs, cinema and digital release dates the Discover lanes use (#474) |
+| `REEL_DISCOVER_SERVICES` | unset (`netflix,apple,disney,prime,max`) | Streaming services with a *New on …* Discover lane, in order. Known keys: `netflix`, `apple`, `disney`, `prime`, `max` (or `hbo`), `hulu`, `paramount`, `peacock`; any other TMDB watch provider as `Label:id` (e.g. `Shahid:1715`, ids from TMDB's `/watch/providers/movie`). Empty turns these lanes off |
 | `REEL_WS_PING_SECS` | unset (`25`) | Ping interval of the `/events` WebSocket, so idle proxy/VPN paths don't drop it silently. `REEL_WS_RECHECK_SECS` (`30`) re-checks the session on open sockets |
 | Container limits | `mem_limit 3g`, `pids_limit 512`, `cpus 3.0`, `read_only`, `cap_drop ALL`, `no-new-privileges` | |
 
@@ -157,7 +162,7 @@ them out. If the **only admin** is locked out, stop Reel, back up the database, 
 (check the id in `users` first), start Reel, sign in with the password and enroll again.
 
 **Passwordless sign-in (#287)**
-The live provider is WorkOS Production (issuer `https://therapeutic-terrain-48.authkit.app`, Connect app *Reel*); its client
+**WorkOS is turned off on the live server since 2026-12-08** (Settings → Sign-in providers → Enabled; its settings are kept, so switching it back on restores *Continue with email*). Google is the live provider. WorkOS Production (issuer `https://therapeutic-terrain-48.authkit.app`, Connect app *Reel*); its client
 secret is only in Reel's database, encrypted. Each person links it in Settings → Account, which deletes their stored
 password. **An admin's password is deleted only after they also add a Reel passkey**: that passkey is the way in if WorkOS is
 down (login page → *Emergency passkey*, LAN or Tailscale only). Keep it. If an admin loses both, follow *Someone lost their
@@ -166,9 +171,18 @@ stopped.
 
 **Add Google or Microsoft sign-in (#149)**
 In the provider's console, create a web OAuth client with the redirect URI `https://reel.rafikii.co/api/v1/auth/oidc/callback`.
-Google: keep the app in **testing** with the household listed as test users. Microsoft: choose **personal Microsoft accounts
-only**. Then Settings → Sign-in providers → add it from the LAN or Tailscale, and have each person link it in Settings →
-Account. The client secret is stored encrypted and can't be read back.
+Google is set up (2026-12-08): Google Cloud project *Reel Sign-in* (`reel-sign-in`, the owner's Google account), Google Auth
+Platform app *Reel*, External, **In production** with only `openid email`, home page `https://reel.rafikii.co` and privacy
+policy `https://reel.rafikii.co/privacy`. Adding a logo or a scope would need Google's verification. Any Google account can
+reach the sign-in; Reel lets in only linked accounts and the allowed-email list. Microsoft: choose **personal Microsoft
+accounts only**. Then Settings → Sign-in providers → add it from the LAN or Tailscale, and have each person link it in Settings →
+Account. The client secret is stored encrypted and can't be read back; a new one is made in the provider's console.
+
+**Let someone in by email (#502)**
+Settings → Users & invites → Allowed emails → Add email, with their libraries and limits. They sign in with Google, or with
+*Continue with email* (WorkOS), using that address; the account is made then. For WorkOS, turn on **This provider verifies
+emails** under Sign-in providers if its sign-ins are refused (its ID tokens may omit `email_verified`). Remove the email to
+sign them out everywhere and block them; their account stays under Users (delete it there if wanted).
 
 **Logs**
 ```sh
@@ -307,7 +321,8 @@ LAN / Tailscale ──► Technitium: reel.rafikii.co = 10.10.10.73 ──► Ca
   except `GET` (the web app reads `needs_setup` on every anonymous load; blocking it shows "Can't reach
   your Reel server"), `/api/v1/webhooks/*` and `/api/v1/cast/*`. **What stops working from outside:** every
   server section of Settings (Users, Invites, Libraries, Live TV, Requests setup, Now playing, Audit),
-  "Play on…" to home TVs, and first-run setup. Playback, Live TV, requests, invites (`/invite/…`), personal
+  "Play on…" to TVs the server drives, and first-run setup. Reel Web for Android's own DLNA (#311) still
+  works away from home: it uses `POST /api/v1/playback/dlna-media`, which isn't blocked. Playback, Live TV, requests, invites (`/invite/…`), personal
   Settings → Playback and the `/events` socket all work. Admin work stays on the LAN or Tailscale.
 - **Client IP.** Caddy's `:8443` has no `trusted_proxies`, so `{client_ip}` is the TCP peer, and Caddy
   **overwrites** `X-Forwarded-For` / `X-Real-IP` with it and drops `Forwarded`. Reel believes those headers
