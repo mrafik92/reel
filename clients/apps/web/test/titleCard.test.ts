@@ -1,14 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import {
-  LIST_WINDOW, TITLE_CARD, episodeListHeight, episodeTop, leftRows, leftStep, listWindow, revealOffset, titleSize,
-  translatePx,
-} from "../src/lib/titleCard";
+import { LIST_WINDOW, TITLE_PAGE, listWindow, revealOffset, titleSize, translatePx } from "../src/lib/titleCard";
 
-// The right column at 1920×1080: the card is 40.8 rem tall at 24 px per rem.
+// The rows column at 1920×1080 once entered: under the header, at 24 px per rem.
 const VIEW = 979;
-const MARGIN = TITLE_CARD.margin * 24;
+const MARGIN = TITLE_PAGE.margin * 24;
 
-describe("moving the right column (revealOffset)", () => {
+describe("moving the rows column (revealOffset)", () => {
   test("its first item always brings the column back to the very top", () => {
     expect(revealOffset({ start: 60, size: 160 }, 1200, VIEW, 5000, MARGIN, true)).toBe(0);
     expect(revealOffset({ start: 4000, size: 160 }, 1200, VIEW, 5000, MARGIN, true)).toBe(0);
@@ -54,46 +51,8 @@ describe("moving the right column (revealOffset)", () => {
   });
 });
 
-describe("the left column's rows (leftRows, leftStep)", () => {
-  // Play, then seven actions in rows of three.
-  const rows = leftRows([1], 7, 3);
-
-  test("Play alone, then the actions in rows of up to three", () => {
-    expect(rows).toEqual([[0], [1, 2, 3], [4, 5, 6], [7]]);
-    expect(leftRows([1], 0, 3)).toEqual([[0]]);
-    // A page without a playable file has no Play: the actions start the column.
-    expect(leftRows([0], 4, 3)).toEqual([[0, 1, 2], [3]]);
-  });
-
-  test("Down from Play lands on the first action; Up from any first-row action is Play", () => {
-    expect(leftStep(rows, 0, "down")).toBe(1);
-    expect(leftStep(rows, 3, "up")).toBe(0);
-    expect(leftStep(rows, 2, "up")).toBe(0);
-  });
-
-  test("Up / Down keep the place in the row, or the last button of a shorter row", () => {
-    expect(leftStep(rows, 2, "down")).toBe(5);
-    expect(leftStep(rows, 6, "down")).toBe(7);
-    expect(leftStep(rows, 7, "up")).toBe(4);
-  });
-
-  test("Left / Right stay in the row; null at its ends (Right then enters the right column)", () => {
-    expect(leftStep(rows, 1, "right")).toBe(2);
-    expect(leftStep(rows, 3, "right")).toBeNull();
-    expect(leftStep(rows, 0, "right")).toBeNull();
-    expect(leftStep(rows, 5, "left")).toBe(4);
-    expect(leftStep(rows, 4, "left")).toBeNull();
-  });
-
-  test("null at the top and bottom, and for an item not in the column", () => {
-    expect(leftStep(rows, 0, "up")).toBeNull();
-    expect(leftStep(rows, 7, "down")).toBeNull();
-    expect(leftStep(rows, 42, "down")).toBeNull();
-  });
-});
-
-describe("episode list (listWindow, episodeTop)", () => {
-  test("up to 30 episodes are all mounted", () => {
+describe("episode cards (listWindow)", () => {
+  test("up to 30 episode cards are all mounted", () => {
     expect(listWindow(0, 12)).toEqual([0, 12]);
     expect(listWindow(29, 30)).toEqual([0, 30]);
     expect(listWindow(0, 0)).toEqual([0, 0]);
@@ -130,23 +89,13 @@ describe("episode list (listWindow, episodeTop)", () => {
     }
   });
 
-  test("rows sit one pitch apart; the list is as tall as its rows", () => {
-    const pitch = TITLE_CARD.episodeH + TITLE_CARD.episodeGap;
-    expect(episodeTop(0)).toBe(0);
-    expect(episodeTop(5)).toBeCloseTo(5 * pitch);
-    expect(episodeListHeight(3)).toBeCloseTo(3 * pitch - TITLE_CARD.episodeGap);
-    expect(episodeListHeight(0)).toBe(0);
-  });
 });
 
-describe("the card's sizes", () => {
-  test("match the mockup at 24 px per rem: 1740 × 980 px, a 700 px left column", () => {
-    expect(TITLE_CARD.cardW * 24).toBeCloseTo(1740);
-    expect(Math.abs(TITLE_CARD.cardH * 24 - 980)).toBeLessThan(2);
-    expect(Math.abs(TITLE_CARD.leftW * 24 - 700)).toBeLessThan(2);
-    // About 90 % of the width and 91 % of the height of the screen (80 × 45 rem).
-    expect(TITLE_CARD.cardW / 80).toBeCloseTo(0.9, 1);
-    expect(TITLE_CARD.cardH / 45).toBeCloseTo(0.91, 1);
+describe("the page's sizes", () => {
+  test("episode cards are wide 16:9 cards a fixed pitch apart, about five on screen", () => {
+    const pitch = TITLE_PAGE.episodeW + TITLE_PAGE.episodeGap;
+    expect(TITLE_PAGE.episodeW * 24).toBeCloseTo(360);
+    expect(Math.floor((80 - 5) / pitch)).toBe(4);
   });
 
   test("a long title gets a smaller size", () => {
