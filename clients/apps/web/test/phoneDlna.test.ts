@@ -1,8 +1,15 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { casting, type CastDevice, type DlnaMedia } from "../src/api/casting";
-import { createNativeCast, type NativeChannel } from "../src/lib/casting/nativeCast";
-import { isPhoneTv, mergeTvs, phoneDevice, phoneDlnaRemote } from "../src/lib/casting/phoneDlna";
+import { afterEach, describe, expect, mock, test } from "bun:test";
+import type { CastDevice, DlnaMedia } from "../src/api/casting";
+import type { NativeChannel } from "../src/lib/casting/nativeCast";
 import type { CastSource, CastStream } from "../src/lib/casting";
+import { uiMock } from "./uiMock";
+
+// `api/casting` reaches `@reel/ui` through `api/http`: mock it before loading anything (see uiMock.ts),
+// or this file fails whenever Bun runs it before one that registers the mock (#498).
+mock.module("@reel/ui", uiMock);
+const { casting } = await import("../src/api/casting");
+const { createNativeCast } = await import("../src/lib/casting/nativeCast");
+const { isPhoneTv, mergeTvs, phoneDevice, phoneDlnaRemote } = await import("../src/lib/casting/phoneDlna");
 
 /** A stand-in for the app's channel that answers every call with `answer(op, msg)`. */
 function fakeShell(answer: (op: string, msg: Record<string, unknown>) => Record<string, unknown>) {
