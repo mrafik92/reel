@@ -1,9 +1,13 @@
-import { createSignal, Show, type JSX } from "solid-js";
-import { DiscoverCard as Card, Icon } from "@reel/ui";
+import { createSignal, For, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { Portal } from "solid-js/web";
+import { useNavigate } from "@solidjs/router";
+import { DiscoverCard as Card, focusElement, focusFirst, Icon, onBack, RING_LABEL, type IconName } from "@reel/ui";
 import type { DiscoverCard, MediaType } from "../api";
 import { progressFor } from "../lib/downloads";
 import { canAutoAdd } from "../lib/auth";
+import { toPath } from "../lib/links";
 import { isBusy, useRequestActions } from "../lib/requests";
+import { discoverChoices, type Choice, type ChoiceKind } from "../lib/discoverChoices";
 import { DiscoverSheet } from "./DiscoverSheet";
 import { vodTwin } from "./vod/links";
 
@@ -18,38 +22,184 @@ export function useDiscoverSheet() {
   return { open: (c: DiscoverCard) => setOpen(c), view };
 }
 
-/** A TMDB card wired to the global progress store and request actions. */
+const CHOICE_ICON: Record<ChoiceKind, IconName> = { play: "play", iptv: "live", retry: "retry", add: "plus", info: "info" };
+
+/**
+ * A TMDB card wired to the global progress store and request actions. One focus stop (#496):
+ * OK opens a small menu with Play now on IPTV, Request/Add, Play, Retry and More info.
+ */
 export function DiscoverTile(props: { card: DiscoverCard; onOpen: (c: DiscoverCard) => void; autofocus?: boolean; subtitle?: string }): JSX.Element {
   const actions = useRequestActions();
+  const navigate = useNavigate();
   // Reel request progress, else raw Radarr/Sonarr queue activity for this title.
   const dl = () => progressFor(props.card.tmdb_id);
   const twin = () => vodTwin(props.card);
-  const card = () => (
-    <Card
-      card={props.card}
-      download={dl()}
-      addLabel={canAutoAdd() ? "Add" : "Request"}
-      busy={isBusy(props.card.media_type, props.card.tmdb_id)}
-      autofocus={props.autofocus}
-      subtitle={props.subtitle}
-      onOpen={() => props.onOpen(props.card)}
-      onAdd={() =>
-        // Partly-available series open the sheet to pick missing seasons; everything else is one click.
-        props.card.media_type === "tv" && props.card.status === "partially" ? props.onOpen(props.card) : void actions.add(props.card)
-      }
-      onPlay={() => void actions.play(props.card)}
-      onRetry={dl()?.request_id ? () => void actions.retry(dl()!.request_id, props.card.title) : undefined}
-    />
-  );
+  const busy = () => isBusy(props.card.media_type, props.card.tmdb_id);
+  const [anchor, setAnchor] = createSignal<HTMLElement>();
+
+  const choices = () =>
+    discoverChoices({
+      status: props.card.status,
+      dlState: dl()?.state,
+      inLibrary: !!props.card.library_item_id,
+      onIptv: !!twin(),
+      canRetry: !!dl()?.request_id,
+      autoAdd: canAutoAdd(),
+      busy: busy(),
+    });
+
+  /** What the request is doing, or the title's availability, for the menu's status line. */
+  const note = (): string | undefined => {
+    const d = dl();
+    if (d && d.state !== "available") {
+      const pct = d.state === "downloading" || d.state === "stalled" ? ` ${Math.floor(d.progress * 100)}%` : "";
+      return RING_LABEL[d.state] + pct;
+    }
+    if (d?.state === "available" || props.card.status === "available") return "In your library";
+    if (props.card.status === "partially") return "Partly in your library";
+    if (props.card.status === "requested") return "Requested";
+    return undefined;
+  };
+
+  const pick = (k: ChoiceKind) => {
+    const c = props.card;
+    if (k === "add" && busy()) return;
+    // Close first: the menu hands focus back to the card, and a sheet opened next returns there.
+    setAnchor(undefined);
+    if (k === "play") void actions.play(c);
+    else if (k === "iptv" && twin()) navigate(toPath(twin()!));
+    else if (k === "retry" && dl()?.request_id) void actions.retry(dl()!.request_id, c.title);
+    // Partly-available series open the sheet to pick the missing seasons.
+    else if (k === "add") c.media_type === "tv" && c.status === "partially" ? props.onOpen(c) : void actions.add(c);
+    else props.onOpen(c);
+  };
+
   return (
-    <Show when={twin()} fallback={card()}>
-      {/* Not in the library but on IPTV: Play now sits right under Add. */}
-      <div class="dtile">
-        {card()}
-        <a class="pill pill--iptv" href={twin()!} aria-label={`Play now on IPTV: ${props.card.title}`}>
-          <Icon name="live" /> <span>Play now</span> <small>IPTV</small>
-        </a>
+    <>
+      <Card
+        card={props.card}
+        download={dl()}
+        busy={busy()}
+        iptv={!!twin()}
+        menuOpen={!!anchor()}
+        autofocus={props.autofocus}
+        subtitle={props.subtitle}
+        onOpen={(el) => setAnchor(el)}
+      />
+      <Show when={anchor()}>
+        {(a) => <DiscoverMenu card={props.card} anchor={a()} choices={choices()} note={note()} onPick={pick} onClose={() => setAnchor(undefined)} />}
+      </Show>
+    </>
+  );
+}
+
+const GAP = 16;
+const EDGE = 16;
+
+/**
+ * The card's OK menu (#496): beside the poster on TV and desktop, a bottom sheet on phones.
+ * A nav trap while open; Back, Escape, a click outside or scrolling closes it, and focus
+ * returns to the poster.
+ */
+function DiscoverMenu(props: {
+  card: DiscoverCard;
+  anchor: HTMLElement;
+  choices: Choice[];
+  note?: string;
+  onPick: (k: ChoiceKind) => void;
+  onClose: () => void;
+}): JSX.Element {
+  let panel!: HTMLDivElement;
+  // Read once: the anchor accessor is gone by the time the menu's cleanup runs.
+  const anchor = props.anchor;
+  const [pos, setPos] = createSignal<{ left: number; top: number }>();
+  const c = () => props.card;
+  const kinds = () => props.choices.map((ch) => ch.kind);
+  const label = (k: ChoiceKind) => props.choices.find((ch) => ch.kind === k)?.label ?? "";
+  const meta = () =>
+    [c().year, c().media_type === "tv" ? "Series" : "Film", c().vote_average ? `★ ${c().vote_average!.toFixed(1)}` : ""].filter(Boolean).join(" · ");
+
+  const place = () => {
+    const frame = anchor.querySelector(".card__frame") ?? anchor;
+    const r = frame.getBoundingClientRect();
+    const w = panel.offsetWidth;
+    const h = panel.offsetHeight;
+    let left = r.right + GAP;
+    if (left + w > window.innerWidth - EDGE) left = r.left - GAP - w;
+    left = Math.max(EDGE, Math.min(left, window.innerWidth - EDGE - w));
+    const top = Math.max(EDGE, Math.min(r.top, window.innerHeight - EDGE - h));
+    setPos({ left, top });
+  };
+
+  onMount(() => {
+    place();
+    requestAnimationFrame(() => focusFirst(panel));
+    const offBack = onBack(() => {
+      props.onClose();
+      return true;
+    });
+    // The user scrolling the page moves the card away from its menu.
+    const onScroll = (e: Event) => {
+      if (!panel.contains(e.target as Node)) props.onClose();
+    };
+    window.addEventListener("wheel", onScroll, { passive: true });
+    window.addEventListener("touchmove", onScroll, { passive: true });
+    window.addEventListener("resize", place);
+    onCleanup(() => {
+      offBack();
+      window.removeEventListener("wheel", onScroll);
+      window.removeEventListener("touchmove", onScroll);
+      window.removeEventListener("resize", place);
+      if (anchor.isConnected) focusElement(anchor, { smooth: false });
+    });
+  });
+
+  return (
+    <Portal>
+      <div
+        class="dmenu-host"
+        onPointerDown={(e) => {
+          if (!panel.contains(e.target as Node)) props.onClose();
+        }}
+      >
+        <div
+          ref={panel}
+          class="dmenu glass"
+          classList={{ "is-placed": !!pos() }}
+          style={pos() ? { left: `${pos()!.left}px`, top: `${pos()!.top}px` } : undefined}
+          role="menu"
+          aria-label={c().title}
+          data-nav-trap
+          data-nav-fixed
+        >
+          <p class="dmenu__title">{c().title}</p>
+          <p class="dmenu__meta">{meta()}</p>
+          <Show when={props.note}>
+            <p class="dmenu__note">{props.note}</p>
+          </Show>
+          <div class="dmenu__items">
+            {/* Keyed by kind, not by object: progress updates rebuild the list, and a rebuilt
+                button would take the remote's focus with it. */}
+            <For each={kinds()}>
+              {(kind) => (
+                <button
+                  type="button"
+                  role="menuitem"
+                  class={`dmenu__item dmenu__item--${kind}`}
+                  aria-label={kind === "iptv" ? `Play now on IPTV: ${c().title}` : `${label(kind)}: ${c().title}`}
+                  onClick={() => props.onPick(kind)}
+                >
+                  <Icon name={CHOICE_ICON[kind]} />
+                  <span>{label(kind)}</span>
+                  <Show when={kind === "iptv"}>
+                    <small>IPTV</small>
+                  </Show>
+                </button>
+              )}
+            </For>
+          </div>
+        </div>
       </div>
-    </Show>
+    </Portal>
   );
 }
