@@ -17,3 +17,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** Stylesheets are imported for their side effect; Vite bundles them (TypeScript 6+ checks that such imports resolve). */
+declare module "*.css";

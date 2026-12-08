@@ -10,6 +10,6 @@
     "icons": "bun packages/ui/scripts/gen-icons.ts"
   },
   "devDependencies": {
-    "typescript": "^5.9.3"
+    "typescript": "^6"
   }
 }
