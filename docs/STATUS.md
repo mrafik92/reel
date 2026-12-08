@@ -78,6 +78,8 @@ The admin **Retry all** action in Requests → Problems is deployed (`b12243d`) 
 
 ## Built but not exercised for real (🧪)
 
+- **Faster Discover posters** (#497): a cold TMDB image now comes from TMDB at the requested size instead of the original, and Discover warms its posters when the lanes load. Unit-tested with a mock TMDB; on CT 113 the cache held 1,865 poster originals (1.3 GB, 476 over 1 MB) before the change. Not yet timed on the live server.
+
 - **Picture-in-picture in Reel Web for Android** (#480): built, not deployed, not released. Home or a swipe away during playback opens a floating window with only the video, which keeps playing; play/pause in the window, tap to return, close to pause. Needs the web deploy (the page hides everything but the video) and a new APK. Checked on the Android 16 phone emulator against a dev build in mock mode (player, full screen, Live TV, paused and browse pages stay out of PiP); not on a real phone, the live server or Android 8–11.
 
 - **Phone: top-bar search on Shows and Movies; icon-only player row** (#471): built, not deployed. On a phone the Shows and Movies source switch covered the top bar, so its search button and the account menu did nothing (Home has no switch, so it worked there); the bar now sits above it. The player row on a phone held sideways no longer adds words next to the icons (Audio & subtitles, Quality, Speed, Next episode, Room): it is icons only, as upright. Checked with Playwright in mock mode at 412×892 (search opens `/search`, the menu and the switch still respond) and 892×412 (movie and episode rows icon-only; Room keeps its word on desktop). Awaiting the owner's check in Reel Web on the phone.
