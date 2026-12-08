@@ -473,6 +473,11 @@ impl TmdbClient {
             .map(Self::new)
     }
 
+    /// Talks to the public TMDB API (not a test double), so its image paths are real.
+    pub fn is_public(&self) -> bool {
+        self.base == DEFAULT_BASE_URL.trim_end_matches('/')
+    }
+
     pub fn with_base_url(key: impl Into<String>, base: impl Into<String>) -> Self {
         let key = key.into().trim().to_string();
         let auth = if key.starts_with("eyJ") {
