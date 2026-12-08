@@ -100,6 +100,8 @@ pub struct User {
     /// Sees every library, including ones added later (#412); otherwise only its
     /// `library_access` rows.
     pub all_libraries: bool,
+    /// The listed email this account was made from (#502); `None` for every other account.
+    pub allowed_email: Option<String>,
     /// This request may use admin powers. Always `false` when loaded from the database: the API
     /// sets it only for a bearer session on the LAN or Tailscale (#127), so a code path that
     /// forgets the check gets a regular user.
@@ -209,6 +211,14 @@ pub enum LibraryAccess {
 impl LibraryAccess {
     pub fn new(all: bool, ids: Vec<i64>) -> Self {
         if all { Self::All } else { Self::Only(ids) }
+    }
+
+    /// `(all, ids)` as stored: `ids` is empty for `All`.
+    pub fn into_parts(self) -> (bool, Vec<i64>) {
+        match self {
+            Self::All => (true, Vec::new()),
+            Self::Only(ids) => (false, ids),
+        }
     }
 }
 

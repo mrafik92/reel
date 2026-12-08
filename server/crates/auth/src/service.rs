@@ -18,9 +18,11 @@ use crate::{
     signing::{UrlSigner, now_unix},
 };
 
+mod allowed;
 mod device;
 mod identity;
 mod mfa;
+pub use allowed::{AllowedEmail, AllowedEmailPatch, normalize_email};
 pub use device::{DevicePairing, PairingInfo};
 pub use identity::{
     LinkedIdentity, NewOidcProvider, OidcProvider, OidcProviderPatch, VerifiedIdentity,
@@ -175,7 +177,7 @@ fn validate_username(u: &str) -> AuthResult<String> {
 const USER_SELECT: &str = "SELECT u.sign_epoch, u.id, u.username, u.role, u.disabled, u.created_at, \
     l.max_streams, l.max_transcodes, l.max_bitrate_kbps, l.request_quota_movies, \
     l.request_quota_tv, l.quota_window_days, l.auto_approve, \
-    u.iptv_access, u.vod_access, u.can_request, u.can_cast, u.all_libraries \
+    u.iptv_access, u.vod_access, u.can_request, u.can_cast, u.all_libraries, u.allowed_email \
     FROM users u LEFT JOIN user_limits l ON l.user_id = u.id";
 
 fn user_from_row(r: &SqliteRow) -> User {
@@ -201,6 +203,7 @@ fn user_from_row(r: &SqliteRow) -> User {
             can_cast: r.get::<i64, _>("can_cast") != 0,
         },
         all_libraries: r.get::<i64, _>("all_libraries") != 0,
+        allowed_email: r.get("allowed_email"),
         admin_powers: false,
     }
 }
@@ -458,6 +461,10 @@ impl AuthService {
     // ───────────── sessions ─────────────
 
     async fn create_session(&self, user_id: i64, dev: &Device) -> AuthResult<(String, i64)> {
+        // Every sign-in path ends here: an account whose email was taken off the list stops (#502).
+        if !self.allowed_to_sign_in(user_id).await? {
+            return Err(AuthError::Unauthorized);
+        }
         let token = random_b64(32);
         let now = now_unix();
         let abs = now + self.opts.absolute_session_ttl.as_secs() as i64;
@@ -1118,27 +1125,8 @@ impl AuthService {
         perms: Permissions,
         ttl: Option<Duration>,
     ) -> AuthResult<Invite> {
-        let (all_libraries, library_ids) = match access {
-            LibraryAccess::All => (true, Vec::new()),
-            LibraryAccess::Only(ids) => (false, ids),
-        };
-        if !library_ids.is_empty() {
-            let ids = serde_json::to_string(&library_ids).unwrap_or_default();
-            let n: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM libraries WHERE id IN (SELECT value FROM json_each(?))",
-            )
-            .bind(ids)
-            .fetch_one(&self.pool)
-            .await?;
-            if n as usize
-                != library_ids
-                    .iter()
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .len()
-            {
-                return Err(AuthError::BadRequest("unknown library id".into()));
-            }
-        }
+        let (all_libraries, library_ids) = access.into_parts();
+        self.check_library_ids(&library_ids).await?;
         let code = random_b64(18);
         let expires = ttl.map(|t| now_unix() + t.as_secs() as i64);
         let id = sqlx::query(
@@ -1156,6 +1144,29 @@ impl AuthService {
         .await?
         .last_insert_rowid();
         self.get_invite(id).await?.ok_or(AuthError::NotFound)
+    }
+
+    /// Every id names an existing library.
+    async fn check_library_ids(&self, library_ids: &[i64]) -> AuthResult<()> {
+        if library_ids.is_empty() {
+            return Ok(());
+        }
+        let ids = serde_json::to_string(library_ids).unwrap_or_default();
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM libraries WHERE id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(ids)
+        .fetch_one(&self.pool)
+        .await?;
+        if n as usize
+            != library_ids
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+        {
+            return Err(AuthError::BadRequest("unknown library id".into()));
+        }
+        Ok(())
     }
 
     async fn get_invite(&self, id: i64) -> AuthResult<Option<Invite>> {

@@ -1,5 +1,6 @@
 //! API: axum routes, OpenAPI, WebSocket; backs the `reel-server` binary.
 
+pub mod allowed_emails;
 pub mod auth;
 mod browse;
 pub mod cast;
@@ -744,6 +745,8 @@ fn api_router() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::revoke_user_sessions))
         .routes(routes!(auth::list_invites, auth::create_invite))
         .routes(routes!(auth::delete_invite))
+        .routes(routes!(allowed_emails::list, allowed_emails::create))
+        .routes(routes!(allowed_emails::patch, allowed_emails::remove))
         .routes(routes!(auth::audit_log))
         .routes(routes!(iptv::list_channels))
         .routes(routes!(iptv::list_groups))

@@ -43,8 +43,10 @@ pub struct IdTokenCheck<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdClaims {
     pub subject: String,
-    /// For display only. Never used to find or link an account.
+    /// For display, and for the admin's allowed-email list (#502) when the provider vouches for it.
     pub email: Option<String>,
+    /// The `email_verified` claim: `None` when the provider doesn't send it.
+    pub email_verified: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -203,6 +205,12 @@ pub fn verify_id_token(
         email: claims["email"]
             .as_str()
             .map(|e| e.chars().filter(|c| !c.is_control()).take(254).collect()),
+        // Some providers send the flag as a string.
+        email_verified: match &claims["email_verified"] {
+            Value::Bool(b) => Some(*b),
+            Value::String(s) => Some(s.eq_ignore_ascii_case("true")),
+            _ => None,
+        },
     })
 }
 
@@ -288,6 +296,24 @@ mod tests {
         let c = verify_id_token(&s.token(good()), &s.jwks("k1"), &CHECK).unwrap();
         assert_eq!(c.subject, "subject-1");
         assert_eq!(c.email.as_deref(), Some("person@example.com"));
+        assert_eq!(c.email_verified, None);
+    }
+
+    #[test]
+    fn email_verified_is_read_as_a_bool_or_a_string() {
+        let s = Signer::new();
+        let k = s.jwks("k1");
+        let read = |v: Value| {
+            verify_id_token(&s.token(with("email_verified", v)), &k, &CHECK)
+                .unwrap()
+                .email_verified
+        };
+        assert_eq!(read(json!(true)), Some(true));
+        assert_eq!(read(json!(false)), Some(false));
+        assert_eq!(read(json!("true")), Some(true));
+        assert_eq!(read(json!("TRUE")), Some(true));
+        assert_eq!(read(json!("no")), Some(false));
+        assert_eq!(read(json!(1)), None);
     }
 
     #[test]

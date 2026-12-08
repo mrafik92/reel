@@ -17,8 +17,9 @@ pub use model::{
 };
 pub use ratelimit::{LimiterConfig, RateLimiter};
 pub use service::{
-    AuthOptions, AuthService, DevicePairing, LinkedIdentity, LoginOutcome, MfaChallenge, MfaProof,
-    MfaStatus, NewOidcProvider, OidcProvider, OidcProviderPatch, PairingInfo, PasskeyInfo,
-    TotpEnrollment, VerifiedIdentity, ip_bucket, load_or_create_signing_key,
+    AllowedEmail, AllowedEmailPatch, AuthOptions, AuthService, DevicePairing, LinkedIdentity,
+    LoginOutcome, MfaChallenge, MfaProof, MfaStatus, NewOidcProvider, OidcProvider,
+    OidcProviderPatch, PairingInfo, PasskeyInfo, TotpEnrollment, VerifiedIdentity, ip_bucket,
+    load_or_create_signing_key, normalize_email,
 };
 pub use signing::UrlSigner;

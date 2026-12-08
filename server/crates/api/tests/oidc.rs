@@ -736,3 +736,230 @@ async fn emergency_passkey_sign_in_is_refused_from_a_public_address() {
     let res = raw.oneshot(req).await.unwrap();
     assert_eq!(res.status(), StatusCode::FORBIDDEN);
 }
+
+// ───────────── allowed-email list (#502) ─────────────
+
+/// A login ticket whose token carries `email` and, if given, `email_verified`.
+async fn ticket_with_email(e: &Env, sub: &str, email: &str, verified: Option<Value>) -> String {
+    let f = start(e, "login").await;
+    let mut c = claims(e, sub, &f.nonce);
+    c["email"] = json!(email);
+    if let Some(v) = verified {
+        c["email_verified"] = v;
+    }
+    provider_returns(e, &f, sign(&e.key, &c)).await;
+    let frag = come_back(e, &f).await;
+    frag.strip_prefix("ticket=")
+        .unwrap_or_else(|| panic!("no ticket: {frag}"))
+        .to_string()
+}
+
+async fn allow(e: &Env, email: &str) -> Value {
+    let (s, b, _) = call(
+        e,
+        "POST",
+        "/api/v1/admin/allowed-emails",
+        Some(&e.admin),
+        Some(json!({"email": email, "all_libraries": true,
+            "permissions": {"iptv_access": true, "vod_access": true, "can_request": false, "can_cast": false}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{b}");
+    b
+}
+
+async fn entries(e: &Env) -> Value {
+    call(
+        e,
+        "GET",
+        "/api/v1/admin/allowed-emails",
+        Some(&e.admin),
+        None,
+    )
+    .await
+    .1
+}
+
+#[tokio::test]
+async fn a_listed_verified_email_gets_an_account_on_first_sign_in() {
+    let e = env().await;
+    let entry = allow(&e, "  Maya.K@Example.com ").await;
+    assert_eq!(
+        entry["email"], "maya.k@example.com",
+        "trimmed and lower-cased"
+    );
+    assert!(entry["user_id"].is_null());
+
+    let t = ticket_with_email(&e, "maya-sub", "MAYA.K@example.com", Some(json!(true))).await;
+    let (s, b) = exchange(&e, &t, BINDING).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["user"]["username"], "maya.k");
+    assert_eq!(b["user"]["role"], "user");
+    let token = b["token"].as_str().unwrap().to_string();
+    assert_eq!(
+        call(&e, "GET", "/api/v1/me", Some(&token), None).await.0,
+        StatusCode::OK
+    );
+    let u = e
+        .state
+        .auth
+        .get_user(b["user"]["id"].as_i64().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(u.perms.iptv_access && u.perms.vod_access && !u.perms.can_request);
+    assert!(
+        !e.state.auth.has_password(u.id).await.unwrap(),
+        "no password stored"
+    );
+
+    let list = entries(&e).await;
+    assert_eq!(list[0]["username"], "maya.k");
+    assert_eq!(list[0]["providers"], json!(["Mock"]));
+
+    // the next sign-in goes through the linked subject, even if the email changed at the provider
+    let t = ticket_with_email(&e, "maya-sub", "maya.new@example.com", None).await;
+    let (s, b) = exchange(&e, &t, BINDING).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["user"]["username"], "maya.k");
+}
+
+#[tokio::test]
+async fn an_unverified_or_unlisted_email_is_refused() {
+    let e = env().await;
+    allow(&e, "maya@example.com").await;
+    for (sub, email, verified) in [
+        ("a", "maya@example.com", Some(json!(false))),
+        ("b", "maya@example.com", None),
+        ("c", "someone@example.com", Some(json!(true))),
+    ] {
+        let t = ticket_with_email(&e, sub, email, verified.clone()).await;
+        let (s, b) = exchange(&e, &t, BINDING).await;
+        assert_eq!(s, StatusCode::UNAUTHORIZED, "{email} {verified:?}: {b}");
+    }
+    assert!(entries(&e).await[0]["user_id"].is_null(), "no account made");
+}
+
+#[tokio::test]
+async fn a_trusted_provider_may_omit_email_verified_but_not_deny_it() {
+    let e = env().await;
+    allow(&e, "maya@example.com").await;
+    let (s, b, _) = call(
+        &e,
+        "PATCH",
+        "/api/v1/admin/oidc/providers/1",
+        Some(&e.admin),
+        Some(json!({"trusts_email": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["trusts_email"], true);
+
+    let t = ticket_with_email(&e, "a", "maya@example.com", Some(json!(false))).await;
+    assert_eq!(exchange(&e, &t, BINDING).await.0, StatusCode::UNAUTHORIZED);
+    let t = ticket_with_email(&e, "b", "maya@example.com", None).await;
+    let (s, b) = exchange(&e, &t, BINDING).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+}
+
+#[tokio::test]
+async fn a_second_sign_in_with_the_same_email_joins_the_same_account() {
+    let e = env().await;
+    allow(&e, "maya@example.com").await;
+    let t = ticket_with_email(&e, "google-sub", "maya@example.com", Some(json!(true))).await;
+    let first = exchange(&e, &t, BINDING).await.1["user"]["id"].clone();
+    // another identity (as from a second provider) with the same verified email
+    let t = ticket_with_email(&e, "workos-sub", "maya@example.com", Some(json!(true))).await;
+    let (s, b) = exchange(&e, &t, BINDING).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["user"]["id"], first);
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(&e.state.db)
+        .await
+        .unwrap();
+    assert_eq!(n, 2, "admin + maya");
+}
+
+#[tokio::test]
+async fn removing_the_email_signs_the_account_out_and_blocks_it_until_listed_again() {
+    let e = env().await;
+    let entry = allow(&e, "maya@example.com").await;
+    let t = ticket_with_email(&e, "maya-sub", "maya@example.com", Some(json!(true))).await;
+    let token = exchange(&e, &t, BINDING).await.1["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let (s, _, _) = call(
+        &e,
+        "DELETE",
+        &format!("/api/v1/admin/allowed-emails/{}", entry["id"]),
+        Some(&e.admin),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(
+        call(&e, "GET", "/api/v1/me", Some(&token), None).await.0,
+        StatusCode::UNAUTHORIZED,
+        "signed out"
+    );
+    let t = ticket_with_email(&e, "maya-sub", "maya@example.com", Some(json!(true))).await;
+    assert_eq!(
+        exchange(&e, &t, BINDING).await.0,
+        StatusCode::UNAUTHORIZED,
+        "blocked while unlisted"
+    );
+
+    allow(&e, "Maya@Example.com").await;
+    let t = ticket_with_email(&e, "maya-sub", "maya@example.com", Some(json!(true))).await;
+    let (s, b) = exchange(&e, &t, BINDING).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["user"]["username"], "maya", "the same account is back");
+}
+
+#[tokio::test]
+async fn the_list_never_gates_other_accounts_and_rejects_bad_or_duplicate_emails() {
+    let e = env().await;
+    link(&e, "subject-admin").await;
+    allow(&e, "admin@reel.example").await;
+    let (s, _, _) = call(
+        &e,
+        "DELETE",
+        "/api/v1/admin/allowed-emails/1",
+        Some(&e.admin),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let t = ticket_for(&e, "subject-admin", "login").await;
+    let (s, b) = exchange(&e, &t, BINDING).await;
+    assert_eq!(s, StatusCode::OK, "the admin isn't a list account: {b}");
+
+    allow(&e, "maya@example.com").await;
+    for (email, want) in [
+        ("MAYA@example.com", StatusCode::CONFLICT),
+        ("not an email", StatusCode::BAD_REQUEST),
+        ("maya@localhost", StatusCode::BAD_REQUEST),
+    ] {
+        let (s, b, _) = call(
+            &e,
+            "POST",
+            "/api/v1/admin/allowed-emails",
+            Some(&e.admin),
+            Some(json!({"email": email})),
+        )
+        .await;
+        assert_eq!(s, want, "{email}: {b}");
+    }
+}
+
+#[tokio::test]
+async fn a_new_account_takes_a_free_username() {
+    let e = env().await;
+    allow(&e, "admin@other.example").await;
+    let t = ticket_with_email(&e, "x", "admin@other.example", Some(json!(true))).await;
+    let (s, b) = exchange(&e, &t, BINDING).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(b["user"]["username"], "admin-2");
+}

@@ -4,6 +4,48 @@
  */
 
 export interface paths {
+    "/api/v1/admin/allowed-emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The allowed-email list, by email. */
+        get: operations["list"];
+        put?: never;
+        /** Add an email to the list. */
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/allowed-emails/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Take an email off the list. The account made from it is signed out on every device and can't
+         *     sign in until the email is listed again; the account and its history stay.
+         */
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        /**
+         * Change what the account made from an entry gets. An account that already exists keeps its
+         *     settings; change those under Users.
+         */
+        patch: operations["patch"];
+        trace?: never;
+    };
     "/api/v1/admin/arr-servers": {
         parameters: {
             query?: never;
@@ -3133,6 +3175,31 @@ export interface components {
              */
             priority: number;
         };
+        AllowedEmailDto: {
+            all_libraries: boolean;
+            /** Format: int64 */
+            created_at: number;
+            email: string;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Its last provider sign-in.
+             */
+            last_used_at?: number | null;
+            /** @description Libraries of the account this entry makes (empty: none, unless `all_libraries`). */
+            library_ids: number[];
+            limits: components["schemas"]["LimitsDto"];
+            permissions: components["schemas"]["PermissionsDto"];
+            /** @description Providers that account signs in with. */
+            providers: string[];
+            /**
+             * Format: int64
+             * @description The account made from this entry, once the person has signed in.
+             */
+            user_id?: number | null;
+            username?: string | null;
+        };
         ArrProfiles: {
             quality_profiles: components["schemas"]["QualityProfileDto"][];
             root_folders: components["schemas"]["RootFolderDto"][];
@@ -3371,6 +3438,14 @@ export interface components {
              * @description `seek` only: target position in seconds.
              */
             position_s?: number | null;
+        };
+        CreateAllowedEmailBody: {
+            all_libraries?: boolean;
+            email: string;
+            /** @description Libraries of the account this entry makes (empty: none, unless `all_libraries`). */
+            library_ids?: number[];
+            limits?: null | components["schemas"]["LimitsDto"];
+            permissions?: null | components["schemas"]["PermissionsDto"];
         };
         CreateArrServer: {
             api_key: string;
@@ -4647,6 +4722,8 @@ export interface components {
             redirect_uri?: string | null;
             secret_set: boolean;
             slug: string;
+            /** @description A sign-in without an `email_verified` claim counts as verified for the allowed-email list. */
+            trusts_email: boolean;
         };
         OidcProviderPublicDto: {
             name: string;
@@ -4717,12 +4794,20 @@ export interface components {
             /** @description At least 12 characters, and not a common password. */
             new_password: string;
         };
+        PatchAllowedEmailBody: {
+            all_libraries?: boolean | null;
+            library_ids?: number[] | null;
+            limits?: null | components["schemas"]["LimitsDto"];
+            permissions?: null | components["schemas"]["PermissionsDto"];
+        };
         PatchOidcProviderBody: {
             client_id?: string | null;
             /** @description Omit or leave empty to keep the current secret. */
             client_secret?: string | null;
             enabled?: boolean | null;
             name?: string | null;
+            /** @description Treat a sign-in without an `email_verified` claim as verified, for the allowed-email list. */
+            trusts_email?: boolean | null;
         };
         PatchRoom: {
             wait_for_buffering: boolean;
@@ -5785,6 +5870,11 @@ export interface components {
         UserDto: {
             /** @description Sees every library, including ones added later (`library_ids` is then empty). */
             all_libraries: boolean;
+            /**
+             * @description The allowed-list email this account was made from (#502); it can only sign in while
+             *     that email is listed.
+             */
+            allowed_email?: string | null;
             /** Format: int64 */
             created_at: number;
             disabled: boolean;
@@ -6228,6 +6318,135 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowedEmailDto"][];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAllowedEmailBody"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowedEmailDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Entry id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Entry id */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchAllowedEmailBody"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AllowedEmailDto"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_arr_servers: {
         parameters: {
             query?: never;

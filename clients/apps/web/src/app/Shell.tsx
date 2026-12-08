@@ -55,7 +55,7 @@ const LOGOUT = "logout";
 const JOIN_CODE = "join-code";
 
 /** Routes reachable without a session. */
-const PUBLIC = /^\/(login|setup|invite\/|connect)/;
+const PUBLIC = /^\/(login|setup|invite\/|connect|privacy)/;
 
 /** Phones keep the title page; TV never counts as a phone, whatever its width. */
 function isPhone(): boolean {

@@ -1,6 +1,6 @@
-import { createResource, createSignal, For, Show, type JSX } from "solid-js";
+import { createResource, createSignal, For, onMount, Show, type JSX } from "solid-js";
 import { Icon } from "@reel/ui";
-import { api, type InviteDto, type Limits, type UserDto } from "../../api";
+import { api, type AllowedEmailDto, type InviteDto, type Limits, type UserDto } from "../../api";
 import { currentUser } from "../../lib/auth";
 import { toast } from "../../lib/toast";
 import { MIN_PASSWORD } from "../../lib/auth";
@@ -19,8 +19,16 @@ export default function Users(): JSX.Element {
 
   const save = (u: UserDto) => mutate((l) => (l ?? []).map((x) => (x.id === u.id ? u : x)));
 
+  /** Open a user's editor in the Users panel below and bring it into view. */
+  const editUser = (id: number) => {
+    setEditing(id);
+    requestAnimationFrame(() => document.querySelector(`[data-user-id="${id}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  };
+
   return (
     <>
+      <AllowedEmails libraries={libs() ?? []} libName={libName} onEditUser={editUser} onChanged={() => void refetch()} />
+
       <Panel
         title="Invites"
         icon="key"
@@ -85,7 +93,7 @@ export default function Users(): JSX.Element {
           <ul class="list">
             <For each={users()}>
               {(u) => (
-                <li class="list__row list__row--stack" classList={{ "is-disabled": u.disabled }}>
+                <li class="list__row list__row--stack" classList={{ "is-disabled": u.disabled }} data-user-id={u.id}>
                   <div class="list__line">
                     <span class="avatar" aria-hidden="true">{u.username.charAt(0).toUpperCase()}</span>
                     <div class="list__main">
@@ -96,6 +104,7 @@ export default function Users(): JSX.Element {
                         <Show when={u.id === currentUser()?.id}> <span class="list__you">you</span></Show>
                       </strong>
                       <span class="list__sub">
+                        <Show when={u.allowed_email}>{(e) => <span title={e()}>From allowed emails · </span>}</Show>
                         {u.role === "admin" ? "All libraries" : libraryAccessSummary({ all: u.all_libraries, ids: u.library_ids }, libName)} · {limitsSummary(u.limits)} · joined {timeAgo(u.created_at)}
                       </span>
                     </div>
@@ -283,6 +292,170 @@ function UserEditor(props: {
             }
           }} />
         </Show>
+      </div>
+    </form>
+  );
+}
+
+type Libraries = { id: number; name: string; kind: "movies" | "shows"; paths: string[]; item_count: number }[];
+
+/**
+ * Allowed emails (#502): a listed person signs in with Google or an email code and gets an account
+ * the first time, with no invite. Removing them signs them out everywhere; the account stays.
+ */
+function AllowedEmails(props: { libraries: Libraries; libName: (id: number) => string; onEditUser: (id: number) => void; onChanged: () => void }): JSX.Element {
+  const [list, { refetch }] = createResource(() => api.allowedEmails());
+  const [adding, setAdding] = createSignal(false);
+  const [editing, setEditing] = createSignal<number | null>(null);
+  const done = () => {
+    void refetch();
+    props.onChanged();
+  };
+  return (
+    <Panel
+      title="Allowed emails"
+      icon="user"
+      aside={
+        <Show when={!adding()}>
+          <button type="button" class="btn btn--primary btn--sm" onClick={() => setAdding(true)}><Icon name="plus" /> <span>Add email</span></button>
+        </Show>
+      }
+    >
+      <p class="state__body">People on this list sign in with Google or an email code, with no invite. Reel makes their account the first time they sign in. Removing someone signs them out on every device; their account and history stay.</p>
+      <Show when={adding()}>
+        <AllowedEmailForm libraries={props.libraries} onDone={(added) => { setAdding(false); if (added) done(); }} />
+      </Show>
+      <Show when={!list.error} fallback={<ErrorState error={list.error} onRetry={refetch} />}>
+        <ul class="list">
+          <For each={list()} fallback={<li class="panel__empty">No one yet. Add the email someone uses for Google or for their email code.</li>}>
+            {(a) => (
+              <li class="list__row list__row--stack">
+                <div class="list__line">
+                  <span class="avatar" aria-hidden="true">{a.email.charAt(0).toUpperCase()}</span>
+                  <div class="list__main">
+                    <strong>{a.email}</strong>
+                    <span class="list__sub">
+                      <Show
+                        when={a.username}
+                        fallback={<><span class="pill pill--status pill--used">waiting</span> hasn’t signed in yet · {entrySummary(a, props.libName)} · added {timeAgo(a.created_at)}</>}
+                      >
+                        {(name) => (
+                          <>
+                            <span class="pill pill--status pill--active">signed in</span> as <strong>{name()}</strong>
+                            {a.providers.length ? ` · ${a.providers.join(", ")}` : ""}
+                            {a.last_used_at ? ` · ${timeAgo(a.last_used_at)}` : ""}
+                          </>
+                        )}
+                      </Show>
+                    </span>
+                  </div>
+                  <div class="list__actions">
+                    <Show
+                      when={a.user_id}
+                      fallback={
+                        <button type="button" class="btn btn--sm" aria-expanded={editing() === a.id} onClick={() => setEditing(editing() === a.id ? null : a.id)}>
+                          <Icon name="gear" /> <span>{editing() === a.id ? "Close" : "Edit"}</span>
+                        </button>
+                      }
+                    >
+                      {(uid) => (
+                        <button type="button" class="btn btn--sm" title="Their account is under Users" onClick={() => props.onEditUser(uid())}>
+                          <Icon name="gear" /> <span>Edit</span>
+                        </button>
+                      )}
+                    </Show>
+                    <ConfirmButton
+                      label="Remove"
+                      confirm={a.user_id ? "Remove and sign them out everywhere?" : "Remove this email?"}
+                      onConfirm={async () => {
+                        try {
+                          await api.removeAllowedEmail(a.id);
+                          toast(a.username ? `${a.email} removed and signed out` : `${a.email} removed`, "success");
+                          done();
+                        } catch (e) {
+                          toast(e instanceof Error ? e.message : "Couldn't remove it", "error");
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+                <Show when={editing() === a.id}>
+                  <AllowedEmailForm entry={a} libraries={props.libraries} onDone={(saved) => { setEditing(null); if (saved) done(); }} />
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </Panel>
+  );
+}
+
+function entrySummary(a: AllowedEmailDto, libName: (id: number) => string): string {
+  return `${libraryAccessSummary({ all: a.all_libraries, ids: a.library_ids }, libName)} · ${limitsSummary(a.limits)}`;
+}
+
+/** Add an email, or change what a waiting entry's account will get. */
+function AllowedEmailForm(props: { entry?: AllowedEmailDto; libraries: Libraries; onDone: (changed: boolean) => void }): JSX.Element {
+  const e0 = props.entry;
+  const [email, setEmail] = createSignal("");
+  const [access, setAccess] = createSignal<LibraryAccess>(e0 ? { all: e0.all_libraries, ids: e0.library_ids } : { all: true, ids: [] });
+  const [limits, setLimits] = createSignal<Limits>(e0 ? { ...e0.limits } : { ...DEFAULT_LIMITS });
+  const [error, setError] = createSignal("");
+  const [busy, setBusy] = createSignal(false);
+  let form: HTMLFormElement | undefined;
+  // The button that opened the form is gone: move focus in, so a TV remote isn't left nowhere.
+  onMount(() => form?.querySelector<HTMLElement>("input, button")?.focus());
+  const submit = async (ev: Event) => {
+    ev.preventDefault();
+    if (busy()) return;
+    setError("");
+    if (!e0 && !email().trim()) return void setError("Enter an email address");
+    setBusy(true);
+    try {
+      const body = { all_libraries: access().all, library_ids: access().ids, limits: limits() };
+      if (e0) await api.patchAllowedEmail(e0.id, body);
+      else await api.addAllowedEmail({ email: email().trim(), ...body });
+      toast(e0 ? "Saved" : `${email().trim().toLowerCase()} can now sign in`, "success");
+      props.onDone(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save it");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form class="subform" ref={form} onSubmit={submit} novalidate>
+      <Show when={!e0}>
+        <div class="form-grid">
+          <Field
+            label="Email address"
+            type="email"
+            inputmode="email"
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck={false}
+            maxLength={254}
+            value={email()}
+            onInput={(e) => setEmail(e.currentTarget.value)}
+            hint="Must match the email their Google account or email code uses."
+            error={error()}
+          />
+        </div>
+      </Show>
+      <Show when={e0 && error()}>
+        <p class="field__error">{error()}</p>
+      </Show>
+      <LibraryPicker libraries={props.libraries} value={access()} onChange={setAccess} />
+      <details class="subform__more">
+        <summary>Limits for this person</summary>
+        <LimitsForm value={limits()} onChange={setLimits} />
+      </details>
+      <div class="actions">
+        <button type="submit" class="btn btn--primary" aria-disabled={busy() ? "true" : undefined}>
+          <Icon name={e0 ? "check" : "plus"} /> <span>{busy() ? "Saving…" : e0 ? "Save" : "Add to list"}</span>
+        </button>
+        <button type="button" class="btn" onClick={() => props.onDone(false)}><span>Cancel</span></button>
       </div>
     </form>
   );
