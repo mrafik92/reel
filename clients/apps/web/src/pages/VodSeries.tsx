@@ -18,6 +18,7 @@ import { EpisodeMark } from "../components/EpisodeMark";
 import { toast } from "../lib/toast";
 import { LibraryRequestButton, SeasonChips, useLibraryRequest } from "../components/AddToLibrary";
 import { TcCast, TcEpisodeStrip, TcSeasons, TcSection, TcText, TitlePage } from "../components/TitlePage";
+import { MoreLikeThis } from "../components/MoreLikeThis";
 
 /** An IPTV series: hero, season tabs, and the episode list with progress. */
 export default function VodSeries(): JSX.Element {
@@ -240,6 +241,7 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
           </Show>
         </TcSection>
       </Show>
+      <MoreLikeThis of={{ vod_kind: "series", vod_id: Number(s().id) }} />
       <TcCast cast={s().cast} />
       <ReviewsSection data={reviews()} strip />
       <TcText class="tcard__about" label={`About ${s().title}`}>

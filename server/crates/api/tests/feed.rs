@@ -1610,3 +1610,215 @@ async fn large_catalog_budget() {
         assert!(gz(&body) < 60 * 1024);
     }
 }
+
+/// Mounts TMDB's lists for The Matrix (603): recommendations, then similar.
+async fn matrix_lists(tmdb: &MockServer) {
+    let results = |ids: &[i64]| json!({"page": 1, "results": ids.iter().map(|id| json!({"id": id})).collect::<Vec<_>>()});
+    Mock::given(method("GET"))
+        .and(path("/movie/603/recommendations"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(results(&[501, 999999, 502, 503, 603, 504])),
+        )
+        .expect(1)
+        .mount(tmdb)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/movie/603/similar"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(results(&[502, 505, 506, 999])))
+        .expect(1)
+        .mount(tmdb)
+        .await;
+}
+
+/// `GET /titles/similar?{query}` once the lists are cached: the titles' names, `+Name` for a
+/// title offered for request.
+async fn similar_names(app: &Router, query: &str) -> Vec<String> {
+    let started = Instant::now();
+    loop {
+        let (s, v) = get(app, &format!("/api/v1/titles/similar?{query}")).await;
+        assert_eq!(s, 200, "{query}: {v}");
+        if v["pending"] == false {
+            return v["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| match (t.get("title"), t.get("discover")) {
+                    (Some(t), None) => t["title"].as_str().unwrap().to_string(),
+                    (None, Some(d)) => format!("+{}", d["title"].as_str().unwrap()),
+                    _ => panic!("one of title / discover: {t}"),
+                })
+                .collect();
+        }
+        assert!(v["items"].as_array().unwrap().is_empty(), "{v}");
+        assert!(started.elapsed() < Duration::from_secs(5), "still pending");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test]
+async fn more_like_this_maps_cached_tmdb_lists_to_the_catalog() {
+    let tmdb = MockServer::start().await;
+    matrix_lists(&tmdb).await;
+    let e = env(Some(&tmdb)).await;
+    // The first answer doesn't wait for TMDB: nothing yet, and the lists warm in the background.
+    let (s, first) = get(&e.admin, "/api/v1/titles/similar?item_id=1").await;
+    assert_eq!(s, 200);
+    assert_eq!(first, json!({"items": [], "pending": true}));
+    let all = [
+        "Drama 0",
+        "Drama 1",
+        "Drama 2",
+        "Drama 3",
+        "Drama 4",
+        "Drama 5",
+        "Secret Film",
+    ];
+    // Recommendations first, then similar; each once, never the title itself or unknown ids.
+    assert_eq!(similar_names(&e.admin, "item_id=1").await, all);
+    // The IPTV copy and the TMDB id (Discover) give the same row, from the cache (`expect(1)`).
+    assert_eq!(
+        similar_names(&e.admin, "vod_kind=movie&vod_id=10").await,
+        all
+    );
+    assert_eq!(similar_names(&e.admin, "kind=movie&tmdb_id=603").await, all);
+    // The same cards as the Home rows.
+    let (_, v) = get(&e.admin, "/api/v1/titles/similar?item_id=1").await;
+    let secret = &v["items"][6]["title"];
+    assert_eq!(secret["source"], "both");
+    assert_eq!(secret["item_id"], 90);
+    assert_eq!(secret["vod_id"], 15);
+    assert!(secret["play"].is_object(), "{secret}");
+}
+
+#[tokio::test]
+async fn more_like_this_respects_restricted_users() {
+    let tmdb = MockServer::start().await;
+    matrix_lists(&tmdb).await;
+    let e = env(Some(&tmdb)).await;
+    let dramas: Vec<String> = (0..6).map(|n| format!("Drama {n}")).collect();
+    // no Hidden library, no VOD access: no Secret Film
+    let kim = user(&e, "kim", vec![1, 2], false).await;
+    assert_eq!(similar_names(&kim, "item_id=1").await, dramas);
+    assert_eq!(
+        get(&kim, "/api/v1/titles/similar?vod_kind=movie&vod_id=10")
+            .await
+            .0,
+        404,
+        "an IPTV title without VOD access"
+    );
+    // VOD access: Secret Film from IPTV
+    let lee = user(&e, "lee", vec![1, 2], true).await;
+    let (_, v) = get(&lee, "/api/v1/titles/similar?item_id=1").await;
+    let secret = &v["items"][6]["title"];
+    assert_eq!(secret["title"], "Secret Film");
+    assert_eq!(secret["source"], "iptv");
+    assert!(secret.get("item_id").is_none(), "{secret}");
+    // Only the Series library: The Matrix is out of reach, and fewer than six matches show nothing.
+    let ana = user(&e, "ana", vec![2], false).await;
+    assert_eq!(get(&ana, "/api/v1/titles/similar?item_id=1").await.0, 404);
+    assert!(
+        similar_names(&ana, "kind=movie&tmdb_id=603")
+            .await
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn more_like_this_needs_six_matches_and_one_title() {
+    let tmdb = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/tv/70523/recommendations"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"page": 1, "results": [{"id": 501}, {"id": 502}, {"id": 70523}]}),
+        ))
+        .mount(&tmdb)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/tv/70523/similar"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"page": 1, "results": []})))
+        .mount(&tmdb)
+        .await;
+    let e = env(Some(&tmdb)).await;
+    // Dark: TMDB's movie ids don't match shows, and fewer than six titles show no row.
+    assert!(similar_names(&e.admin, "item_id=2").await.is_empty());
+    // A title without a TMDB id has no row, and nothing waits.
+    let (s, v) = get(&e.admin, "/api/v1/titles/similar?vod_kind=movie&vod_id=11").await;
+    assert_eq!(
+        (s, v),
+        (StatusCode::OK, json!({"items": [], "pending": false}))
+    );
+    for bad in [
+        "",
+        "item_id=1&vod_kind=movie&vod_id=10",
+        "vod_id=10",
+        "vod_kind=film&vod_id=10",
+        "tmdb_id=603",
+    ] {
+        let (s, _) = get(&e.admin, &format!("/api/v1/titles/similar?{bad}")).await;
+        assert_eq!(s, 400, "{bad}");
+    }
+    assert_eq!(
+        get(&e.admin, "/api/v1/titles/similar?item_id=4242").await.0,
+        404
+    );
+}
+
+#[tokio::test]
+async fn more_like_this_offers_missing_titles_to_users_who_may_request() {
+    let tmdb = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/movie/501/recommendations"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"page": 1, "results": [
+            {"id": 777, "title": "Not Here", "release_date": "2019-05-01", "poster_path": "/n.jpg"},
+            {"id": 502}, {"id": 503},
+            {"id": 778, "title": "No Poster"},
+            {"id": 504}, {"id": 501}, {"id": 505}, {"id": 506}
+        ]})))
+        .mount(&tmdb)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/movie/501/similar"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({"page": 1, "results": [{"id": 777, "title": "Not Here", "poster_path": "/n.jpg"}]}),
+        ))
+        .mount(&tmdb)
+        .await;
+    let e = env(Some(&tmdb)).await;
+    // TMDB's order; the missing title once, and only with a poster; never the title itself.
+    let want = [
+        "+Not Here",
+        "Drama 1",
+        "Drama 2",
+        "Drama 3",
+        "Drama 4",
+        "Drama 5",
+    ];
+    assert_eq!(similar_names(&e.admin, "item_id=30").await, want);
+    let (_, v) = get(&e.admin, "/api/v1/titles/similar?item_id=30").await;
+    let card = &v["items"][0]["discover"];
+    assert_eq!(card["tmdb_id"], 777);
+    assert_eq!(card["media_type"], "movie");
+    assert_eq!(card["year"], 2019);
+    assert_eq!(card["status"], "none");
+    assert!(
+        card["poster_url"].as_str().unwrap().contains("n.jpg"),
+        "{card}"
+    );
+    // An account that may not request gets only what it can play: five titles, so no row.
+    let kim = user(&e, "kim", vec![1, 2], false).await;
+    assert_eq!(similar_names(&kim, "item_id=30").await, want);
+    sqlx::query("UPDATE users SET can_request = 0 WHERE username = 'kim'")
+        .execute(&e.db)
+        .await
+        .unwrap();
+    let kim = common::with_token(
+        app(e.state.clone()),
+        &e.state
+            .auth
+            .login("kim", "another long password", Default::default())
+            .await
+            .unwrap()
+            .token,
+    );
+    assert!(similar_names(&kim, "item_id=30").await.is_empty());
+}

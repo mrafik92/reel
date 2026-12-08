@@ -29,6 +29,7 @@ import { TrailerModal } from "../components/Trailer";
 import { ReportProblem, ReportsNote } from "../components/ReportProblem";
 import { WatchStartSheet } from "../components/watch/WatchStartSheet";
 import { TcCast, TcSeasons, TcSection, TcText, TitlePage, TitlePageSkeleton } from "../components/TitlePage";
+import { MoreLikeThis } from "../components/MoreLikeThis";
 
 type Picker = "audio" | "sub" | "version" | "cast" | null;
 /** Sheet value for "Automatic" (use my playback settings). */
@@ -492,6 +493,7 @@ function DetailBody(props: { item: ItemDetail; onReady: () => void; onChanged: (
           </Show>
         </TcSection>
       </Show>
+      <MoreLikeThis of={it().kind === "movie" || it().kind === "show" ? { item_id: it().id } : null} />
       <TcCast cast={it().cast} />
       <ReviewsSection data={reviews()} strip />
       <TcText class="tcard__about" label={`About ${it().title}`}>

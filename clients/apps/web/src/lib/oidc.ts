@@ -2,6 +2,7 @@
  * "Sign in with …" (#149). The browser keeps a random secret for the trip to the provider and
  * proves it on return, so a link someone else started can't sign this browser into their account.
  */
+import { reelShell } from "@reel/ui";
 import { api, type MfaChallenge } from "../api";
 import { deviceFields } from "./device";
 import { MOCK, TV } from "./mode";
@@ -63,16 +64,22 @@ export function oidcSupported(): boolean {
   return !TV && (MOCK || (typeof window !== "undefined" && window.isSecureContext && !!window.crypto?.subtle));
 }
 
+/**
+ * Reel Web for Android sends the provider to the system browser (Google refuses WebViews), and that
+ * browser doesn't hold the binding: the server hands the answer back to the app instead (#511).
+ */
+const returnTo = (): string | undefined => (reelShell()?.signInReturn ? "android-web" : undefined);
+
 export async function startOidc(provider: { slug: string; name: string }, purpose: "login" | "invite", opts: { invite?: string; next?: string } = {}): Promise<void> {
   const { binding, hash } = await newBinding();
-  const r = await api.oidcStart(provider.slug, { binding_hash: hash, purpose, ...deviceFields() });
+  const r = await api.oidcStart(provider.slug, { binding_hash: hash, purpose, ...deviceFields(), return_to: returnTo() });
   store(PENDING, { binding, purpose, provider: provider.name, ...opts } satisfies OidcPending);
   location.assign(r.authorization_url);
 }
 
 export async function startOidcLink(provider: { slug: string; name: string }, password: string): Promise<void> {
   const { binding, hash } = await newBinding();
-  const r = await api.identityStart(provider.slug, password, hash);
+  const r = await api.identityStart(provider.slug, password, hash, returnTo());
   store(PENDING, { binding, purpose: "link", provider: provider.name } satisfies OidcPending);
   location.assign(r.authorization_url);
 }

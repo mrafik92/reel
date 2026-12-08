@@ -473,6 +473,11 @@ impl TmdbClient {
             .map(Self::new)
     }
 
+    /// Talks to the public TMDB API (not a test double), so its image paths are real.
+    pub fn is_public(&self) -> bool {
+        self.base == DEFAULT_BASE_URL.trim_end_matches('/')
+    }
+
     pub fn with_base_url(key: impl Into<String>, base: impl Into<String>) -> Self {
         let key = key.into().trim().to_string();
         let auth = if key.starts_with("eyJ") {
@@ -548,6 +553,17 @@ impl TmdbClient {
         let kind = if tv { "tv" } else { "movie" };
         self.peek(
             &format!("/{kind}/{id}/recommendations"),
+            &[],
+            Duration::from_secs(86_400),
+        )
+    }
+
+    /// [`Self::similar`] if it is cached; never sends a request (the title page's More like this
+    /// reads this and warms the cache in the background).
+    pub fn similar_if_cached(&self, tv: bool, id: i64) -> Option<Paged<SearchResult>> {
+        let kind = if tv { "tv" } else { "movie" };
+        self.peek(
+            &format!("/{kind}/{id}/similar"),
             &[],
             Duration::from_secs(86_400),
         )

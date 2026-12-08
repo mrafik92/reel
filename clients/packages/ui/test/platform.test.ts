@@ -37,9 +37,11 @@ describe("detectPlatform", () => {
 describe("Reel Web Android shell (#229)", () => {
   const nav = (userAgent: string) => ({ navigator: { userAgent } });
   test("reads the user-agent token", () => {
-    expect(reelShell(UA.shellPhone)).toEqual({ version: "0.1.0", tv: false });
-    expect(reelShell(UA.shellEmulator)).toEqual({ version: "0.1.0-debug", tv: false });
-    expect(reelShell(UA.shellTv)).toEqual({ version: "0.1.0", tv: true });
+    expect(reelShell(UA.shellPhone)).toEqual({ version: "0.1.0", tv: false, signInReturn: false });
+    expect(reelShell(UA.shellEmulator)).toEqual({ version: "0.1.0-debug", tv: false, signInReturn: false });
+    expect(reelShell(UA.shellTv)).toEqual({ version: "0.1.0", tv: true, signInReturn: false });
+    expect(reelShell(`${UA.shellPhone} ReelSignIn/1`)).toEqual({ version: "0.1.0", tv: false, signInReturn: true });
+    expect(reelShell(`${UA.shellTv} ReelSignIn/1`)).toEqual({ version: "0.1.0", tv: true, signInReturn: true });
     for (const ua of [UA.chromeAndroid, UA.androidTvBrowser, UA.webos, UA.tizen, UA.desktopChrome, ""]) expect(reelShell(ua)).toBeNull();
   });
   test("phone shell: web platform, android-web client, not TV", () => {

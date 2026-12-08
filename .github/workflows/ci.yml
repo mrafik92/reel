@@ -22,9 +22,9 @@ jobs:
       server: ${{ github.event_name != 'pull_request' || steps.filter.outputs.server == 'true' }}
       android_web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.android_web == 'true' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: github.event_name != 'pull_request'
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         if: github.event_name == 'pull_request'
         with:
@@ -47,7 +47,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -69,7 +69,7 @@ jobs:
       - name: ffmpeg cache key
         id: apt-key
         run: echo "key=apt-ffmpeg-${ImageOS}-${ImageVersion}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         id: apt
         with:
           path: ~/apt-ffmpeg
@@ -88,7 +88,7 @@ jobs:
             rm -rf ~/apt-ffmpeg && mkdir -p ~/apt-ffmpeg && cp /var/cache/apt/archives/*.deb ~/apt-ffmpeg/
           fi
           ffmpeg -version | head -1
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'
         with:
           path: ~/apt-ffmpeg
@@ -105,22 +105,28 @@ jobs:
       - name: Test media cache key
         id: fixtures-key
         run: echo "key=reel-fixtures-$(ffmpeg -version | head -1 | sha256sum | cut -c1-12)-${{ hashFiles('server/crates/playback/tests/**') }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         id: fixtures
         with:
           path: server/target/tmp/reel-fixtures
           key: ${{ steps.fixtures-key.outputs.key }}
           restore-keys: reel-fixtures-
       - run: cargo fmt --check
-      - name: sqlx builds SQLite only (no MySQL/Postgres driver, no rsa)
+      - name: sqlx builds SQLite only (no MySQL/Postgres driver), no rsa before 0.10
         # sqlx-mysql and sqlx-postgres stay in Cargo.lock (cargo lists disabled optional deps); this proves
-        # they are not compiled. A crate that isn't in Cargo.lock at all (rsa, since sqlx 0.9) passes:
-        # `cargo tree -i` fails on unknown packages. See ARCHITECTURE A22.
+        # they are not compiled. A crate that isn't in Cargo.lock at all passes: `cargo tree -i` fails on
+        # unknown packages. rsa before 0.10 leaks key timing (RUSTSEC-2023-0071); 0.10 fixed it and is built
+        # through webauthn-rs 0.6. See ARCHITECTURE A22 and A77.
         run: |
-          for c in sqlx-mysql sqlx-postgres rsa; do
+          for c in sqlx-mysql sqlx-postgres; do
             if ! grep -qx "name = \"$c\"" Cargo.lock; then echo "$c: not in Cargo.lock"; continue; fi
             out=$(cargo tree --locked --workspace --target all -e normal,build -i "$c" 2>/dev/null)
             if [ -n "$out" ]; then echo "::error::$c is in the build graph"; echo "$out"; exit 1; fi
+          done
+          for v in $(awk '/^name = "rsa"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock); do
+            case "$v" in 0.[0-9].*) ;; *) echo "rsa $v: not affected"; continue ;; esac
+            out=$(cargo tree --locked --workspace --target all -e normal,build -i "rsa@$v" 2>/dev/null)
+            if [ -n "$out" ]; then echo "::error::rsa $v (RUSTSEC-2023-0071) is in the build graph"; echo "$out"; exit 1; fi
           done
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # nextest runs tests from all binaries in parallel; the crates have no doctests (the one in
@@ -138,7 +144,7 @@ jobs:
       - name: Drop test media no test used
         if: github.ref == 'refs/heads/main' && steps.fixtures.outputs.cache-hit != 'true'
         run: find target/tmp/reel-fixtures -type f ! -newer "$RUNNER_TEMP/tests-start" -delete
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: github.ref == 'refs/heads/main' && steps.fixtures.outputs.cache-hit != 'true'
         with:
           path: server/target/tmp/reel-fixtures
@@ -153,8 +159,11 @@ jobs:
       run:
         working-directory: clients
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
+        with:
+          # Pinned by `packageManager` in clients/package.json (deploy/Dockerfile's BUN_VERSION matches).
+          bun-version-file: clients/package.json
       - run: bun install --frozen-lockfile
       - name: Client API types are up to date
         run: |
@@ -182,23 +191,23 @@ jobs:
       run:
         working-directory: clients/android-web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
       # assembleRelease (unsigned here) runs R8, so shrinking problems fail the PR, not a release tag.
       - run: ./gradlew --no-daemon lint testDebugUnitTest assembleDebug assembleRelease
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: android-web-reports
           path: clients/android-web/app/build/reports/
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: reel-android-web-debug
           path: clients/android-web/app/build/outputs/apk/debug/*.apk
@@ -209,7 +218,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Code changes come with docs (or an explicit opt-out)

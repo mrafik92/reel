@@ -7,7 +7,8 @@
 # Stages: web (bun/vite) → build (cargo) → runtime (debian + ffmpeg with VAAPI/QSV/NVENC support).
 
 ARG RUST_VERSION=1.100.1
-ARG BUN_VERSION=1
+# Keep BUN_VERSION in step with `packageManager` in clients/package.json, which CI reads.
+ARG BUN_VERSION=1.4.5
 # Build metadata (CI passes these; shown in Settings → About).
 ARG GIT_SHA=""
 ARG BUILD_DATE=""

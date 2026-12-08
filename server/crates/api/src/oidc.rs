@@ -15,7 +15,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use rand::RngCore;
+use rand::TryRng;
 use reel_auth::{
     AuthError, Device, NewOidcProvider, OidcProvider, OidcProviderPatch, VerifiedIdentity,
     oidc::{IdTokenCheck, Jwks, TokenError, verify_id_token},
@@ -62,6 +62,8 @@ struct Flow {
     nonce: String,
     binding_hash: String,
     dev: Device,
+    /// Send the answer to Reel Web for Android rather than this site's `/login/oidc` (#511).
+    to_app: bool,
     expires: Instant,
 }
 
@@ -190,7 +192,9 @@ impl OidcRuntime {
 
 fn random_token() -> String {
     let mut b = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut b);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut b)
+        .expect("OS random number generator");
     URL_SAFE_NO_PAD.encode(b)
 }
 
@@ -281,12 +285,25 @@ fn redirect_uri(base: &str) -> String {
     format!("{base}/api/v1/auth/oidc/callback")
 }
 
+/// Where Reel Web for Android takes provider answers back (its `SignInReturn`, #511).
+const APP_RETURN: &str = "reelweb://oidc";
+
+/// `return_to`: absent for this site, `android-web` for the Android app, nothing else.
+fn returns_to_app(return_to: Option<&str>) -> ApiResult<bool> {
+    match return_to {
+        None => Ok(false),
+        Some("android-web") => Ok(true),
+        Some(_) => Err(ApiError::BadRequest("unknown return_to".into())),
+    }
+}
+
 async fn begin(
     st: &AppState,
     p: &OidcProvider,
     purpose: Purpose,
     binding_hash: String,
     dev: Device,
+    to_app: bool,
 ) -> ApiResult<String> {
     if binding_hash.len() != 43 {
         return Err(ApiError::BadRequest("invalid browser binding".into()));
@@ -322,6 +339,7 @@ async fn begin(
             nonce,
             binding_hash,
             dev,
+            to_app,
             expires: Instant::now() + FLOW_TTL,
         },
     )?;
@@ -393,6 +411,9 @@ pub struct OidcStartBody {
     pub device_id: Option<String>,
     pub device_name: Option<String>,
     pub client: Option<String>,
+    /// `android-web`: the provider's answer goes back to Reel Web for Android (`reelweb://oidc#…`),
+    /// which runs the provider in the system browser, instead of this site's `/login/oidc`.
+    pub return_to: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -426,6 +447,7 @@ pub async fn start(
         Some("invite") => Purpose::Invite,
         _ => return Err(ApiError::BadRequest("unknown purpose".into())),
     };
+    let to_app = returns_to_app(b.return_to.as_deref())?;
     let p = st.auth.oidc_provider(&slug).await?;
     let authorization_url = begin(
         &st,
@@ -438,6 +460,7 @@ pub async fn start(
             client: b.client.map(|v| v.chars().take(32).collect()),
             ip,
         },
+        to_app,
     )
     .await?;
     Ok(Json(OidcStartDto { authorization_url }))
@@ -507,12 +530,19 @@ async fn verify_callback(
         issuer: p.issuer.clone(),
         subject: claims.subject,
         label: claims.email,
+        email_verified: claims.email_verified.unwrap_or(p.trusts_email),
     })
 }
 
 /// Back in the browser, without a token in any URL that gets logged: the ticket is in the fragment.
-fn back_to_app(base: &str, fragment: &str) -> Response {
-    let mut r = Redirect::to(&format!("{base}/login/oidc#{fragment}")).into_response();
+/// A sign-in started in Reel Web for Android goes back to the app, whose page holds the binding.
+fn back_to_app(base: &str, fragment: &str, to_app: bool) -> Response {
+    let to = if to_app {
+        format!("{APP_RETURN}#{fragment}")
+    } else {
+        format!("{base}/login/oidc#{fragment}")
+    };
+    let mut r = Redirect::to(&to).into_response();
     let h = r.headers_mut();
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert(
@@ -537,13 +567,14 @@ pub async fn callback(
 ) -> ApiResult<Response> {
     let base = public_base(&st)?;
     let Some(flow) = q.state.as_deref().and_then(|s| st.oidc.take_flow(s)) else {
-        return Ok(back_to_app(&base, "error=expired"));
+        return Ok(back_to_app(&base, "error=expired", false));
     };
+    let to_app = flow.to_app;
     if q.error.is_some() {
-        return Ok(back_to_app(&base, "error=denied"));
+        return Ok(back_to_app(&base, "error=denied", to_app));
     }
     let Some(code) = q.code.as_deref().filter(|c| c.len() <= 4096) else {
-        return Ok(back_to_app(&base, "error=failed"));
+        return Ok(back_to_app(&base, "error=failed", to_app));
     };
     let p = st.auth.oidc_provider_by_id(flow.provider_id).await?;
     let identity = match verify_callback(&st, &p, &flow, code, &base).await {
@@ -560,7 +591,7 @@ pub async fn callback(
                     ip.as_deref(),
                 )
                 .await;
-            return Ok(back_to_app(&base, "error=failed"));
+            return Ok(back_to_app(&base, "error=failed", to_app));
         }
     };
     let ticket = st.oidc.put_ticket(Ticket {
@@ -571,8 +602,8 @@ pub async fn callback(
         expires: Instant::now() + TICKET_TTL,
     });
     Ok(match ticket {
-        Some(t) => back_to_app(&base, &format!("ticket={t}")),
-        None => back_to_app(&base, "error=failed"),
+        Some(t) => back_to_app(&base, &format!("ticket={t}"), to_app),
+        None => back_to_app(&base, "error=failed", to_app),
     })
 }
 
@@ -618,7 +649,12 @@ pub async fn exchange(
             "this sign-in expired; try again".into(),
         ));
     };
-    let Some(user_id) = st.auth.identity_user(&t.identity).await? else {
+    let linked = match st.auth.identity_user(&t.identity).await? {
+        Some(uid) => Some(uid),
+        // Not linked yet: the admin's allowed-email list may make or join an account (#502).
+        None => st.auth.join_by_allowed_email(&t.identity).await?,
+    };
+    let Some(user_id) = linked else {
         st.auth
             .audit(
                 None,
@@ -718,6 +754,8 @@ fn wrong_password(e: AuthError) -> ApiError {
 pub struct LinkStartBody {
     pub password: String,
     pub binding_hash: String,
+    /// `android-web`: as for `/auth/oidc/{slug}/start`.
+    pub return_to: Option<String>,
 }
 
 /// Start linking a provider sign-in to this account.
@@ -738,6 +776,7 @@ pub async fn link_start(
     Json(b): Json<LinkStartBody>,
 ) -> ApiResult<Json<OidcStartDto>> {
     guard_identity_change(&st, &u, peer, &headers)?;
+    let to_app = returns_to_app(b.return_to.as_deref())?;
     st.auth
         .confirm_password(&u.user, &b.password)
         .await
@@ -747,7 +786,8 @@ pub async fn link_start(
         ip,
         ..Default::default()
     };
-    let authorization_url = begin(&st, &p, Purpose::Link(u.id()), b.binding_hash, dev).await?;
+    let authorization_url =
+        begin(&st, &p, Purpose::Link(u.id()), b.binding_hash, dev, to_app).await?;
     Ok(Json(OidcStartDto { authorization_url }))
 }
 
@@ -816,6 +856,8 @@ pub struct OidcProviderDto {
     pub client_id: String,
     pub secret_set: bool,
     pub enabled: bool,
+    /// A sign-in without an `email_verified` claim counts as verified for the allowed-email list.
+    pub trusts_email: bool,
     /// Register this redirect URI at the provider.
     pub redirect_uri: Option<String>,
 }
@@ -830,6 +872,7 @@ fn provider_dto(st: &AppState, p: OidcProvider) -> OidcProviderDto {
         client_id: p.client_id,
         secret_set: p.secret_set,
         enabled: p.enabled,
+        trusts_email: p.trusts_email,
     }
 }
 
@@ -946,6 +989,8 @@ pub struct PatchOidcProviderBody {
     /// Omit or leave empty to keep the current secret.
     pub client_secret: Option<String>,
     pub enabled: Option<bool>,
+    /// Treat a sign-in without an `email_verified` claim as verified, for the allowed-email list.
+    pub trusts_email: Option<bool>,
 }
 
 /// Change a provider.
@@ -963,7 +1008,8 @@ pub async fn admin_patch(
     Json(b): Json<PatchOidcProviderBody>,
 ) -> ApiResult<Json<OidcProviderDto>> {
     let detail = json!({
-        "name": b.name, "enabled": b.enabled, "client_id": b.client_id.is_some(),
+        "name": b.name, "enabled": b.enabled, "trusts_email": b.trusts_email,
+        "client_id": b.client_id.is_some(),
         "client_secret": b.client_secret.as_deref().is_some_and(|s| !s.is_empty()),
     });
     let p = st
@@ -975,6 +1021,7 @@ pub async fn admin_patch(
                 client_id: b.client_id,
                 client_secret: b.client_secret,
                 enabled: b.enabled,
+                trusts_email: b.trusts_email,
             },
         )
         .await?;

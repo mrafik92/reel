@@ -597,21 +597,21 @@ fn walk(scope: &Scope) -> Vec<Entry> {
         };
         // for accepted symlinked files the *target's* size/mtime matter
         let md = if e.path_is_symlink() {
-            std::fs::metadata(e.path())
+            std::fs::metadata(e.path()).map(|m| (m.len(), m.modified().ok()))
         } else {
-            e.metadata().map_err(std::io::Error::from)
+            e.metadata()
+                .map(|m| (m.len(), m.modified().ok()))
+                .map_err(std::io::Error::from)
         };
-        let Ok(md) = md else { continue };
-        let mtime = md
-            .modified()
-            .ok()
+        let Ok((size, modified)) = md else { continue };
+        let mtime = modified
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
         out.push(Entry {
             path: e.into_path(),
             path_str,
-            size: md.len() as i64,
+            size: size as i64,
             mtime,
         });
     }

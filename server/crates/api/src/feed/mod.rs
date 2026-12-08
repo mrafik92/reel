@@ -16,6 +16,7 @@
 pub(crate) mod badges;
 pub(crate) mod catalog;
 pub(crate) mod categories;
+pub(crate) mod similar;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -462,6 +463,16 @@ impl FeedCache {
         let tmdb = tmdb.clone();
         self.warm((tv, id), async move {
             tmdb.recommendations(tv, id).await.map(drop)
+        });
+    }
+
+    /// More like this (#397): TMDB's recommendations and similar titles, under the same key as
+    /// [`Self::warm_recommendations`].
+    fn warm_similar(self: &Arc<Self>, tmdb: &reel_metadata::TmdbClient, tv: bool, id: i64) {
+        let tmdb = tmdb.clone();
+        self.warm((tv, id), async move {
+            let (recs, like) = tokio::join!(tmdb.recommendations(tv, id), tmdb.similar(tv, id));
+            recs.and(like).map(drop)
         });
     }
 

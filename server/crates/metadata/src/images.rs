@@ -168,9 +168,8 @@ impl ImageCache {
         width: u32,
         roots: &[PathBuf],
     ) -> Result<PathBuf> {
-        let orig = self.original(kind, source, roots).await?;
         let Some(w) = clamp_width(width) else {
-            return Ok(orig);
+            return self.original(kind, source, roots).await;
         };
         let name = file_key(source);
         let ext = if kind.keeps_alpha() { "png" } else { "jpg" };
@@ -183,6 +182,29 @@ impl ImageCache {
             touch(&out).await;
             return Ok(out);
         }
+        // #497: a TMDB image nobody fetched yet comes from TMDB's own size (a w342 poster is
+        // ~50 KB) instead of the original (often 1-4 MB), unless the original is already here.
+        if let Some((sized, tw)) = self.sized(kind, source, w).await {
+            if tw == w {
+                return Ok(sized);
+            }
+            return self.resized(sized, out, w, kind).await;
+        }
+        let orig = self.original(kind, source, roots).await?;
+        // `resized` takes this file's lock itself; taking it here too would wait on ourselves.
+        self.resized(orig, out, w, kind).await
+    }
+
+    /// Resize `src` into `out` (one at a time per file, [`MAX_CONCURRENT_RESIZES`] overall).
+    /// A source that isn't wider than `w` is served as it is.
+    async fn resized(
+        &self,
+        src: PathBuf,
+        out: PathBuf,
+        w: u32,
+        kind: ImageKind,
+    ) -> Result<PathBuf> {
+        let orig = src;
         let _g = self.flights.lock(&out.to_string_lossy()).await;
         if out.exists() {
             return Ok(out);
@@ -202,15 +224,69 @@ impl ImageCache {
         }
     }
 
+    fn original_path(&self, kind: ImageKind, source: &str) -> PathBuf {
+        self.root
+            .join("orig")
+            .join(kind.as_str())
+            .join(file_key(source))
+    }
+
+    /// TMDB's own copy of `source` at the smallest TMDB size at least `w` wide, with that size.
+    /// `None` (use the original) for local art, when the original is already cached, when TMDB
+    /// has no such size for this kind, when the base isn't TMDB's `…/original`, or when the
+    /// sized download failed recently.
+    async fn sized(&self, kind: ImageKind, source: &str, w: u32) -> Option<(PathBuf, u32)> {
+        if source.starts_with("file://") {
+            return None;
+        }
+        let prefix = self.base.strip_suffix("/original")?;
+        let tw = tmdb_size(kind, w)?;
+        let path = self
+            .root
+            .join(format!("tmdb-w{tw}"))
+            .join(kind.as_str())
+            .join(file_key(source));
+        if path.exists() {
+            touch(&path).await;
+            return Some((path, tw));
+        }
+        if self.original_path(kind, source).exists() {
+            return None;
+        }
+        let key = path.to_string_lossy().into_owned();
+        let _g = self.flights.lock(&key).await;
+        if path.exists() {
+            return Some((path, tw));
+        }
+        if self.failures.get(&key).is_some() {
+            return None;
+        }
+        let url = format!("{prefix}/w{tw}/{}", source.trim_start_matches('/'));
+        let res = match self.download(&url).await {
+            Ok(bytes) => write_atomic(&path, &bytes)
+                .await
+                .map(|()| bytes.len() as u64)
+                .map_err(Error::from),
+            Err(e) => Err(e),
+        };
+        match res {
+            Ok(len) => {
+                self.budget.added(len).await;
+                Some((path, tw))
+            }
+            Err(e) => {
+                tracing::debug!(%source, tw, "sized TMDB image failed, using the original: {e}");
+                self.failures.put(&key, None, FAIL_TTL_TRANSIENT);
+                None
+            }
+        }
+    }
+
     async fn original(&self, kind: ImageKind, source: &str, roots: &[PathBuf]) -> Result<PathBuf> {
         if let Some(p) = source.strip_prefix("file://") {
             return confine_local(Path::new(p), roots).await;
         }
-        let path = self
-            .root
-            .join("orig")
-            .join(kind.as_str())
-            .join(file_key(source));
+        let path = self.original_path(kind, source);
         if path.exists() {
             touch(&path).await;
             return Ok(path);
@@ -227,7 +303,8 @@ impl ImageCache {
                 None => Error::Rejected("image fetch failed recently".into()),
             });
         }
-        match self.download(source).await {
+        let url = format!("{}/{}", self.base, source.trim_start_matches('/'));
+        match self.download(&url).await {
             Ok(bytes) => {
                 write_atomic(&path, &bytes).await?;
                 self.budget.added(bytes.len() as u64).await;
@@ -246,8 +323,7 @@ impl ImageCache {
         }
     }
 
-    async fn download(&self, source: &str) -> Result<Vec<u8>> {
-        let url = format!("{}/{}", self.base, source.trim_start_matches('/'));
+    async fn download(&self, url: &str) -> Result<Vec<u8>> {
         let _slot = self.downloads.acquire().await.expect("semaphore open");
         let resp = self.http.get(url).send().await?;
         if !resp.status().is_success() {
@@ -313,6 +389,20 @@ fn is_image_magic(h: &[u8]) -> bool {
     h.starts_with(&[0xFF, 0xD8, 0xFF])
         || h.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])
         || (h.len() >= 12 && &h[..4] == b"RIFF" && &h[8..12] == b"WEBP")
+}
+
+/// The smallest size TMDB itself serves for `kind` that is at least `w` wide
+/// (https://api.themoviedb.org/3/configuration). Logos keep the original: their alpha
+/// and odd aspect ratios are resized here.
+fn tmdb_size(kind: ImageKind, w: u32) -> Option<u32> {
+    let sizes: &[u32] = match kind {
+        ImageKind::Poster => &[92, 154, 185, 342, 500, 780],
+        ImageKind::Backdrop => &[300, 780, 1280],
+        ImageKind::Profile => &[185],
+        ImageKind::Still => &[92, 185, 300],
+        ImageKind::Logo => &[],
+    };
+    sizes.iter().copied().find(|s| *s >= w)
 }
 
 /// Filesystem-safe key for a source string.
@@ -471,6 +561,78 @@ mod tests {
         // wider than source → original
         let big = c.get(ImageKind::Poster, "/abc.jpg", 1280).await.unwrap();
         assert_eq!(big, orig);
+    }
+
+    #[tokio::test]
+    async fn cold_tmdb_images_use_tmdbs_own_size_not_the_original() {
+        // #497: a w342 poster comes from TMDB's /w342/, the original is never downloaded.
+        let s = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/w342/p.jpg"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg_bytes(342, 513)))
+            .expect(1)
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/w780/b.jpg"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg_bytes(780, 439)))
+            .expect(1)
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/original/p.jpg"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg_bytes(2000, 3000)))
+            .expect(0)
+            .mount(&s)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let c = ImageCache::with_base_url(dir.path(), format!("{}/original", s.uri()));
+        let (a, b) = tokio::join!(
+            c.get(ImageKind::Poster, "/p.jpg", 342),
+            c.get(ImageKind::Poster, "/p.jpg", 300)
+        );
+        let (a, b) = (a.unwrap(), b.unwrap());
+        assert_eq!(a, b, "both clamp to 342 and share one download");
+        assert!(a.to_string_lossy().contains("tmdb-w342"));
+        assert_eq!(image::open(&a).unwrap().width(), 342);
+        // a backdrop at 500 comes from TMDB's w780 and is resized here
+        let bd = c.get(ImageKind::Backdrop, "/b.jpg", 500).await.unwrap();
+        assert!(bd.to_string_lossy().contains("w500"));
+        assert_eq!(image::open(&bd).unwrap().width(), 500);
+    }
+
+    #[tokio::test]
+    async fn sized_failure_or_cached_original_falls_back_to_the_original() {
+        let s = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/w342/p.jpg"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&s)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/original/p.jpg"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg_bytes(1000, 1500)))
+            .expect(1)
+            .mount(&s)
+            .await;
+        // A cached original is used as it is: no sized download for it.
+        Mock::given(method("GET"))
+            .and(path("/w185/p.jpg"))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(jpeg_bytes(185, 278)))
+            .expect(0)
+            .mount(&s)
+            .await;
+        let dir = tempfile::tempdir().unwrap();
+        let c = ImageCache::with_base_url(dir.path(), format!("{}/original", s.uri()));
+        let a = c.get(ImageKind::Poster, "/p.jpg", 342).await.unwrap();
+        assert_eq!(image::open(&a).unwrap().width(), 342);
+        let small = c.get(ImageKind::Poster, "/p.jpg", 185).await.unwrap();
+        assert_eq!(image::open(&small).unwrap().width(), 185);
+        // logos and widths TMDB doesn't have keep using the original
+        assert_eq!(tmdb_size(ImageKind::Logo, 342), None);
+        assert_eq!(tmdb_size(ImageKind::Poster, 1280), None);
+        assert_eq!(tmdb_size(ImageKind::Profile, 92), Some(185));
     }
 
     #[tokio::test]

@@ -77,7 +77,9 @@ fn new_user_code() -> String {
     let mut out = String::with_capacity(8);
     while out.len() < 8 {
         let mut b = [0u8; 16];
-        rand::rngs::OsRng.fill_bytes(&mut b);
+        rand::rngs::SysRng
+            .try_fill_bytes(&mut b)
+            .expect("OS random number generator");
         // below 240, `% 20` is uniform
         for x in b.into_iter().filter(|x| *x < 240) {
             if out.len() < 8 {
