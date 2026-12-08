@@ -3,7 +3,7 @@
 
 use argon2::{
     Algorithm, Argon2, Params, Version,
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
+    password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 
 use crate::{AuthError, AuthResult};
@@ -103,11 +103,10 @@ fn argon(p: HashParams) -> AuthResult<Argon2<'static>> {
     }
 }
 
-/// Hash a password into a PHC string.
+/// Hash a password into a PHC string, with a random salt from the OS.
 pub fn hash(password: &str, p: HashParams) -> AuthResult<String> {
-    let salt = SaltString::generate(&mut OsRng);
     argon(p)?
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password(password.as_bytes())
         .map(|h| h.to_string())
         .map_err(|e| AuthError::Internal(e.to_string()))
 }
@@ -139,6 +138,15 @@ mod tests {
         assert!(!verify("x", "!"));
         assert!(!verify("external", NO_PASSWORD));
         assert_ne!(h, hash("hunter2hunter2", p).unwrap(), "salted");
+    }
+
+    #[test]
+    fn hashes_from_argon2_0_5_still_verify() {
+        // Made by `hash()` when Reel used argon2 0.5 (m and t lowered to keep the test fast): every
+        // stored password must keep working after the 0.6 upgrade (#499).
+        let old = "$argon2id$v=19$m=512,t=1,p=1$jOaM6HuU12ABsUH8eIik+Q$BmmVE0cRiPILkHpRDRFmrV4mlh/U8LF9VwPrLHATWQ0";
+        assert!(verify("correct horse battery staple", old));
+        assert!(!verify("correct horse battery stapler", old));
     }
 
     #[test]

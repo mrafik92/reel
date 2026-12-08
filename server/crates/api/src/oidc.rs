@@ -15,7 +15,7 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use rand::RngCore;
+use rand::TryRng;
 use reel_auth::{
     AuthError, Device, NewOidcProvider, OidcProvider, OidcProviderPatch, VerifiedIdentity,
     oidc::{IdTokenCheck, Jwks, TokenError, verify_id_token},
@@ -190,7 +190,9 @@ impl OidcRuntime {
 
 fn random_token() -> String {
     let mut b = [0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut b);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut b)
+        .expect("OS random number generator");
     URL_SAFE_NO_PAD.encode(b)
 }
 

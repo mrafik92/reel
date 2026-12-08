@@ -112,15 +112,21 @@ jobs:
           key: ${{ steps.fixtures-key.outputs.key }}
           restore-keys: reel-fixtures-
       - run: cargo fmt --check
-      - name: sqlx builds SQLite only (no MySQL/Postgres driver, no rsa)
+      - name: sqlx builds SQLite only (no MySQL/Postgres driver), no rsa before 0.10
         # sqlx-mysql and sqlx-postgres stay in Cargo.lock (cargo lists disabled optional deps); this proves
-        # they are not compiled. A crate that isn't in Cargo.lock at all (rsa, since sqlx 0.9) passes:
-        # `cargo tree -i` fails on unknown packages. See ARCHITECTURE A22.
+        # they are not compiled. A crate that isn't in Cargo.lock at all passes: `cargo tree -i` fails on
+        # unknown packages. rsa before 0.10 leaks key timing (RUSTSEC-2023-0071); 0.10 fixed it and is built
+        # through webauthn-rs 0.6. See ARCHITECTURE A22 and A77.
         run: |
-          for c in sqlx-mysql sqlx-postgres rsa; do
+          for c in sqlx-mysql sqlx-postgres; do
             if ! grep -qx "name = \"$c\"" Cargo.lock; then echo "$c: not in Cargo.lock"; continue; fi
             out=$(cargo tree --locked --workspace --target all -e normal,build -i "$c" 2>/dev/null)
             if [ -n "$out" ]; then echo "::error::$c is in the build graph"; echo "$out"; exit 1; fi
+          done
+          for v in $(awk '/^name = "rsa"$/ { getline; gsub(/"/, "", $3); print $3 }' Cargo.lock); do
+            case "$v" in 0.[0-9].*) ;; *) echo "rsa $v: not affected"; continue ;; esac
+            out=$(cargo tree --locked --workspace --target all -e normal,build -i "rsa@$v" 2>/dev/null)
+            if [ -n "$out" ]; then echo "::error::rsa $v (RUSTSEC-2023-0071) is in the build graph"; echo "$out"; exit 1; fi
           done
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       # nextest runs tests from all binaries in parallel; the crates have no doctests (the one in

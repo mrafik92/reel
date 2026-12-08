@@ -16,12 +16,12 @@ sqlx.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "time", "sync"] }
 tracing.workspace = true
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls"] }
 strsim = "0.11"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 dashmap = "6"
 
-sha2 = "0.10"
+sha2 = "0.11"
 
 [dev-dependencies]
 wiremock = "0.6"

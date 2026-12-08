@@ -36,16 +36,16 @@ utoipa.workspace = true
 utoipa-axum.workspace = true
 sqlx.workspace = true
 tower.workspace = true
-base64 = "0.22"
-rand = "0.8"
+base64 = "0.23"
+rand = "0.10"
 form_urlencoded = "1"
 quick-xml = "0.42"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
 async-trait = "0.1"
 
 futures-util = "0.3"
 bytes = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 
 [dev-dependencies]
 flate2 = "1"
@@ -54,7 +54,7 @@ http-body-util.workspace = true
 tower.workspace = true
 tempfile = "3"
 wiremock = "0.6"
-# signs RS256 ID tokens for the mock issuer; already built through webauthn-rs
+# signs RS256 ID tokens for the mock issuer (tests only: the server binary has no OpenSSL since webauthn-rs 0.6)
 openssl = "0.10"
-tokio-tungstenite = "0.29"
+tokio-tungstenite = "0.30"
 futures-util = "0.3"

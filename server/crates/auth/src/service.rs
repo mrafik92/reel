@@ -6,7 +6,7 @@ use std::{
 };
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use rand::RngCore;
+use rand::TryRng;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::{Row, SqlitePool, sqlite::SqliteRow};
@@ -113,7 +113,9 @@ pub fn ip_bucket(ip: Option<&str>) -> String {
 
 fn random_b64(n: usize) -> String {
     let mut b = vec![0u8; n];
-    rand::rngs::OsRng.fill_bytes(&mut b);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut b)
+        .expect("OS random number generator");
     URL_SAFE_NO_PAD.encode(b)
 }
 
@@ -140,7 +142,9 @@ pub fn load_or_create_signing_key(path: &Path) -> Vec<u8> {
         }
     }
     let mut key = vec![0u8; 32];
-    rand::rngs::OsRng.fill_bytes(&mut key);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut key)
+        .expect("OS random number generator");
     let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
     let write = || -> std::io::Result<()> {
         if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
