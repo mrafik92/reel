@@ -1,6 +1,6 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createSignal, onCleanup, onMount, type JSX, type ParentProps } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX, type ParentProps } from "solid-js";
 import { useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
-import { Icon, Sheet, focusElement, initTvNavigation, isFileOrigin, onBack, type IconName, type SheetOption } from "@reel/ui";
+import { Icon, focusElement, initTvNavigation, isFileOrigin, onBack } from "@reel/ui";
 import { HASH_ROUTING, MOCK, NEXT, TV, href } from "../lib/mode";
 import { isStreamTab } from "../lib/typeTabs";
 import { afterLogin, authStatus, bootError, bootstrap, currentUser, finishedSigningIn, isAdmin, isSigningIn, logout, onAuthChange } from "../lib/auth";
@@ -10,6 +10,8 @@ import { Toaster } from "../components/Toaster";
 import { ColorKeyLegend } from "../components/ColorKeyLegend";
 import { TopBar } from "../components/TopBar";
 import { MY_REEL_PATH, TABS, myReelActivity, myReelBadge } from "../lib/topNav";
+import { PHONE_BAR, inMore as inMoreAt, moreCurrent, moreTiles } from "../lib/phoneNav";
+import { MoreSheet } from "../components/MoreSheet";
 import { PreviewLayer } from "../components/PreviewCard";
 import { api, invalidate } from "../api";
 import { hadNetworkFailure, onConnectionRestored } from "../api/http";
@@ -21,38 +23,6 @@ import { JoinCodeDialog } from "../components/watch/JoinCodeDialog";
 import { PHONE_QUERY, POP_DEPTH, parseTitleParam, popDecision, popOf, titleParam, titlePath } from "../lib/titlePop";
 import { notePlace } from "../lib/navTrail";
 import "../styles/browse.css";
-
-interface NavItem {
-  path: string;
-  label: string;
-  icon: IconName;
-  match: (p: string) => boolean;
-  admin?: boolean;
-  /** Reserved slot: not shown until its section ships. */
-  hidden?: boolean;
-  /** Phone bottom bar (≤760px): lives behind the More tab instead of in the bar (#180). */
-  more?: boolean;
-}
-
-const NAV: NavItem[] = [
-  // The phone bottom bar's order; the top bar lists its tabs from lib/topNav.ts instead.
-  { path: "/search", label: "Search", icon: "search", match: (p) => p.indexOf("/search") === 0 },
-  { path: "/", label: "Home", icon: "home", match: (p) => p === "/" },
-  { path: "/movies", label: "Movies", icon: "film", match: (p) => p.indexOf("/movies") === 0 },
-  { path: "/shows", label: "Shows", icon: "tv", match: (p) => p.indexOf("/shows") === 0 },
-  { path: "/discover", label: "Discover", icon: "compass", match: (p) => p.indexOf("/discover") === 0, more: true },
-  { path: "/live", label: "Live TV", icon: "live", match: (p) => p.indexOf("/live") === 0 },
-  // My Reel (#358): My List, Continue watching, Requests and Downloads on one page.
-  { path: "/my", label: "My Reel", icon: "user", match: (p) => p === "/my" || p.indexOf("/my/") === 0, more: true },
-  { path: "/requests", label: "Requests", icon: "inbox", match: (p) => p.indexOf("/requests") === 0, more: true },
-  { path: "/downloads", label: "Downloads", icon: "download", match: (p) => p.indexOf("/downloads") === 0, more: true },
-];
-
-/** Pages behind the phone bar's More tab that aren't NAV items (Settings, the design lab). */
-const MORE_EXTRA = /^\/(settings|admin|dev)(\/|$)/;
-const LOGOUT = "logout";
-/** More sheet: opens Join with code (#432). Phones have no account menu outside Home. */
-const JOIN_CODE = "join-code";
 
 /** Routes reachable without a session. */
 const PUBLIC = /^\/(login|setup|invite\/|connect|privacy)/;
@@ -74,9 +44,9 @@ function browserPath(): string {
   return HASH_ROUTING ? window.location.hash.slice(1) : window.location.pathname + window.location.search + window.location.hash;
 }
 
-/** The pages in NAV and the top bar's tabs, except Live TV, which keeps its own Back. */
+/** The phone bar's pages, Search and the top bar's tabs, except Live TV, which keeps its own Back. */
 function isTopLevel(path: string): boolean {
-  return path.indexOf("/live") !== 0 && (NAV.some((n) => n.match(path)) || TABS.some((t) => t.match(path)));
+  return path.indexOf("/live") !== 0 && (path.indexOf("/search") === 0 || PHONE_BAR.some((n) => n.match(path)) || TABS.some((t) => t.match(path)));
 }
 
 export function Shell(props: ParentProps): JSX.Element {
@@ -84,9 +54,11 @@ export function Shell(props: ParentProps): JSX.Element {
   const navigate = useNavigate();
   const immersive = () => loc.pathname.indexOf("/play/") === 0;
   const isPublic = () => PUBLIC.test(loc.pathname);
-  // Phone bottom bar: the destinations that don't fit sit in a sheet behind "More" (#180).
+  // Phone bottom bar: the destinations that don't fit sit in a sheet behind "More" (#180, #514).
   const [moreOpen, setMoreOpen] = createSignal(false);
   const [joiningByCode, setJoiningByCode] = createSignal(false);
+  // A tab in the bar, still lit under the sheet, moves on without closing it first.
+  createEffect(on(() => loc.pathname, () => setMoreOpen(false), { defer: true }));
 
   initTvNavigation({ tv: TV });
 
@@ -225,39 +197,8 @@ export function Shell(props: ParentProps): JSX.Element {
   };
 
   const settingsPath = () => (isAdmin() ? "/admin" : "/settings/playback");
-  const inMore = () => MORE_EXTRA.test(loc.pathname) || NAV.some((n) => n.more && !n.hidden && n.match(loc.pathname));
-  const moreOptions = (): SheetOption<string>[] => {
-    const q = queueSummary();
-    const reqs = activeCount();
-    const opts: SheetOption<string>[] = NAV.filter((n) => n.more && !n.hidden).map((n) => ({
-      value: n.path,
-      title: n.label,
-      icon: n.icon,
-      detail:
-        n.path === "/downloads" && q.active
-          ? `${Math.floor(q.active.progress * 100)}% · ${q.count} active`
-          : n.path === "/downloads" && q.failed
-            ? `${q.failed} failed`
-            : n.path === "/requests" && reqs
-              ? `${reqs} active`
-              : n.path === MY_REEL_PATH && myReel().count
-                ? `${myReel().count} active`
-                : undefined,
-    }));
-    opts.push({ value: JOIN_CODE, title: "Join with code", icon: "users", detail: "Watch together" });
-    opts.push({ value: settingsPath(), title: "Settings", icon: "gear" });
-    if (MOCK || import.meta.env.DEV) opts.push({ value: "/dev/rings", title: "Design lab", icon: "layers" });
-    opts.push({ value: LOGOUT, title: "Sign out", icon: "logout" });
-    return opts;
-  };
-  const moreSelected = () => {
-    const p = loc.pathname;
-    const n = NAV.find((x) => x.more && x.match(p));
-    if (n) return n.path;
-    if (/^\/(settings|admin)(\/|$)/.test(p)) return settingsPath();
-    if (p.indexOf("/dev") === 0) return "/dev/rings";
-    return "";
-  };
+  const inMore = () => inMoreAt(loc.pathname);
+  const tiles = () => moreTiles({ myReel: myReel(), requests: activeCount(), queue: queueSummary() });
   // Same signal as the Downloads tab it stands in for: active downloads, or "!" when only failures.
   const moreBadge = () => queueSummary().count || (queueSummary().failed > 0 ? "!" : "");
   const signOut = () => void logout().then(() => navigate("/login"));
@@ -325,14 +266,13 @@ export function Shell(props: ParentProps): JSX.Element {
           <Show when={!TV}>
             <nav class="rail" aria-label="Main" data-nav-group data-nav-lateral data-nav-fixed>
               <ul class="rail__list">
-                <For each={NAV.filter((n) => !n.hidden && !n.more)}>
+                <For each={PHONE_BAR}>
                   {(n) => (
                     <li>
                       <a
                         class="rail__link"
                         href={href(n.path)}
                         aria-current={n.match(loc.pathname) ? "page" : undefined}
-                        aria-keyshortcuts={n.path === "/search" ? "/ Control+K Meta+K" : undefined}
                       >
                         <Icon name={n.icon} class="rail__icon" />
                         <span class="rail__label">{n.label}</span>
@@ -362,17 +302,18 @@ export function Shell(props: ParentProps): JSX.Element {
             </nav>
           </Show>
           <Show when={moreOpen()}>
-            <Sheet
-              title="More"
-              options={moreOptions()}
-              selected={moreSelected()}
+            <MoreSheet
+              username={currentUser()?.username}
+              role={currentUser()?.role === "admin" ? "Admin" : "Member"}
+              settingsPath={settingsPath()}
+              settingsCurrent={/^\/(settings|admin)(\/|$)/.test(loc.pathname)}
+              tiles={tiles()}
+              current={moreCurrent(loc.pathname)}
+              lab={MOCK || import.meta.env.DEV}
+              labCurrent={loc.pathname.indexOf("/dev") === 0}
               onClose={() => setMoreOpen(false)}
-              onSelect={(v) => {
-                if (v === LOGOUT) signOut();
-                else if (v === JOIN_CODE) setJoiningByCode(true);
-                else navigate(v);
-              }}
-              footer={<>Signed in as {currentUser()?.username ?? "…"}</>}
+              onJoin={() => setJoiningByCode(true)}
+              onSignOut={signOut}
             />
           </Show>
           <Show when={joiningByCode()}>
