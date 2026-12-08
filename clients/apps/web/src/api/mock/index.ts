@@ -649,6 +649,33 @@ export function createMockApi(): MockApi {
       const per = 20;
       return { page, total_pages: Math.max(1, Math.ceil(all.length / per)), total_results: all.length, results: all.slice((page - 1) * per, page * per).map(cardOf) };
     },
+    async discoverLanes() {
+      await latency();
+      // Sample lanes in the server's order (#474); the sample catalog is small, so titles repeat.
+      const lanes: [string, string, "tmdb" | "trakt" | "iptv" | "for_you", (c: TmdbEntry) => boolean][] = [
+        ["trending-week", "Trending this week", "tmdb", (c) => c.lists.indexOf("trending") >= 0],
+        ["trending-day", "Trending today", "tmdb", (c) => c.lists.indexOf("upcoming") < 0],
+        ["trakt-trending", "Hot right now", "trakt", (c) => c.media_type === "tv" || c.tmdb_id % 3 === 0],
+        ["service-netflix", "New on Netflix", "tmdb", (c) => c.tmdb_id % 2 === 0],
+        ["service-apple", "New on Apple TV+", "tmdb", (c) => c.tmdb_id % 2 === 1],
+        ["iptv-new", "New on IPTV", "iptv", (c) => c.status !== "available" && Object.keys(vodIdsFor(c.tmdb_id)).length > 0],
+        ["digital", "Out this week · digital", "tmdb", (c) => c.media_type === "movie" && c.lists.indexOf("upcoming") < 0],
+        ["new-episodes", "New episodes this week", "tmdb", (c) => c.media_type === "tv"],
+        ["because-movie-1", `Because you watched ${tmdb[0]?.title ?? "Dune Sea"}`, "for_you", (c) => c.tmdb_id % 4 !== 0],
+        ["coming-soon", "Coming soon", "tmdb", (c) => c.lists.indexOf("upcoming") >= 0],
+      ];
+      return {
+        lanes: lanes
+          .map(([id, title, source, keep], i) => {
+            const pool = tmdb.filter(keep);
+            // Rotate each lane so neighbouring lanes don't open on the same posters.
+            const off = pool.length ? (i * 5) % pool.length : 0;
+            const cards = pool.slice(off).concat(pool.slice(0, off)).slice(0, 16).map(cardOf);
+            return { id, title, source, cards };
+          })
+          .filter((l) => l.cards.length >= 4),
+      };
+    },
     async discoverSearch(q, media = "all") {
       await sleep(150 + Math.random() * 150);
       const n = fold(q.trim());

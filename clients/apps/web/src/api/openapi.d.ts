@@ -1183,6 +1183,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discover/lanes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Discover's lanes for this viewer, in order, each title once. */
+        get: operations["discover_lanes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discover/search": {
         parameters: {
             query?: never;
@@ -3690,6 +3707,16 @@ export interface components {
             /** Format: int64 */
             tvdb_id?: number | null;
         };
+        DiscoverLaneDto: {
+            cards: components["schemas"]["DiscoverCardDto"][];
+            /** @description Stable id, e.g. `trending-week`, `service-netflix`, `because-movie-603`. */
+            id: string;
+            source: components["schemas"]["LaneSource"];
+            title: string;
+        };
+        DiscoverLanesDto: {
+            lanes: components["schemas"]["DiscoverLaneDto"][];
+        };
         DiscoverPageDto: {
             /** Format: int32 */
             page: number;
@@ -4266,6 +4293,11 @@ export interface components {
         };
         /** @enum {string} */
         LaneKind: "because_you_watched" | "top_unwatched" | "short" | "new" | "genre" | "rediscover";
+        /**
+         * @description Where a lane's titles come from (the small tag next to its heading).
+         * @enum {string}
+         */
+        LaneSource: "tmdb" | "trakt" | "iptv" | "for_you";
         Library: {
             /** Format: int64 */
             id: number;
@@ -8778,6 +8810,34 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    discover_lanes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverLanesDto"];
+                };
+            };
+            /** @description TMDB not configured */
+            424: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
         };
     };

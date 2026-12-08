@@ -118,8 +118,18 @@ pub struct Config {
     pub abr_variant_idle_secs: u64,
     /// OMDb API key (`REEL_OMDB_API_KEY`): adds IMDb / Rotten Tomatoes / Metacritic scores.
     pub omdb_api_key: Option<String>,
-    /// Trakt client id (`REEL_TRAKT_CLIENT_ID`): adds Trakt comments.
+    /// Trakt client id (`REEL_TRAKT_CLIENT_ID`): adds Trakt comments and the Discover lanes
+    /// *Hot right now* and *Most anticipated* (#474).
     pub trakt_client_id: Option<String>,
+    /// `REEL_DISCOVER_REGION`: the country (ISO 3166-1, e.g. `US`, `GB`, `EG`) whose streaming
+    /// catalogs and release dates the Discover lanes use (#474). Default `US`.
+    pub discover_region: String,
+    /// `REEL_DISCOVER_SERVICES`: streaming services with a *New on …* Discover lane, in order
+    /// (`netflix`, `apple`, `disney`, `prime`, `max`, `hulu`, `paramount`, `peacock`, or any
+    /// TMDB watch provider as `Label:id`, e.g. `Shahid:1715`). Comma-separated from the
+    /// environment; empty turns the lanes off.
+    #[serde(deserialize_with = "list_or_csv")]
+    pub discover_services: Vec<String>,
     /// Libraries created on boot if no library with the same name exists.
     #[serde(default)]
     pub libraries: Vec<LibraryConfig>,
@@ -175,6 +185,10 @@ impl Default for Config {
             abr_variant_idle_secs: 30,
             omdb_api_key: None,
             trakt_client_id: None,
+            discover_region: "US".into(),
+            discover_services: ["netflix", "apple", "disney", "prime", "max"]
+                .map(String::from)
+                .into(),
             libraries: Vec::new(),
         }
     }
@@ -272,6 +286,8 @@ mod tests {
             assert!(c.abr);
             assert_eq!(c.abr_variant_idle_secs, 30);
             assert_eq!(c.audit_retention_days, 90);
+            assert_eq!(c.discover_region, "US");
+            assert_eq!(c.discover_services.len(), 5);
         });
     }
 
@@ -321,6 +337,15 @@ mod tests {
             30
         );
         // the plain spelling used to stop the server from starting
+        assert_eq!(
+            load("REEL_DISCOVER_SERVICES", "netflix, Shahid:1715").discover_services,
+            vec!["netflix", "Shahid:1715"]
+        );
+        assert!(
+            load("REEL_DISCOVER_SERVICES", "")
+                .discover_services
+                .is_empty()
+        );
         assert_eq!(
             load("REEL_TRUSTED_PROXIES", "10.10.10.73").trusted_proxies,
             vec!["10.10.10.73"]

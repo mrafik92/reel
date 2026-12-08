@@ -1,6 +1,6 @@
 import { createResource, For, Show, type JSX } from "solid-js";
 import { Icon, Row } from "@reel/ui";
-import { api, ApiError, type DiscoverCard, type DiscoverList } from "../api";
+import { api, ApiError, type LaneSource } from "../api";
 import { primeFromCards } from "../lib/downloads";
 import { usePageFocus } from "../lib/focus";
 import { isAdmin } from "../lib/auth";
@@ -8,25 +8,15 @@ import { href } from "../lib/mode";
 import { DiscoverTile, useDiscoverSheet } from "../components/Discover";
 import { ErrorState, SkeletonRow } from "../components/States";
 
-const ROWS: { title: string; list: DiscoverList; media: "movie" | "tv" | "all" }[] = [
-  { title: "Trending this week", list: "trending", media: "all" },
-  { title: "Popular films", list: "popular", media: "movie" },
-  { title: "Popular series", list: "popular", media: "tv" },
-  { title: "Coming soon", list: "upcoming", media: "movie" },
-];
-
+/** The small source tag after a lane's title. */
+const SOURCE: Record<LaneSource, string> = { tmdb: "TMDB", trakt: "Trakt", iptv: "IPTV", for_you: "For you" };
 
 export default function Discover(): JSX.Element {
+  // One call: the server picks the lanes, their order, and shows each title once (#474).
   const [rows, { refetch }] = createResource(async () => {
-    const pages = await Promise.all(ROWS.map((r) => api.discover(r.list, r.media).catch((e: unknown) => e)));
-    // TMDB missing on the server → one clear message instead of four broken rows.
-    const notConfigured = pages.find((p) => p instanceof ApiError && p.status === 424);
-    if (notConfigured) throw notConfigured;
-    const firstErr = pages.find((p) => p instanceof Error);
-    if (firstErr && pages.every((p) => p instanceof Error)) throw firstErr;
-    const out = ROWS.map((r, i) => ({ ...r, cards: pages[i] instanceof Error ? [] : (pages[i] as { results: DiscoverCard[] }).results }));
-    out.forEach((r) => primeFromCards(r.cards));
-    return out.filter((r) => r.cards.length);
+    const { lanes } = await api.discoverLanes();
+    lanes.forEach((l) => primeFromCards(l.cards));
+    return lanes;
   });
   const sheet = useDiscoverSheet();
   let el!: HTMLDivElement;
@@ -44,7 +34,7 @@ export default function Discover(): JSX.Element {
             <Icon name="search" /> <span>Search everything</span>
           </a>
         </div>
-        <p class="page-lede">Add a title and it downloads straight into your library — watch the ring fill, then press Play.</p>
+        <p class="page-lede">Fresh picks from TMDB, Trakt, your IPTV provider and what you watch. Add a title and it downloads straight into your library.</p>
       </header>
 
       <Show when={!rows.error} fallback={
@@ -63,7 +53,7 @@ export default function Discover(): JSX.Element {
           <div class="discover__rows">
             <For each={rows()}>
               {(r, i) => (
-                <Row title={r.title} class="row--discover">
+                <Row title={r.title} subtitle={SOURCE[r.source]} class={`row--discover row--src-${r.source}`}>
                   <For each={r.cards}>{(c, j) => <DiscoverTile card={c} onOpen={sheet.open} autofocus={i() === 0 && j() === 0} />}</For>
                 </Row>
               )}
