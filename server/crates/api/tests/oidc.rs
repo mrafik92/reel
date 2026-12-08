@@ -963,3 +963,64 @@ async fn a_new_account_takes_a_free_username() {
     assert_eq!(s, StatusCode::OK, "{b}");
     assert_eq!(b["user"]["username"], "admin-2");
 }
+
+#[tokio::test]
+async fn a_sign_in_started_in_the_android_app_returns_to_the_app() {
+    let e = env().await;
+    link(&e, "sub-app").await;
+    let (s, b, _) = call(
+        &e,
+        "POST",
+        "/api/v1/auth/oidc/mock/start",
+        None,
+        Some(json!({"binding_hash": binding_hash(BINDING), "return_to": "android-web"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let f = parse_start(b["authorization_url"].as_str().unwrap());
+    provider_returns(&e, &f, sign(&e.key, &claims(&e, "sub-app", &f.nonce))).await;
+    let uri = format!(
+        "/api/v1/auth/oidc/callback?code={}&state={}",
+        f.code, f.state
+    );
+    let (s, _, loc) = call(&e, "GET", &uri, None, None).await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    let loc = loc.expect("redirect");
+    let ticket = loc
+        .strip_prefix("reelweb://oidc#ticket=")
+        .unwrap_or_else(|| panic!("{loc}"));
+    // the app's page holds the binding: the ticket still needs it
+    assert_eq!(
+        exchange(&e, ticket, "x".repeat(43).as_str()).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(exchange(&e, ticket, BINDING).await.0, StatusCode::OK);
+
+    // a cancelled sign-in goes back to the app too
+    let (_, b, _) = call(
+        &e,
+        "POST",
+        "/api/v1/auth/oidc/mock/start",
+        None,
+        Some(json!({"binding_hash": binding_hash(BINDING), "return_to": "android-web"})),
+    )
+    .await;
+    let f = parse_start(b["authorization_url"].as_str().unwrap());
+    let uri = format!(
+        "/api/v1/auth/oidc/callback?error=access_denied&state={}",
+        f.state
+    );
+    let (_, _, loc) = call(&e, "GET", &uri, None, None).await;
+    assert_eq!(loc.as_deref(), Some("reelweb://oidc#error=denied"));
+
+    // only the known app; no other place to send tickets
+    let (s, _, _) = call(
+        &e,
+        "POST",
+        "/api/v1/auth/oidc/mock/start",
+        None,
+        Some(json!({"binding_hash": binding_hash(BINDING), "return_to": "https://evil.example"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

@@ -66,10 +66,10 @@ export interface Api {
   loginOptions(): Promise<LoginOptions>;
   passkeyLogin(b: { username: string; device_id?: string; device_name?: string; client?: string }): Promise<{ mfa_token: string; options: unknown }>;
   oidcProviders(): Promise<OidcProviderPublic[]>;
-  oidcStart(slug: string, b: { binding_hash: string; purpose: string; device_id?: string; device_name?: string; client?: string }): Promise<{ authorization_url: string }>;
+  oidcStart(slug: string, b: { binding_hash: string; purpose: string; device_id?: string; device_name?: string; client?: string; return_to?: string }): Promise<{ authorization_url: string }>;
   oidcExchange(ticket: string, binding: string): Promise<LoginResponse | MfaChallenge>;
   myIdentities(): Promise<LinkedIdentity[]>;
-  identityStart(slug: string, password: string, bindingHash: string): Promise<{ authorization_url: string }>;
+  identityStart(slug: string, password: string, bindingHash: string, returnTo?: string): Promise<{ authorization_url: string }>;
   identityComplete(ticket: string, binding: string): Promise<void>;
   identityRemove(id: number, password: string): Promise<void>;
   adminOidcProviders(): Promise<OidcProviderAdmin[]>;
@@ -247,7 +247,7 @@ const httpApi: Api = {
   oidcStart: (slug, b) => http.post(`/auth/oidc/${encodeURIComponent(slug)}/start`, b, noAuth),
   oidcExchange: (ticket, binding) => http.post("/auth/oidc/exchange", { ticket, binding }, noAuth),
   myIdentities: () => http.get("/me/identities"),
-  identityStart: (slug, password, binding_hash) => http.post(`/me/identities/${encodeURIComponent(slug)}/start`, { password, binding_hash }),
+  identityStart: (slug, password, binding_hash, return_to) => http.post(`/me/identities/${encodeURIComponent(slug)}/start`, { password, binding_hash, return_to }),
   identityComplete: (ticket, binding) => http.post("/me/identities/complete", { ticket, binding }),
   identityRemove: (id, password) => http.post(`/me/identities/${id}/remove`, { password }),
   adminOidcProviders: () => http.get("/admin/oidc/providers"),

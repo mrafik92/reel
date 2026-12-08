@@ -14236,6 +14236,13 @@
           },
           "password": {
             "type": "string"
+          },
+          "return_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`android-web`: as for `/auth/oidc/{slug}/start`."
           }
         }
       },
@@ -15012,6 +15019,13 @@
               "null"
             ],
             "description": "`login` (default) or `invite`."
+          },
+          "return_to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`android-web`: the provider's answer goes back to Reel Web for Android (`reelweb://oidc#…`),\nwhich runs the provider in the system browser, instead of this site's `/login/oidc`."
           }
         }
       },
