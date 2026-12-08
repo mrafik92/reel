@@ -16,7 +16,7 @@
         "operationId": "list",
         "responses": {
           "200": {
-            "description": "",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -45,7 +45,7 @@
         },
         "responses": {
           "201": {
-            "description": "",
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
@@ -55,7 +55,7 @@
             }
           },
           "400": {
-            "description": "",
+            "description": "Bad Request",
             "content": {
               "application/json": {
                 "schema": {
@@ -65,7 +65,7 @@
             }
           },
           "409": {
-            "description": "",
+            "description": "Conflict",
             "content": {
               "application/json": {
                 "schema": {
@@ -98,7 +98,7 @@
             "description": "Removed"
           },
           "404": {
-            "description": "",
+            "description": "Not Found",
             "content": {
               "application/json": {
                 "schema": {
@@ -136,7 +136,7 @@
         },
         "responses": {
           "200": {
-            "description": "",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -146,7 +146,7 @@
             }
           },
           "400": {
-            "description": "",
+            "description": "Bad Request",
             "content": {
               "application/json": {
                 "schema": {
@@ -156,7 +156,7 @@
             }
           },
           "404": {
-            "description": "",
+            "description": "Not Found",
             "content": {
               "application/json": {
                 "schema": {
@@ -11121,22 +11121,22 @@
           "limits": {
             "oneOf": [
               {
-                "type": "null"
-              },
-              {
                 "$ref": "#/components/schemas/LimitsDto",
                 "description": "Default: the same limits as an invite."
+              },
+              {
+                "type": "null"
               }
             ]
           },
           "permissions": {
             "oneOf": [
               {
-                "type": "null"
-              },
-              {
                 "$ref": "#/components/schemas/PermissionsDto",
                 "description": "Default: none, as for an invite."
+              },
+              {
+                "type": "null"
               }
             ]
           }
@@ -15234,20 +15234,20 @@
           "limits": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/LimitsDto"
               },
               {
-                "$ref": "#/components/schemas/LimitsDto"
+                "type": "null"
               }
             ]
           },
           "permissions": {
             "oneOf": [
               {
-                "type": "null"
+                "$ref": "#/components/schemas/PermissionsDto"
               },
               {
-                "$ref": "#/components/schemas/PermissionsDto"
+                "type": "null"
               }
             ]
           }

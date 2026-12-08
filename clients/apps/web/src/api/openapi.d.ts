@@ -3444,8 +3444,8 @@ export interface components {
             email: string;
             /** @description Libraries of the account this entry makes (empty: none, unless `all_libraries`). */
             library_ids?: number[];
-            limits?: null | components["schemas"]["LimitsDto"];
-            permissions?: null | components["schemas"]["PermissionsDto"];
+            limits?: components["schemas"]["LimitsDto"] | null;
+            permissions?: components["schemas"]["PermissionsDto"] | null;
         };
         CreateArrServer: {
             api_key: string;
@@ -4797,8 +4797,8 @@ export interface components {
         PatchAllowedEmailBody: {
             all_libraries?: boolean | null;
             library_ids?: number[] | null;
-            limits?: null | components["schemas"]["LimitsDto"];
-            permissions?: null | components["schemas"]["PermissionsDto"];
+            limits?: components["schemas"]["LimitsDto"] | null;
+            permissions?: components["schemas"]["PermissionsDto"] | null;
         };
         PatchOidcProviderBody: {
             client_id?: string | null;
@@ -6327,6 +6327,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6350,6 +6351,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Created */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -6358,6 +6360,7 @@ export interface operations {
                     "application/json": components["schemas"]["AllowedEmailDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6366,6 +6369,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6395,6 +6399,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -6421,6 +6426,7 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6429,6 +6435,7 @@ export interface operations {
                     "application/json": components["schemas"]["AllowedEmailDto"];
                 };
             };
+            /** @description Bad Request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6437,6 +6444,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description Not Found */
             404: {
                 headers: {
                     [name: string]: unknown;
