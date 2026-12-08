@@ -168,9 +168,18 @@ stopped.
 
 **Add Google or Microsoft sign-in (#149)**
 In the provider's console, create a web OAuth client with the redirect URI `https://reel.rafikii.co/api/v1/auth/oidc/callback`.
-Google: keep the app in **testing** with the household listed as test users. Microsoft: choose **personal Microsoft accounts
-only**. Then Settings → Sign-in providers → add it from the LAN or Tailscale, and have each person link it in Settings →
-Account. The client secret is stored encrypted and can't be read back.
+Google is set up (2026-12-08): Google Cloud project *Reel Sign-in* (`reel-sign-in`, the owner's Google account), Google Auth
+Platform app *Reel*, External, **In production** with only `openid email`, home page `https://reel.rafikii.co` and privacy
+policy `https://reel.rafikii.co/privacy`. Adding a logo or a scope would need Google's verification. Any Google account can
+reach the sign-in; Reel lets in only linked accounts and the allowed-email list. Microsoft: choose **personal Microsoft
+accounts only**. Then Settings → Sign-in providers → add it from the LAN or Tailscale, and have each person link it in Settings →
+Account. The client secret is stored encrypted and can't be read back; a new one is made in the provider's console.
+
+**Let someone in by email (#502)**
+Settings → Users & invites → Allowed emails → Add email, with their libraries and limits. They sign in with Google, or with
+*Continue with email* (WorkOS), using that address; the account is made then. For WorkOS, turn on **This provider verifies
+emails** under Sign-in providers if its sign-ins are refused (its ID tokens may omit `email_verified`). Remove the email to
+sign them out everywhere and block them; their account stays under Users (delete it there if wanted).
 
 **Logs**
 ```sh
