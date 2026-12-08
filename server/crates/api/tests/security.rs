@@ -1039,6 +1039,7 @@ fn client_supplied_device_profiles_cannot_force_a_hevc_encode_for_non_admins() {
         limits: Default::default(),
         perms: reel_auth::Permissions::all(),
         all_libraries: false,
+        allowed_email: None,
         admin_powers: true,
     };
     let mut p = reel_playback::DeviceProfile::preset("tizen").unwrap();

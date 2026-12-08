@@ -1043,12 +1043,16 @@ pub struct UserDto {
     pub library_ids: Vec<i64>,
     /// Sees every library, including ones added later (`library_ids` is then empty).
     pub all_libraries: bool,
+    /// The allowed-list email this account was made from (#502); it can only sign in while
+    /// that email is listed.
+    pub allowed_email: Option<String>,
 }
 
 async fn user_dto(st: &AppState, u: User) -> ApiResult<UserDto> {
     Ok(UserDto {
         library_ids: st.auth.library_ids(u.id).await?,
         all_libraries: u.all_libraries,
+        allowed_email: u.allowed_email,
         id: u.id,
         username: u.username,
         role: u.role.into(),
