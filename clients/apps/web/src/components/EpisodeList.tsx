@@ -5,6 +5,7 @@ import { playHref } from "../lib/links";
 import { TV } from "../lib/mode";
 import { EpisodeMark } from "./EpisodeMark";
 import { EpisodeStill } from "./EpisodeStill";
+import { episodeStill } from "../lib/episodeStill";
 import { TcEpisodes } from "./TvTitleCard";
 
 /** Children are summaries without an overview: fetch synopses as rows appear, a few at a time. */
@@ -109,7 +110,7 @@ function EpisodeRow(props: { ep: ItemSummary; index: number; next: boolean; seri
         aria-label={`Episode ${props.index}: ${props.ep.title}${played() ? ", watched" : ""}`}
       >
         <span class="eprow__index" aria-hidden="true">{props.index}</span>
-        <EpisodeStill src={props.ep.backdrop_url} series={props.series} played={played()} progress={p()} />
+        <EpisodeStill src={episodeStill(props.ep)} series={props.series} played={played()} progress={p()} />
         <div class="eprow__body">
           <p class="eprow__line">
             <span class="eprow__title">{props.ep.title}</span>
