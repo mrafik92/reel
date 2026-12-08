@@ -39,7 +39,14 @@ export function PosterMarks(props: { title: FeedTitle }): JSX.Element {
       <Show when={props.title.source === "iptv"}>
         <span class="fmark">IPTV</span>
       </Show>
-      <Show when={posterBadge(props.title)}>
+      <Show
+        when={posterBadge(props.title)}
+        fallback={
+          <Show when={props.title.note}>
+            <span class="fchip fchip--note">{props.title.note}</span>
+          </Show>
+        }
+      >
         {(b) => (
           <span class="fchip">
             <span class="fchip__rank" aria-hidden="true">10</span>

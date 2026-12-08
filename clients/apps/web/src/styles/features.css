@@ -461,6 +461,14 @@ button.rail__link {
   padding-left: var(--gutter);
   padding-right: var(--gutter);
 }
+/* Discover on TV (#504): Home's row engine takes the screen under the top bar, as on Home. */
+html.tv .discover--tv {
+  height: 100vh;
+  overflow: hidden;
+}
+html.tv .discover--tv > .page-head {
+  display: none;
+}
 /* "Search everything", drawn as a search field: beside the title, full width under it on phones. */
 .dsearch {
   display: flex;

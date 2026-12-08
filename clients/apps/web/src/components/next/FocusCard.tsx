@@ -86,6 +86,10 @@ export function FocusCard(props: { slot: Accessor<TvSlot | null>; moving: Access
         {(t) => (
           <>
             <span class="fcard__scrim" aria-hidden="true" />
+            {/* The poster's IPTV mark stays when it grows into the focus card (#504). */}
+            <Show when={t().source === "iptv"}>
+              <span class="fmark fcard__iptv">IPTV</span>
+            </Show>
             <TitleMark title={t()} logoShown={logoFor() === t().key} logo={(el) => (logo = el)} class="fcard__mark" />
             {/* Continue watching (#456): the episode instead of the tagline, the time left instead of the badge. */}
             <Show

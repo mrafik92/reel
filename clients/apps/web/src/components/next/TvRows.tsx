@@ -80,6 +80,12 @@ export interface TvRowsProps {
    * elsewhere (a category page returns to Home).
    */
   backToTop?: boolean;
+  /**
+   * OK on a title opens this instead of following the title's link (Discover's menu, #504). The frame
+   * is the anchor to place it by; while `holding()` the row stays expanded although focus left it.
+   */
+  onOpen?: (t: FeedTitle, frame: HTMLElement) => void;
+  holding?: () => boolean;
 }
 
 export function TvRows(props: TvRowsProps): JSX.Element {
@@ -213,6 +219,14 @@ export function TvRows(props: TvRowsProps): JSX.Element {
       const a = bb!.actions()[bb!.action()];
       if (a) bb!.run(a.id);
       return;
+    }
+    if (props.onOpen && (e.key === "Enter" || e.keyCode === 13)) {
+      const c = current();
+      if (c?.kind === "title") {
+        e.preventDefault();
+        props.onOpen(c.title, frame);
+        return;
+      }
     }
     const dir = DIRS[e.key] ?? CODES[e.keyCode];
     if (!dir) return;
@@ -366,8 +380,14 @@ export function TvRows(props: TvRowsProps): JSX.Element {
         onKeyDown={onKeyDown}
         onKeyUp={keyUp}
         onFocus={() => setInside(true)}
+        onClick={(e) => {
+          const c = current();
+          if (!props.onOpen || c?.kind !== "title") return;
+          e.preventDefault();
+          props.onOpen(c.title, frame);
+        }}
         onBlur={() => {
-          setInside(false);
+          if (!props.holding?.()) setInside(false);
           keyUp();
         }}
       >
