@@ -2,9 +2,7 @@ import { createResource, Show, type JSX } from "solid-js";
 import { Icon } from "@reel/ui";
 import { vod, type VodId, type VodKind } from "../../api/vod";
 import { CategoryLabel } from "./Categories";
-import { TitleSheet } from "../TitleSheet";
-import { TvTitleSkeleton } from "../TvTitleCard";
-import { TV } from "../../lib/mode";
+import { TitlePageSkeleton } from "../TitlePage";
 import "../../styles/vod.css";
 
 /** "IPTV · Film · AR | Egyptian Movies" — where this title comes from. */
@@ -37,21 +35,5 @@ export function VodFineprint(props: { local?: boolean }): JSX.Element {
 }
 
 export function VodSkeleton(): JSX.Element {
-  if (TV) return <TvTitleSkeleton />;
-  return (
-    <TitleSheet head={
-      <div aria-busy="true" aria-label="Loading">
-        <span class="skel skel--title" />
-        <span class="skel skel--text" style={{ width: "14rem", height: "3.25rem" }} />
-      </div>
-    }>
-      <section class="tinfo">
-        <div class="tinfo__main">
-          <span class="skel skel--text" style={{ width: "60%" }} />
-          <span class="skel skel--text" style={{ width: "90%" }} />
-          <span class="skel skel--text" style={{ width: "80%" }} />
-        </div>
-      </section>
-    </TitleSheet>
-  );
+  return <TitlePageSkeleton />;
 }

@@ -76,7 +76,6 @@ h1, h2, h3, p {
 /* Artwork edges (#301): the same hairline as the poster tiles (.card__frame::after in ui.css), so
    dark art keeps its shape on the dark page. */
 .eprow__still::after,
-.dsheet__poster::after,
 .req__poster::after,
 .person__photo::after,
 .person-head__photo.img::after {
@@ -1048,157 +1047,6 @@ html[data-input="key"] .seeall:focus .seeall__icon {
   margin: 0 0 1.4rem var(--card-gap);
 }
 
-/* ---------- Title page: a glass sheet over the title's own art ------------ */
-.title-ambient {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100vh;
-  z-index: -1;
-  pointer-events: none;
-}
-.title-ambient__art {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: transparent;
-  opacity: 0.6;
-}
-.title-ambient__fade {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(180deg, rgba(var(--bg-rgb), 0.25) 0%, rgba(var(--bg-rgb), 0.55) 55%, var(--bg) 100%);
-}
-.page.detail {
-  isolation: isolate;
-}
-/* The empty space around the sheet: a click on it closes the title page (#373). flow-root keeps the
-   sheet's margins inside this box, so the space above and below the sheet counts as well. */
-.tsheet-wrap {
-  display: flow-root;
-  /* The page adds 4rem under it; together they fill a short page without adding a scrollbar. */
-  min-height: calc(100vh - 4rem);
-}
-.tsheet {
-  --gutter: 2.75rem;
-  position: relative;
-  max-width: 58rem;
-  margin: calc(var(--topbar-h) + 2rem) auto 4rem;
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow-lift);
-  animation: rise-in 320ms var(--ease-out) both;
-}
-/* The sheet sits on art that is already stretched and dimmed, so it can be the most see-through. */
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  html:not(.tv) .tsheet {
-    background: var(--glass);
-  }
-}
-/* The pop-over (#173): the same sheet over the dimmed page it was opened from. It scrolls by itself,
-   so the page under it keeps its scroll position. Only opacity and transform animate; no blur on TV. */
-.tpop {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 80;
-}
-.tpop__scrim {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(var(--bg-rgb), 0.82);
-  animation: fade-in 200ms var(--ease) both;
-}
-.tpop__scroll {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow-x: hidden;
-  overflow-y: auto;
-  /* Scrolling past either end never moves the page underneath. */
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-}
-/* A pixel taller than the screen, so even a short title is a scroller and the wheel stays here. */
-.tpop .page.detail {
-  min-height: calc(100% + 1px);
-}
-/* The top bar is under the pop-over, so the sheet needn't clear it. Over a busy page rather than its
-   own dimmed art, the sheet is opaque without blur (TV), and the denser glass with it. */
-.tpop .tsheet {
-  margin-top: 2.5rem;
-  background: var(--bg-1);
-}
-@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-  html:not(.tv) .tpop .tsheet {
-    background: var(--glass-raised);
-  }
-}
-.tsheet__close {
-  position: absolute;
-  top: 0.9rem;
-  right: 0.9rem;
-  z-index: 3;
-  width: 2.4rem;
-  height: 2.4rem;
-  font-size: 1.15rem;
-}
-.tsheet__top {
-  position: relative;
-  height: 32.6rem;
-  max-height: 60vh;
-  border-radius: var(--radius-l) var(--radius-l) 0 0;
-  overflow: hidden;
-}
-.tsheet__art {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: transparent;
-  -webkit-mask-image: linear-gradient(180deg, #000 48%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 48%, transparent 100%);
-}
-/* TV: a plain gradient instead of a mask, which is costly on its GPUs. */
-html.tv .tsheet__art {
-  -webkit-mask-image: none;
-  mask-image: none;
-}
-html.tv .tsheet__top::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 60%;
-  background: linear-gradient(0deg, rgba(var(--bg-1-rgb), 0.95) 0%, rgba(var(--bg-1-rgb), 0) 100%);
-}
-.tsheet__head {
-  position: absolute;
-  left: var(--gutter);
-  right: var(--gutter);
-  bottom: 1.6rem;
-  z-index: 1;
-}
-.tsheet__actions {
-  margin-top: 1.1rem;
-}
-.tsheet__actions > * {
-  margin: 0 0.7rem 0 0;
-}
 .tact {
   display: inline-flex;
   flex-direction: column;
@@ -1230,82 +1078,6 @@ html[data-input="key"] .tact:focus .iconbtn--ring {
 .tact[aria-pressed="true"] .iconbtn--ring {
   border-color: var(--ink);
 }
-.tinfo {
-  display: grid;
-  grid-template-columns: 2fr 1fr;
-  grid-gap: 2rem;
-  padding: 0.6rem var(--gutter) 1.8rem;
-}
-.tinfo__main,
-.tinfo__side {
-  min-width: 0;
-}
-.tinfo .meta {
-  font-size: 0.95rem;
-}
-.tinfo .meta > * {
-  margin-right: 0.65rem;
-}
-.tinfo .meta .tag {
-  margin: 0 0.4rem 0 0;
-  padding: 0.1rem 0.35rem;
-  background: transparent;
-  font-size: 0.7rem;
-}
-.tinfo__selects {
-  display: flex;
-  flex-wrap: wrap;
-  margin-top: 1rem;
-}
-.tinfo__selects > * {
-  margin: 0 0.5rem 0.5rem 0;
-}
-.tinfo__line {
-  margin-bottom: 0.6rem;
-  color: var(--ink);
-  font: 400 0.9rem/1.5 var(--font-body);
-}
-.tinfo__key {
-  color: var(--ink-3);
-}
-.tinfo__link {
-  color: var(--ink);
-  text-decoration: none;
-}
-.tinfo__link:hover,
-.tinfo__link:focus {
-  text-decoration: underline;
-}
-.tinfo__more {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink-3);
-  font: italic 400 0.9rem/1.5 var(--font-body);
-  cursor: pointer;
-}
-.tinfo__more:hover,
-.tinfo__more:focus {
-  color: var(--ink);
-  text-decoration: underline;
-}
-.tepisodes {
-  padding: 0 var(--gutter) 1.6rem;
-}
-.tepisodes__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.7rem;
-}
-.tepisodes__head .section-title {
-  margin: 0;
-  font-size: 1.45rem;
-}
-.season-single {
-  color: var(--ink-2);
-  font: 700 1rem/1.2 var(--font-body);
-}
 .btn--dropdown,
 html[data-input="pointer"] .btn--dropdown:focus:not(:hover) {
   border: 1px solid rgba(var(--ink-rgb), 0.7);
@@ -1323,95 +1095,133 @@ html[data-input="pointer"] .btn--dropdown:focus:not(:hover) {
 .btn--dropdown .icon {
   font-size: 1.05rem;
 }
-.tabout {
-  padding: 0.4rem var(--gutter) 1.4rem;
-}
-.tsheet .row--cast {
-  margin-bottom: 1rem;
-}
-.tsheet .tech {
-  padding: 0.4rem var(--gutter) 2rem;
-}
 
-/* ---------- Title card on TV (#424, design doc §3.9): picture left, information right ----------
-   Sizes come from TITLE_CARD in lib/titleCard.ts, set on .tcard as --tc-* variables. The left column
-   never moves; the right column's content moves by transform only (TvTitleCard). No blur, no mask. */
-.tcard-layer {
+/* ---------- Title page (#481, design doc §3.9) ------------------------------------------------
+   One full-screen page for every title, on every screen: the picture at the top right fading into
+   the page, the header, the synopsis and a wheel of four options, then the rows. No card, no
+   columns, no dividing line. TV (.tpage--stage) is a fixed stage the remote moves by transform;
+   desktop and phones (.tpage--flow) scroll it. Sizes match TITLE_PAGE in lib/titleCard.ts. No blur,
+   no mask, no flex gap (Chromium 68). */
+.page.detail {
+  z-index: auto;
+  padding: 0;
+}
+/* The pop-over (#173): the title page covers the page it was opened from, which keeps its scroll
+   position. Only opacity animates. */
+.tpop {
   position: fixed;
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
   z-index: 80;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
-/* A title route opened directly: the card covers the top bar like the pop-over, over the title's
-   own dimmed art. The page must not be a stacking context under the bar for that. */
-html.tv .page.detail {
-  z-index: auto;
-  isolation: auto;
+.tpop__scrim {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(var(--bg-rgb), 0.82);
+  animation: fade-in 200ms var(--ease) both;
 }
-.tcard-layer--page {
-  background: var(--bg);
-}
-.tcard-layer__ambient {
-  z-index: -1;
-}
-.tcard {
-  position: relative;
-  display: flex;
-  width: var(--tc-w);
-  height: var(--tc-h);
-  max-height: 91vh;
-  border-radius: var(--radius-l);
-  background: var(--bg-1);
-  box-shadow: var(--shadow-lift);
-  overflow: hidden;
-  animation: rise-in 320ms var(--ease-out) both;
-}
-.tcard__left {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  flex: 0 0 var(--tc-left);
-  width: var(--tc-left);
+.tpop__scroll {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
   height: 100%;
   overflow: hidden;
 }
-/* The picture: 16:9 at the column's width, fading into the column (a gradient, not a mask). */
-.tcard__art {
+/* Discover's title (#481): the same page, over Discover. */
+.dsheet-host {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 85;
+}
+
+.tpage {
+  --tp-x: 4rem;
+  --tp-w: 38rem;
+  --tp-row-h: 2.6rem;
+  --tp-gap: 0.5rem;
+  --tp-step: 3.1rem;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 70;
+  background: var(--bg);
+  color: var(--ink);
+  animation: fade-in 200ms var(--ease) both;
+}
+.tpage--stage {
+  --tp-x: 5rem;
+  --tp-w: 34rem;
+  overflow: hidden;
+}
+.tpage--flow {
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 4rem;
+}
+
+/* The picture: top right, fading into the page on the left and at the bottom (gradients, no mask). */
+.tpage__art {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 72%;
+  height: 40.5vw;
+  max-height: 92vh;
+  background: var(--bg);
+  pointer-events: none;
+}
+.tpage--stage .tpage__art {
+  width: 55.4rem;
+  height: 31.2rem;
+  max-height: none;
+}
+.tpage__img {
   position: absolute;
   top: 0;
   left: 0;
   width: 100%;
-  height: calc(var(--tc-left) * 0.5625);
-  background: var(--bg-2);
+  height: 100%;
 }
-.tcard__left::after {
-  content: "";
+.tpage__fade {
   position: absolute;
   top: 0;
-  left: 0;
-  width: 100%;
-  height: calc(var(--tc-left) * 0.5625 + 1px);
-  background: linear-gradient(0deg, var(--bg-1) 0%, rgba(var(--bg-1-rgb), 0.85) 18%, rgba(var(--bg-1-rgb), 0) 62%);
+  left: -1px;
+  right: 0;
+  bottom: -1px;
+  background:
+    linear-gradient(90deg, var(--bg) 0%, rgba(var(--bg-rgb), 0.92) 14%, rgba(var(--bg-rgb), 0.55) 34%, rgba(var(--bg-rgb), 0) 60%),
+    linear-gradient(0deg, var(--bg) 0%, rgba(var(--bg-rgb), 0.7) 22%, rgba(var(--bg-rgb), 0) 52%);
 }
-/* The information starts over the picture's faded lower part; with many actions it starts higher
-   (the spacer shrinks), so nothing is cut off and nothing scrolls. */
-.tcard__left::before {
-  content: "";
-  flex: 0 1 14.6rem;
-  min-height: 8rem;
-}
-.tcard__info {
+
+/* The header: never moves on TV. */
+.tpage__head,
+.tpage__hero {
   position: relative;
-  z-index: 1;
-  flex: none;
-  padding: 0 var(--tc-pad-x) 1.4rem;
+  z-index: 2;
+  width: var(--tp-w);
+  max-width: calc(100% - 2 * var(--tp-x));
+  margin-left: var(--tp-x);
 }
-.tcard__eyebrow .eyebrow {
+.tpage--stage .tpage__head {
+  padding-top: 4rem;
+}
+.tpage--flow .tpage__head {
+  padding-top: 20vh;
+}
+.tpage__eyebrow .eyebrow {
   display: flex;
   align-items: center;
   margin: 0;
@@ -1421,11 +1231,11 @@ html.tv .page.detail {
   letter-spacing: 0.12em;
   color: var(--ink-2);
 }
-.tcard__eyebrow .eyebrow > * {
+.tpage__eyebrow .eyebrow > * {
   flex: none;
   margin-right: 0.8rem;
 }
-.tcard__eyebrow .veyebrow__cat {
+.tpage__eyebrow .veyebrow__cat {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -1437,149 +1247,343 @@ html.tv .page.detail {
   background: rgba(var(--ink-rgb), 0.12);
   color: var(--ink);
 }
-.tcard__title {
+.tpage__mark {
+  position: relative;
+  margin: 0.7rem 0 0;
+  font: 800 3rem/1.05 var(--font-display);
+  letter-spacing: -0.02em;
+}
+.tpage__name {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
-  margin: 0.55rem 0 0;
   overflow: hidden;
-  font: 800 2.5rem/1.08 var(--font-display);
-  letter-spacing: -0.02em;
+  unicode-bidi: plaintext;
+  text-align: left;
+  text-shadow: 0 0.1rem 1.2rem rgba(0, 0, 0, 0.5);
+}
+.tpage__name--m {
+  font-size: 2.4rem;
+}
+.tpage__name--s {
+  font-size: 1.9rem;
+}
+.tpage__name.is-hidden {
+  display: none;
+}
+/* The logo art takes the title's place once it has loaded; until then it is invisible. */
+.tpage__logo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  height: 6.25rem;
+  max-width: 26rem;
+  object-fit: contain;
+  object-position: left bottom;
+  opacity: 0;
+}
+.tpage__logo.is-on {
+  position: static;
+  opacity: 1;
+}
+.tpage--flow .tpage__logo {
+  height: 5.5rem;
+  max-width: 24rem;
+}
+.tpage__meta .meta {
+  margin: 0.7rem 0 0;
+  font-size: 1.02rem;
+  line-height: 1.5;
+}
+.tpage__meta .meta > * {
+  margin-right: 0.9rem;
+}
+.tpage__meta .meta .tag {
+  margin: 0 0.4rem 0 0;
+  padding: 0.1rem 0.35rem;
+  background: transparent;
+  font-size: 0.72rem;
+}
+.tpage__ratings .ratings {
+  margin: 0.6rem 0 0;
+}
+.tpage__ratings .rating {
+  margin-bottom: 0;
+}
+/* TV: one line of rating chips; the ones that don't fit wrap onto a hidden second line. */
+.tpage--stage .tpage__ratings .ratings {
+  height: 2.1rem;
+  overflow: hidden;
+}
+
+/* Under the header: notes, the synopsis and the wheel. On TV the rows slide over them. */
+.tpage__hero {
+  margin-top: 1.1rem;
+}
+.tpage--stage .tpage__hero {
+  transition: opacity 240ms var(--ease);
+}
+.tpage--stage.is-rows .tpage__hero {
+  opacity: 0;
+  pointer-events: none;
+}
+.tpage__notes > * {
+  margin: 0 0 0.7rem;
+}
+.tpage__notes .vlib {
+  max-width: none;
+  margin: 0 0 0.7rem;
+}
+.tpage__notes .detail__activity {
+  margin: 0 0 0.7rem;
+}
+.tpage__notes .dsheet__progress {
+  margin: 0 0 0.7rem;
+}
+.tpage__syn {
+  margin: 0;
+  color: rgba(var(--ink-rgb), 0.9);
+  font: 400 1.12rem/1.5 var(--font-body);
   unicode-bidi: plaintext;
   text-align: left;
 }
-.tcard__title--m {
-  font-size: 2rem;
-}
-.tcard__title--s {
-  font-size: 1.6rem;
-}
-.tcard__meta .meta {
-  margin: 0.45rem 0 0;
-  font-size: 0.98rem;
-  line-height: 1.5;
-}
-.tcard__meta .meta > * {
-  margin-right: 0.9rem;
-}
-/* One line of rating chips: the ones that don't fit wrap onto a second line, which is hidden. */
-.tcard__ratings .ratings {
-  height: 2.1rem;
-  margin: 0.6rem 0 0;
+.tpage--stage .tpage__syn {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.tcard__ratings .rating {
-  margin-bottom: 0;
+
+/* The wheel (lib/titleWheel.ts): four options in view, the track moves by transform. The window's
+   padding leaves room for the focused option's shadow; its height ends exactly where the fifth
+   option would start, so no part of a hidden option shows. */
+.tpage__wheel {
+  position: relative;
+  margin-top: 1.3rem;
 }
-.tcard__play {
-  margin-top: 1rem;
+.tpage__window {
+  position: relative;
+  height: calc(var(--tp-visible) * var(--tp-step) - var(--tp-gap) + 1rem);
+  margin: -0.5rem;
+  padding: 0.5rem;
+  overflow: hidden;
 }
-.tcard__play > .btn {
+.tpage__track {
+  position: relative;
+  width: 27rem;
+  max-width: 100%;
+}
+.tpage__play,
+.tpage__acts {
+  display: block;
+}
+.tpage__play > .note {
+  margin: 0 0 var(--tp-gap);
+}
+.tpage__track .btn,
+.tpage__track .tact {
   display: flex;
-  justify-content: center;
-  width: 100%;
-  height: 2.9rem;
-}
-.tcard__play > .note {
-  margin: 0;
-}
-html[data-input="key"] .tcard__play > .btn:focus {
-  transform: none;
-}
-/* The other actions: labelled buttons in rows of three (TITLE_CARD.perRow). */
-.tcard__acts {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  grid-gap: 0.55rem;
-  margin-top: 0.6rem;
-}
-.tcard__acts > * {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  height: 2.5rem;
-  margin: 0;
-  padding: 0 0.4rem;
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--btn-2);
-  color: var(--ink);
-  font: 700 0.78rem/1.1 var(--font-body);
-  text-align: center;
-  white-space: normal;
-  text-decoration: none;
-}
-.tcard__acts > * > * + * {
-  margin-left: 0.35rem;
-}
-.tcard__acts > .tact {
   flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  height: var(--tp-row-h);
+  margin: 0 0 var(--tp-gap);
+  padding: 0 1.1rem;
+  border: 0;
+  border-radius: 1.3rem;
+  background: transparent;
+  color: var(--ink);
+  font: 600 1.12rem/1.1 var(--font-body);
+  text-align: left;
+  white-space: nowrap;
+  box-shadow: none;
+  transform: none;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), opacity var(--t) var(--ease);
 }
-.tcard__acts .btn__aside {
-  display: none;
-}
-.tcard__acts > :not([aria-pressed]) .icon {
-  display: none;
-}
-.tcard__acts .tact .iconbtn--ring {
+.tpage__track .btn > *,
+.tpage__track .tact > * {
   flex: none;
+}
+.tpage__track .btn > * + *,
+.tpage__track .tact > * + * {
+  margin-left: 0.8rem;
+}
+.tpage__track .btn > span:not(.icon),
+.tpage__track .tact__label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tpage__track .icon {
+  font-size: 1.3rem;
+}
+.tpage__track .tact .iconbtn--ring {
   width: auto;
   height: auto;
   border: 0;
   background: none;
   color: inherit;
-  font-size: 1rem;
+  font-size: 1.3rem;
   box-shadow: none;
   transform: none;
 }
-.tcard__acts .tact:not([aria-pressed]) .iconbtn--ring {
-  display: none;
-}
-.tcard__acts .tact__label {
+.tpage__track .tact__label {
   display: inline;
 }
-.tcard__acts .libreq__ring {
-  flex: none;
+.tpage__track .btn__aside {
+  flex: 0 1 auto;
+  margin-left: auto;
+  padding-left: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.82rem;
+  font-weight: 500;
 }
-html[data-input="key"] .tcard__acts > :focus {
-  background: var(--ink);
-  color: var(--on-light);
-  box-shadow: var(--focus-ring);
+.tpage__track .is-dim {
+  opacity: 0.45;
+}
+.tpage__track [aria-disabled="true"],
+.tpage__track .is-disabled {
+  opacity: 0.55;
+}
+.tpage__track .btn:hover,
+.tpage__track .tact:hover,
+html[data-input="pointer"] .tpage__track .btn:focus:hover {
+  background: rgba(var(--ink-rgb), 0.12);
+  color: var(--ink);
   transform: none;
 }
-html[data-input="key"] .tcard__acts .tact:focus .iconbtn--ring {
+html[data-input="pointer"] .tpage__track .btn:focus:not(:hover) {
+  background: transparent;
+  color: var(--ink);
+  transform: none;
+}
+/* The highlighted option: a white pill. */
+html[data-input="key"] .tpage__track .btn:focus,
+html[data-input="key"] .tpage__track .tact:focus {
+  background: var(--ink);
+  color: var(--on-light);
+  box-shadow: 0 0.35rem 1.25rem rgba(0, 0, 0, 0.45);
+  opacity: 1;
+}
+html[data-input="key"] .tpage__track .tact:focus .iconbtn--ring {
+  border: 0;
   background: none;
   color: inherit;
   box-shadow: none;
   transform: none;
 }
-.tcard__acts > [aria-disabled="true"] {
-  opacity: 0.55;
+/* Desktop and phones: Play stays white and a request stays in the accent colour, as on any page. */
+.tpage--flow .tpage__track .btn--primary,
+html[data-input="pointer"] .tpage--flow .tpage__track .btn--primary:focus:not(:hover) {
+  background: var(--ink);
+  color: var(--on-light);
+}
+.tpage--flow .tpage__track .btn--primary:hover {
+  background: rgba(var(--ink-rgb), 0.8);
+  color: var(--on-light);
+}
+.tpage--flow .tpage__track .btn--accent,
+html[data-input="pointer"] .tpage--flow .tpage__track .btn--accent:focus:not(:hover) {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.tpage--flow .tpage__track .btn--accent:hover {
+  background: var(--accent-hover);
+  color: var(--accent-ink);
+}
+/* Options above and below the window. On TV a hint; with a mouse, round buttons beside the wheel. */
+.tpage__turn {
+  position: absolute;
+  left: 1.1rem;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: 600 0.85rem/1 var(--font-body);
+  cursor: pointer;
+}
+.tpage__turn .icon {
+  font-size: 1.4rem;
+}
+.tpage__turn span {
+  margin-left: 0.4rem;
+  color: var(--ink-3);
+}
+.tpage__turn--up {
+  top: -1.7rem;
+}
+.tpage__turn--down {
+  top: calc(var(--tp-visible, 4) * var(--tp-step) + 0.1rem);
+}
+.tpage--flow .tpage__turn {
+  left: 28.2rem;
+  justify-content: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  background: rgba(var(--ink-rgb), 0.14);
+  color: var(--ink);
+}
+.tpage--flow .tpage__turn:hover {
+  background: rgba(var(--ink-rgb), 0.24);
+}
+.tpage--flow .tpage__turn--up {
+  top: 1.6rem;
+}
+.tpage--flow .tpage__turn--down {
+  top: 4.6rem;
+}
+.tpage--flow .tpage__turn span {
+  display: none;
 }
 
-.tcard__right {
+/* The rows. TV: placed under the header (--tp-rows-top), pushed down to peek at the bottom
+   (--tp-peek) until the remote goes down into them; the content moves by transform. */
+.tpage__rows {
   position: relative;
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 100%;
+  z-index: 3;
+}
+.tpage--stage .tpage__rows {
+  position: absolute;
+  top: var(--tp-rows-top, 62%);
+  left: 0;
+  right: 0;
+  bottom: 0;
   overflow: hidden;
-  border-left: 1px solid var(--line);
+  transform: translateY(var(--tp-peek, 0));
+  transition: transform 360ms var(--ease-out);
 }
-.tcard__content {
+.tpage--stage.is-rows .tpage__rows {
+  transform: none;
+}
+.tpage--flow .tpage__rows {
+  margin-top: 2.8rem;
+}
+.tpage__content {
   position: relative;
-  padding: var(--tc-pad-y) 2.5rem;
+  padding: 0.5rem var(--tp-x) 3rem;
 }
-.tcard__heading {
-  margin: 0 0 0.7rem;
+.tcard__heading,
+.tpage .reviews .section-title {
+  margin: 0 0 0.8rem;
   font: 800 1.3rem/1.2 var(--font-display);
 }
-.tcard__section {
-  margin-bottom: 1.2rem;
+.tcard__section,
+.tpage .reviews {
+  margin-bottom: 1.6rem;
+  padding: 0;
 }
-/* A block of text that is a focus stop of its own (the overview, the details). */
+/* A block of text that is a focus stop of its own (the details). */
 .tcard__text {
   display: block;
+  max-width: 60rem;
   margin: -0.6rem -0.8rem 1rem;
   padding: 0.6rem 0.8rem;
   border-radius: var(--radius);
@@ -1591,38 +1595,31 @@ html[data-input="key"] .tcard__text:focus {
 .tcard__text > :first-child {
   margin-top: 0;
 }
-.tcard .detail__overview {
-  font: 400 1.12rem/1.6 var(--font-body);
-}
-.tcard .detail__overview[dir="auto"] {
-  unicode-bidi: plaintext;
-  text-align: left;
-}
-.tcard .vcredit {
+.tpage .vcredit {
   margin-top: 0.5rem;
   font-size: 1rem;
 }
-.tcard .vlib {
-  max-width: none;
-}
-.tcard .detail__activity {
-  margin-top: 0;
-}
-.tcard .tinfo__selects {
-  margin: 0 0 1.2rem;
-}
-.tcard__addseasons {
-  margin-bottom: 1rem;
+.tpage .tech__file {
+  margin-bottom: 0.7rem;
 }
 .tcard__addseasons .dsheet__seasons {
   margin: 0;
 }
-/* A line wider than the column: its track slides; the padding leaves room for focus rings. */
+/* A line wider than the page: TV slides its track, desktop and phones scroll it. It runs to the
+   screen's right edge; the padding leaves room for focus rings. */
 .tcard__strip {
   position: relative;
-  margin: -0.5rem -0.5rem 0.4rem;
-  padding: 0.5rem;
+  margin: -0.5rem calc(-1 * var(--tp-x)) 0.4rem -0.5rem;
+  padding: 0.5rem calc(var(--tp-x) - 0.5rem) 0.5rem 0.5rem;
   overflow: hidden;
+}
+.tpage--flow .tcard__strip {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.tpage--flow .tcard__strip::-webkit-scrollbar {
+  display: none;
 }
 .tcard__track {
   position: relative;
@@ -1638,7 +1635,6 @@ html[data-input="key"] .tcard__text:focus {
   margin-bottom: 0.7rem;
 }
 .tcard__season {
-  margin: 0 0.6rem 0 0;
   height: 2.4rem;
   font-size: 0.95rem;
 }
@@ -1651,51 +1647,201 @@ html[data-input="key"] .tcard__text:focus {
   margin: 0 0 0.7rem;
   color: var(--ink-2);
   font: 700 1rem/1.2 var(--font-body);
+  unicode-bidi: plaintext;
+  text-align: left;
 }
-/* Episodes: fixed-height rows placed by index (episodeTop), so a long season is windowed. */
-.tcard__episodes {
-  position: relative;
+.tpage--stage .person {
+  --cast-w: 7.5rem;
 }
-.tcard__eprow {
+.reviews__strip .review {
+  width: 24rem;
+  white-space: normal;
+}
+
+/* Episodes (#481): wide cards. On TV they are placed by index (a long season is windowed); the
+   focused episode's details and its Mark watched button sit on the line under the row. */
+.tpage--stage .tpeps__track {
+  height: 11.6rem;
+}
+.tpage--stage .tpep {
   position: absolute;
-  left: 0;
-  right: 0;
-  height: var(--tc-ep-h);
-}
-.tcard__eprow > .epitem {
-  height: 100%;
-}
-.tcard__eprow .eprow {
-  height: 100%;
-  padding-top: 0.85rem;
-  padding-bottom: 0.85rem;
-  background: rgba(var(--ink-rgb), 0.05);
-}
-.tcard__eprow .eprow::before {
-  display: none;
-}
-.tcard__eprow .eprow.is-next {
-  background: var(--fill-row);
-}
-.tcard__cast .tcard__strip {
-  margin-bottom: 0;
-}
-.tcard .tech {
-  padding: 0;
-}
-.tcard .tech__file {
-  margin-bottom: 0.7rem;
-}
-.tcard .reviews--compact {
-  padding: 0 0 0.5rem;
-}
-.tcard .reviews .section-title {
-  margin: 0 0 0.7rem;
-  font: 800 1.3rem/1.2 var(--font-display);
-}
-.tcard__fine .vfine {
+  top: 0;
+  width: 15rem;
   margin: 0;
 }
+.tpage--flow .tpep {
+  width: 15rem;
+  margin: 0 1.1rem 0 0;
+}
+.tpep__card {
+  display: block;
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+}
+.tpep__card .eprow__still {
+  width: 100%;
+  height: 8.44rem;
+  border-radius: var(--radius);
+  transition: box-shadow var(--t-fast) var(--ease);
+}
+.tpep__title {
+  display: block;
+  margin-top: 0.55rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 700 1rem/1.3 var(--font-body);
+  unicode-bidi: plaintext;
+  text-align: left;
+}
+.tpep__time {
+  display: block;
+  margin-top: 0.1rem;
+  color: var(--ink-3);
+  font: 400 0.85rem/1.3 var(--font-body);
+}
+.tpep__card.is-watched .tpep__title {
+  color: var(--ink-2);
+}
+html[data-input="key"] .tpep__card:focus {
+  box-shadow: none;
+}
+html[data-input="key"] .tpep__card:focus .eprow__still {
+  box-shadow: var(--focus-ring);
+}
+html[data-input="key"] .tpep__card:focus .eprow__play {
+  opacity: 1;
+  transform: none;
+}
+@media (hover: hover) {
+  .tpep__card:hover .eprow__play {
+    opacity: 1;
+    transform: none;
+  }
+}
+.tpeps__info {
+  display: flex;
+  align-items: center;
+  min-height: 4.4rem;
+  margin: 0.3rem 0 0;
+}
+.tpeps__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 60rem;
+}
+.tpeps__line {
+  margin: 0;
+  color: var(--ink-2);
+  font: 400 1rem/1.4 var(--font-body);
+}
+.tpeps__line b {
+  color: var(--ink);
+  unicode-bidi: plaintext;
+}
+.tpeps__syn {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  margin: 0.25rem 0 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font: 400 0.95rem/1.45 var(--font-body);
+  unicode-bidi: plaintext;
+  text-align: left;
+}
+.tpeps__info .eprow__mark {
+  position: static;
+  flex: none;
+  margin-left: 1.5rem;
+  padding: 0 1rem 0 0;
+  transform: none;
+}
+/* Mark watched with its label (the episode details): a pill around the eye and the words. */
+.tact--labelled {
+  flex-direction: row;
+  border-radius: 1.4rem;
+}
+.tact--labelled .tact__label {
+  display: inline;
+  margin: 0 0 0 0.6rem;
+  color: var(--ink);
+  font: 600 0.95rem/1 var(--font-body);
+}
+html[data-input="key"] .tact--labelled:focus {
+  background: var(--fill-row);
+}
+
+/* The slim bar (desktop, phones): the title and Play once the header has scrolled away. */
+.tpage__bar {
+  position: -webkit-sticky;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  height: 3.6rem;
+  margin-bottom: -3.6rem;
+  padding: 0 1rem;
+  border-bottom: 1px solid var(--line);
+  background: rgba(var(--bg-rgb), 0.94);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t) var(--ease);
+}
+.tpage.is-scrolled .tpage__bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+.tpage__back,
+.tpage__bar-play {
+  width: 2.6rem;
+  height: 2.6rem;
+  font-size: 1.3rem;
+}
+.tpage__bar-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 0.8rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font: 700 1.05rem/1.2 var(--font-display);
+}
+.tpage__bar-play,
+html[data-input="pointer"] .tpage__bar-play:focus:not(:hover) {
+  background: var(--ink);
+  color: var(--on-light);
+}
+.tpage__close {
+  position: fixed;
+  top: 1rem;
+  right: 1.25rem;
+  z-index: 6;
+  width: 2.6rem;
+  height: 2.6rem;
+  font-size: 1.15rem;
+  transition: opacity var(--t) var(--ease);
+}
+.tpage.is-scrolled .tpage__close {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* While the title loads. */
+.tpage__skel-title {
+  width: 22rem;
+  max-width: 100%;
+}
+.tpage__skel-btn {
+  width: 20rem;
+  max-width: 100%;
+  height: 2.6rem;
+  margin-top: 1.4rem;
+  border-radius: 1.3rem;
+}
+
 
 .detail__title {
   margin: 0.3rem 0 0;
@@ -2362,63 +2508,123 @@ html.tv .player__fs {
   .detail__title {
     font-size: 2rem;
   }
-  /* Phone: no card chrome, the header stacks. */
-  html:not(.tv) .tsheet {
-    --gutter: 1.25rem;
-    margin: 0;
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    background: transparent;
+  /* Phone title page (#481): no wheel. The picture spans the width; Play and From the beginning are
+     full width, the other options a row of icons with their names. */
+  .tpage--flow {
+    --tp-x: 1.25rem;
   }
-  .tsheet__top {
-    height: auto;
+  .tpage--flow .tpage__art {
+    width: 100%;
+    height: 56.25vw;
     max-height: none;
-    padding-top: 56.25%;
-    border-radius: 0;
+  }
+  .tpage--flow .tpage__fade {
+    background: linear-gradient(0deg, var(--bg) 0%, rgba(var(--bg-rgb), 0.6) 30%, rgba(var(--bg-rgb), 0) 60%);
+  }
+  .tpage--flow .tpage__head {
+    width: auto;
+    padding-top: calc(56.25vw - 3rem);
+  }
+  .tpage--flow .tpage__hero {
+    width: auto;
+  }
+  .tpage--flow .tpage__logo {
+    height: 4.2rem;
+    max-width: 75%;
+  }
+  .tpage__mark {
+    font-size: 2rem;
+  }
+  .tpage__name--m {
+    font-size: 1.7rem;
+  }
+  .tpage__name--s {
+    font-size: 1.45rem;
+  }
+  .tpage--flow .tpage__window {
+    height: auto;
+    margin: 0;
+    padding: 0;
     overflow: visible;
   }
-  .tsheet__art {
-    height: 56.25vw;
+  .tpage--flow .tpage__track {
+    width: auto;
+    transform: none !important;
   }
-  .tsheet__head {
-    position: relative;
-    left: auto;
-    right: auto;
-    bottom: auto;
-    padding: 0.5rem var(--gutter) 0;
+  .tpage--flow .tpage__turn {
+    display: none;
   }
-  .tsheet__actions {
+  .tpage--flow .tpage__play .btn,
+  .tpage--flow .tpage__play .tact {
+    justify-content: center;
+    height: 3rem;
+    margin-bottom: 0.6rem;
+    border-radius: var(--radius);
+    background: var(--btn-2);
+    font-size: 1rem;
+  }
+  .tpage--flow .tpage__play .btn__aside {
+    margin-left: 0.6rem;
+    padding-left: 0;
+  }
+  .tpage--flow .tpage__acts {
+    display: flex;
+    flex-wrap: wrap;
     justify-content: space-around;
+    margin-top: 0.4rem;
+  }
+  .tpage--flow .tpage__acts > .btn,
+  .tpage--flow .tpage__acts > .tact {
+    flex-direction: column;
+    justify-content: flex-start;
+    width: 25%;
+    height: auto;
+    min-height: 4.2rem;
+    margin: 0 0 0.4rem;
+    padding: 0.35rem 0.15rem;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--ink-2);
+    font: 500 0.72rem/1.2 var(--font-body);
+    text-align: center;
+    white-space: normal;
+  }
+  .tpage--flow .tpage__acts > * > * + * {
+    margin: 0.4rem 0 0;
+  }
+  .tpage--flow .tpage__acts .icon {
+    color: var(--ink);
+    font-size: 1.5rem;
+  }
+  .tpage--flow .tpage__acts .btn > span:not(.icon),
+  .tpage--flow .tpage__acts .tact__label {
+    overflow: visible;
+  }
+  .tpage--flow .tpage__acts .btn__aside {
+    display: none;
+  }
+  .tpage--flow .tpage__track .is-dim {
+    opacity: 1;
+  }
+  .tpage--flow .tpage__rows {
+    margin-top: 2rem;
+  }
+  .tpage--flow .tpep {
+    width: 12rem;
+    margin-right: 0.8rem;
+  }
+  .tpep__card .eprow__still {
+    height: 6.75rem;
+  }
+  .tpeps__info {
+    flex-direction: column;
     align-items: flex-start;
   }
-  .tsheet__actions .tsheet__play {
-    flex: 1 0 100%;
-    justify-content: center;
-    margin: 0 0 0.9rem;
+  .tpeps__info .eprow__mark {
+    margin: 0.6rem 0 0;
   }
-  .tsheet__actions .tact {
-    flex: 1 1 30%;
-    min-width: 0;
-    margin: 0;
-    border-radius: var(--radius);
-  }
-  .tact .iconbtn--ring {
-    width: 2.95rem;
-    height: 2.95rem;
-  }
-  .tact__label {
-    display: block;
-    max-width: 100%;
-    margin-top: 0.35rem;
-    color: var(--ink-2);
-    font: 600 0.75rem/1.2 var(--font-body);
-    text-align: center;
-  }
-  .tinfo {
-    grid-template-columns: 1fr;
-    grid-gap: 0.8rem;
-    padding-top: 1rem;
+  .reviews__strip .review {
+    width: 17rem;
   }
   .page-title {
     font-size: 1.9rem;
@@ -2437,12 +2643,6 @@ html.tv .player__fs {
       background: var(--glass-raised);
       -webkit-backdrop-filter: var(--glass-blur);
       backdrop-filter: var(--glass-blur);
-    }
-    /* The phone title page has no sheet chrome, so no glass either. */
-    html:not(.tv) .tsheet {
-      background: transparent;
-      -webkit-backdrop-filter: none;
-      backdrop-filter: none;
     }
   }
 }

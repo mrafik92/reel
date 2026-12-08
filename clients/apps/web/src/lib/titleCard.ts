@@ -1,45 +1,33 @@
 /**
- * Geometry of the TV title card (#424, design doc §3.9). Pure: no DOM, no Solid, so every position is
- * unit-tested. The card is two columns: the left one (picture, title, Play and the other actions) never
- * moves; the right one (overview, episodes, cast, details) is one tall column that moves with a
- * transform so the focused item is fully visible, the way `lib/rowGeometry.ts` moves the Home rows.
+ * Geometry of the title page (#481, A158; it replaced #424's two-column TV card). Pure: no DOM, no
+ * Solid, so every position is unit-tested. On TV the rows under the action wheel are one tall column
+ * that moves with a transform so the focused item is fully visible, the way `lib/rowGeometry.ts`
+ * moves the Home rows; a sideways strip (cast, episodes) moves the same way along its line.
  *
- * Sizes are rem at 24 px per rem (`html.tv`, 1920×1080), from the approved mockup: a 1740 × 980 px card
- * with a 700 px left column. `TvTitleCard` sets them on the card as CSS variables, so CSS and this
- * file never disagree. Positions inside the right column depend on text (an overview, a review), so
- * the card measures them once per layout (after a change, not on every key press) and asks
- * `revealOffset` where the column goes. The picture's width comes from `coverArtWidth` (`lib/artWidth.ts`).
+ * Sizes are rem (24 px per rem at 1920×1080 with `html.tv`). Positions inside the rows depend on text
+ * (an overview, a review), so the page measures them once per layout (after a change, not on every
+ * key press) and asks `revealOffset` where the column goes. The wheel is `lib/titleWheel.ts`; the
+ * picture's width comes from `coverArtWidth` (`lib/artWidth.ts`).
  */
 
-export interface TitleCardMetrics {
-  /** The card. */
-  cardW: number;
-  cardH: number;
-  /** The left column, picture included. */
-  leftW: number;
-  /** Inner side margin of both columns. */
-  padX: number;
-  /** Space above the first and below the last item of the right column. */
-  padY: number;
-  /** Space kept between the focused item and the edge of the right column (or of a sideways strip). */
+export interface TitlePageMetrics {
+  /** Space kept between the focused item and the edge of the rows (or of a sideways strip). */
   margin: number;
-  /** The other actions sit in rows of this many buttons under Play. */
-  perRow: number;
-  /** An episode row's height, and the space under it. Fixed, so the list is placed without measuring. */
-  episodeH: number;
+  /** Space between the header and the rows once they are entered. */
+  rowsGap: number;
+  /** How much of the rows shows at the bottom before they are entered (a row's heading and a bit). */
+  peek: number;
+  /** An episode card's width, and the space after it. Fixed, so a long season is placed by index. */
+  episodeW: number;
   episodeGap: number;
 }
 
-export const TITLE_CARD: TitleCardMetrics = {
-  cardW: 72.5,
-  cardH: 40.8,
-  leftW: 29.2,
-  padX: 2,
-  padY: 2.4,
+export const TITLE_PAGE: TitlePageMetrics = {
   margin: 1.6,
-  perRow: 3,
-  episodeH: 6.2,
-  episodeGap: 0.5,
+  rowsGap: 1.4,
+  peek: 4.2,
+  episodeW: 15,
+  episodeGap: 1.1,
 };
 
 /** An item along one axis: where it starts and how long it is (any unit, the same for all arguments). */
@@ -65,62 +53,17 @@ export function revealOffset(item: Span, prev: number, view: number, content: nu
   return y < 0 ? 0 : y > max ? max : y;
 }
 
-/**
- * The left column's focus rows: the lines before the actions (Play) as they are, then the actions in
- * rows of `perRow`. Values are indices into the column's focusable items, in DOM order.
- */
-export function leftRows(lead: number[], actions: number, perRow: number): number[][] {
-  const rows: number[][] = [];
-  let i = 0;
-  for (const n of lead) {
-    if (n <= 0) continue;
-    const row: number[] = [];
-    for (let k = 0; k < n; k++) row.push(i++);
-    rows.push(row);
-  }
-  for (let k = 0; k < actions; k += perRow) {
-    const row: number[] = [];
-    for (let j = k; j < Math.min(actions, k + perRow); j++) row.push(i++);
-    rows.push(row);
-  }
-  return rows;
-}
-
 export type Direction = "up" | "down" | "left" | "right";
 
-/**
- * One step in the left column. Up / Down keep the button's place in its row (the last one of a shorter
- * row); Left / Right stay in the row. `null` at an edge: Right from the end of a row is the caller's
- * cue to enter the right column.
- */
-export function leftStep(rows: number[][], item: number, dir: Direction): number | null {
-  let r = -1;
-  let c = -1;
-  for (let i = 0; i < rows.length && r < 0; i++) {
-    const j = rows[i]!.indexOf(item);
-    if (j >= 0) {
-      r = i;
-      c = j;
-    }
-  }
-  if (r < 0) return null;
-  const row = rows[r]!;
-  if (dir === "left") return c > 0 ? row[c - 1]! : null;
-  if (dir === "right") return c < row.length - 1 ? row[c + 1]! : null;
-  const next = rows[r + (dir === "up" ? -1 : 1)];
-  if (!next || !next.length) return null;
-  return next[Math.min(c, next.length - 1)]!;
-}
-
-/** A long episode list mounts this many rows at most (design doc §8). Shorter lists mount every row. */
+/** A long season mounts this many episode cards at most (design doc §8). Shorter lists mount every row. */
 export const LIST_WINDOW = 40;
-/** Lists longer than this are windowed. */
+/** Seasons longer than this are windowed. */
 export const LIST_WINDOWED_FROM = 30;
 /** The window moves once focus is this close to either of its ends (and the list goes on). */
 const LIST_EDGE = 8;
 
 /**
- * The half-open range of episode rows to mount, for `focus` in a list of `count`. The window keeps its
+ * The half-open range of episode cards to mount, for `focus` in a list of `count`. The window keeps its
  * place while focus stays clear of its ends, so a step usually mounts nothing; near an end it is
  * centred on focus again.
  */
@@ -139,17 +82,9 @@ export function listWindow(focus: number, count: number, current?: [number, numb
   return [lo, lo + size];
 }
 
-/** Where episode row `i` starts in its list, and the list's height (rem). */
-export function episodeTop(i: number, m: TitleCardMetrics = TITLE_CARD): number {
-  return i * (m.episodeH + m.episodeGap);
-}
-export function episodeListHeight(count: number, m: TitleCardMetrics = TITLE_CARD): number {
-  return count > 0 ? count * (m.episodeH + m.episodeGap) - m.episodeGap : 0;
-}
-
 /**
  * The title's text size: large for a short title, smaller as it grows, so most titles fit in two lines
- * of the left column (a longer one is cut at two lines).
+ * of the header (a longer one is cut at two lines).
  */
 export function titleSize(title: string): "l" | "m" | "s" {
   const n = title.trim().length;
