@@ -888,17 +888,57 @@ fn api_router() -> OpenApiRouter<AppState> {
 
 /// The OpenAPI document (paths prefixed with `/api/v1`).
 pub fn openapi() -> utoipa::openapi::OpenApi {
-    let (_, api) = OpenApiRouter::<AppState>::with_openapi(ApiDoc::openapi())
+    let (_, mut api) = OpenApiRouter::<AppState>::with_openapi(ApiDoc::openapi())
         .nest("/api/v1", api_router())
         .split_for_parts();
+    describe_responses(&mut api);
     api
+}
+
+/// OpenAPI 3.1 requires a `description` on every response, but utoipa 6 leaves it out when a
+/// route doesn't give one (#499). Use the status's reason phrase ("OK", "Not Found") instead.
+fn describe_responses(api: &mut utoipa::openapi::OpenApi) {
+    use utoipa::openapi::RefOr;
+    for item in api.paths.paths.values_mut() {
+        let ops = [
+            &mut item.get,
+            &mut item.put,
+            &mut item.post,
+            &mut item.delete,
+            &mut item.options,
+            &mut item.head,
+            &mut item.patch,
+            &mut item.trace,
+            &mut item.query,
+        ];
+        let ops = ops
+            .into_iter()
+            .flatten()
+            .chain(item.additional_operations.values_mut());
+        for op in ops {
+            for (status, response) in op.responses.responses.iter_mut() {
+                if let RefOr::T(r) = response
+                    && r.description.is_empty()
+                {
+                    r.description = status
+                        .parse::<u16>()
+                        .ok()
+                        .and_then(|s| axum::http::StatusCode::from_u16(s).ok())
+                        .and_then(|s| s.canonical_reason())
+                        .unwrap_or("Response")
+                        .to_string();
+                }
+            }
+        }
+    }
 }
 
 /// Build the full application router.
 pub fn app(state: AppState) -> Router {
-    let (router, api) = OpenApiRouter::<AppState>::with_openapi(ApiDoc::openapi())
+    let (router, mut api) = OpenApiRouter::<AppState>::with_openapi(ApiDoc::openapi())
         .nest("/api/v1", api_router())
         .split_for_parts();
+    describe_responses(&mut api);
     let spec = Arc::new(api);
     // TODO(auth): signed URLs for stream/direct/subs.
     let stream = reel_playback::router::stream_router(state.playback.clone()).layer(
@@ -1129,6 +1169,26 @@ mod tests {
     use axum::{body::Body, http::Request};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
+
+    #[test]
+    fn every_response_in_the_openapi_document_has_a_description() {
+        // OpenAPI 3.1 requires it; utoipa 6 leaves it out when a route gives none (#499).
+        let doc = serde_json::to_value(openapi()).unwrap();
+        let mut checked = 0;
+        for (path, item) in doc["paths"].as_object().unwrap() {
+            for (method, op) in item.as_object().unwrap() {
+                let Some(responses) = op.get("responses").and_then(|r| r.as_object()) else {
+                    continue;
+                };
+                for (status, r) in responses {
+                    let d = r["description"].as_str().unwrap_or("");
+                    assert!(!d.is_empty(), "{method} {path} {status} has no description");
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked > 100, "only {checked} responses checked");
+    }
 
     #[test]
     fn logged_paths_hide_invite_codes() {

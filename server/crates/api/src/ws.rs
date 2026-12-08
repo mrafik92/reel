@@ -51,9 +51,11 @@ impl Drop for SocketSlot {
 impl WsHub {
     pub fn issue(&self, user: i64, session: i64) -> Option<String> {
         use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-        use rand::RngCore;
+        use rand::TryRng;
         let mut b = [0u8; 24];
-        rand::rngs::OsRng.fill_bytes(&mut b);
+        rand::rngs::SysRng
+            .try_fill_bytes(&mut b)
+            .expect("OS random number generator");
         let t = URL_SAFE_NO_PAD.encode(b);
         let mut m = self.tickets.lock().unwrap();
         let now = Instant::now();

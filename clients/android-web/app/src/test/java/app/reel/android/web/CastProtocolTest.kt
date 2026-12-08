@@ -102,7 +102,7 @@ class CastProtocolTest {
         val json = CastProtocol.dlnaDevices(listOf(d)).getJSONObject(0)
         assertEquals("Bedroom", json.getString("name"))
         assertEquals(false, json.getBoolean("supportsVolume"))
-        assertTrue(json.keySet().none { "control" in it.lowercase() })
+        assertTrue(json.keys().asSequence().none { "control" in it.lowercase() })
         val r = JSONObject(CastProtocol.reply(5, ok = true, data = CastProtocol.dlnaDevices(listOf(d))))
         assertEquals("Bedroom", r.getJSONArray("data").getJSONObject(0).getString("name"))
     }

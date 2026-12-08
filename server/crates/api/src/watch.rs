@@ -74,9 +74,11 @@ fn now_ms() -> i64 {
 }
 
 fn random_bytes<const N: usize>() -> [u8; N] {
-    use rand::RngCore;
+    use rand::TryRng;
     let mut b = [0u8; N];
-    rand::rngs::OsRng.fill_bytes(&mut b);
+    rand::rngs::SysRng
+        .try_fill_bytes(&mut b)
+        .expect("OS random number generator");
     b
 }
 
@@ -94,10 +96,10 @@ fn new_member_id() -> MemberId {
 }
 
 fn new_code() -> String {
-    use rand::Rng;
-    let mut rng = rand::rngs::OsRng;
+    use rand::RngExt;
+    let mut rng = rand::rand_core::UnwrapErr(rand::rngs::SysRng);
     (0..CODE_LEN)
-        .map(|_| CODE_ALPHABET[rng.gen_range(0..CODE_ALPHABET.len())] as char)
+        .map(|_| CODE_ALPHABET[rng.random_range(0..CODE_ALPHABET.len())] as char)
         .collect()
 }
 
