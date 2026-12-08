@@ -79,7 +79,7 @@ Google sign-in from **Reel Web for Android** ended with "That sign-in expired" o
   - VOD **direct play** through the upstream proxy (#3, 2026-11-11): seeks resume in 0.4–0.6 s, exactly one
     provider connection, a stop frees it in ~2 s, and no provider login in ffmpeg args or logs. Remux seek was broken on that build (#92; the fix is deployed in `70d03eb`).
 - **Ops:** GitHub → GHCR → CT 113 deploys (`deploy/ct113/deploy.py` from the owner's Mac since #268, which also moves shipped tickets to Deployed; no self-hosted runner); version shown in Settings → About; container resource limits; transcode caps (3 total, 2 per user).
-- **Clients:** **Reel Web for Android** 0.1.1 on the owner's phone against `3a64eeb` (2026-11-19, epic #225). The **LG webOS app** installed and checked on the owner's LG TV (2026-11-19, #17).
+- **Clients:** **Reel Web for Android** 0.1.1 on the owner's phone against `3a64eeb` (2026-11-19, epic #225). **Reel Web 0.1.2** with picture-in-picture (#480) on the owner's Galaxy S25 Ultra (Android 17) against `c7a5a34` (2026-12-08). The **LG webOS app** installed and checked on the owner's LG TV (2026-11-19, #17).
 - **Network:** Tailscale now **direct** (UDP 41641 static-port rule on OPNsense) → 9–15 Mbps remote, up from 3.5 Mbps over the DERP relay.
 
 ## Built but not exercised for real (🧪)
@@ -89,8 +89,6 @@ Google sign-in from **Reel Web for Android** ended with "That sign-in expired" o
 - **One-stop Discover cards with an OK menu and an IPTV badge** (#496): each Discover card is one focus stop, so Down reaches the next row in one press; OK opens a menu (Play now · IPTV, Request/Add, More info…). Checked with Playwright in mock mode (desktop, phone, 1920×1080 TV with arrow keys: OK OK opened the IPTV player, Down from a card landed on the next row). Not yet checked on the LG TV. It also removes the IPTV pill that spilled into the next tile on phones (#313).
 
 - **Faster Discover posters** (#497): a cold TMDB image now comes from TMDB at the requested size instead of the original, and Discover warms its posters when the lanes load. Unit-tested with a mock TMDB; on CT 113 the cache held 1,865 poster originals (1.3 GB, 476 over 1 MB) before the change. Not yet timed on the live server.
-
-- **Picture-in-picture in Reel Web for Android** (#480): built, not deployed, not released. Home or a swipe away during playback opens a floating window with only the video, which keeps playing; play/pause in the window, tap to return, close to pause. Needs the web deploy (the page hides everything but the video) and a new APK. Checked on the Android 16 phone emulator against a dev build in mock mode (player, full screen, Live TV, paused and browse pages stay out of PiP); not on a real phone, the live server or Android 8–11.
 
 - **Phone: top-bar search on Shows and Movies; icon-only player row** (#471): built, not deployed. On a phone the Shows and Movies source switch covered the top bar, so its search button and the account menu did nothing (Home has no switch, so it worked there); the bar now sits above it. The player row on a phone held sideways no longer adds words next to the icons (Audio & subtitles, Quality, Speed, Next episode, Room): it is icons only, as upright. Checked with Playwright in mock mode at 412×892 (search opens `/search`, the menu and the switch still respond) and 892×412 (movie and episode rows icon-only; Room keeps its word on desktop). Awaiting the owner's check in Reel Web on the phone.
 
