@@ -40,4 +40,6 @@
     <string name="change_server">Change server</string>
     <string name="no_app_for_link">No app can open this link.</string>
     <string name="shortcut_change_server">Change server</string>
+    <string name="pip_play">Play</string>
+    <string name="pip_pause">Pause</string>
 </resources>

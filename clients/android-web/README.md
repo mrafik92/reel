@@ -76,6 +76,11 @@ menu, then goes to the previous page. On Home and on the sign-in page, Back leav
 turns the phone to landscape and hides the system bars until you leave full screen. Media keys and a wired
 headset's button play and pause the video while the app is open.
 
+Picture-in-picture (#480, phones on Android 8+): press Home or swipe away while a video or Live TV plays and
+the video keeps playing in a small floating window, with a play/pause button. Tap it to go back to the player;
+close it to pause. A paused video or any other page leaves the app as usual. Android's *Settings → Apps →
+Reel Web → Picture-in-picture* turns it off.
+
 ### Android TV
 
 The same APK installs on Android TV (checked on the emulator only, #231). It's listed under **Apps** with the

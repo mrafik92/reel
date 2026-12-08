@@ -25,12 +25,14 @@
         android:theme="@style/Theme.ReelWeb"
         tools:targetApi="33">
 
-        <!-- configChanges: rotating or resizing must not reload the page or stop playback. -->
+        <!-- configChanges: rotating or resizing (picture-in-picture too, #480) must not reload the page
+             or stop playback. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
             android:exported="true"
             android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
