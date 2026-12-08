@@ -461,8 +461,62 @@ button.rail__link {
   padding-left: var(--gutter);
   padding-right: var(--gutter);
 }
-.discover .page-head__row .btn {
-  margin-bottom: 0.4rem;
+/* Discover on TV (#504): Home's row engine takes the screen under the top bar, as on Home. */
+html.tv .discover--tv {
+  height: 100vh;
+  overflow: hidden;
+}
+html.tv .discover--tv > .page-head {
+  display: none;
+}
+/* "Search everything", drawn as a search field: beside the title, full width under it on phones. */
+.dsearch {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  box-sizing: border-box;
+  width: 20rem;
+  max-width: 100%;
+  height: 2.7rem;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  background: var(--fill-input);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-3);
+  font: 500 0.95rem/1 var(--font-body);
+  text-decoration: none;
+}
+.dsearch .icon {
+  flex: none;
+  font-size: 1.1rem;
+  color: var(--ink-2);
+}
+.dsearch span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.dsearch:hover {
+  background: var(--fill-row);
+  color: var(--ink-2);
+}
+.dsearch:focus {
+  outline: none;
+}
+html[data-input="key"] .dsearch:focus {
+  box-shadow: var(--focus-ring);
+  color: var(--ink);
+}
+@media (max-width: 640px) {
+  .discover .page-head__row {
+    display: block;
+  }
+  .dsearch {
+    width: 100%;
+    height: 3rem;
+    margin-top: 1rem;
+  }
 }
 .discover__rows .row {
   margin-bottom: 1.2rem;

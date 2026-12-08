@@ -78,6 +78,10 @@ The admin **Retry all** action in Requests → Problems is deployed (`b12243d`) 
 
 ## Built but not exercised for real (🧪)
 
+- **Discover on TV moves like Home** (#504): Home's row engine and focus card on Discover in TV mode; OK opens the Discover menu. Checked with Playwright in mock mode at 1920×1080 with the arrow keys (OK OK opened the IPTV player, Escape returned to the focus card, Down moved to the next lane). Not yet on the LG TV.
+
+- **One-stop Discover cards with an OK menu and an IPTV badge** (#496): each Discover card is one focus stop, so Down reaches the next row in one press; OK opens a menu (Play now · IPTV, Request/Add, More info…). Checked with Playwright in mock mode (desktop, phone, 1920×1080 TV with arrow keys: OK OK opened the IPTV player, Down from a card landed on the next row). Not yet checked on the LG TV. It also removes the IPTV pill that spilled into the next tile on phones (#313).
+
 - **Picture-in-picture in Reel Web for Android** (#480): built, not deployed, not released. Home or a swipe away during playback opens a floating window with only the video, which keeps playing; play/pause in the window, tap to return, close to pause. Needs the web deploy (the page hides everything but the video) and a new APK. Checked on the Android 16 phone emulator against a dev build in mock mode (player, full screen, Live TV, paused and browse pages stay out of PiP); not on a real phone, the live server or Android 8–11.
 
 - **Phone: top-bar search on Shows and Movies; icon-only player row** (#471): built, not deployed. On a phone the Shows and Movies source switch covered the top bar, so its search button and the account menu did nothing (Home has no switch, so it worked there); the bar now sits above it. The player row on a phone held sideways no longer adds words next to the icons (Audio & subtitles, Quality, Speed, Next episode, Room): it is icons only, as upright. Checked with Playwright in mock mode at 412×892 (search opens `/search`, the menu and the switch still respond) and 892×412 (movie and episode rows icon-only; Room keeps its word on desktop). Awaiting the owner's check in Reel Web on the phone.
@@ -392,7 +396,7 @@ server-wide in the live build. 🧪 #128 scopes both (deployed in `4c73e9d`).
   (published 2026-12-06). One warning remains: the unmaintained `paste` (a proc macro used by `utoipa-axum` at
   build time). The major updates (argon2 0.6, webauthn-rs 0.6, reqwest 0.13, tower-http 0.7, utoipa 6, rand 0.10,
   sha2 0.11, hmac 0.13 and others) keep stored data readable: unit tests verify an argon2 0.5 password hash and a
-  passkey saved by webauthn-rs 0.5. Outbound TLS now uses the OS trust store (A162).
+  passkey saved by webauthn-rs 0.5. Outbound TLS now uses the OS trust store (A165).
 - `bun audit`: no advisories. Vite 8 removed the dev-server ones (`vite`, `esbuild`, `launch-editor`). The clients
   are on TypeScript 6, not 7, because the API type generator can't run on 7 yet (#506), and on Solid 1.9, because
   Solid 2's compiler is still pre-release (#507).

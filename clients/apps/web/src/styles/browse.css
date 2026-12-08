@@ -1008,7 +1008,6 @@ html.tv .page.tvs {
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 .tvs__cell > .card,
-.tvs__cell > .dtile,
 .tvs__cell > .dcard,
 .tvs__cell > .person {
   width: 100%;
