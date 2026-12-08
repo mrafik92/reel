@@ -18,7 +18,14 @@ import { SeasonChips, type SeasonPick } from "./AddToLibrary";
 import { toggleSeason } from "../lib/addToLibrary";
 
 /** TMDB title detail (SPEC §7.1): availability, live ring, season picker, Add / Play / Retry, on the title page (#481). */
-export function DiscoverSheet(props: { media: MediaType; tmdbId: number; seed?: DiscoverCard; onClose: () => void }): JSX.Element {
+export function DiscoverSheet(props: {
+  media: MediaType;
+  tmdbId: number;
+  seed?: DiscoverCard;
+  onClose: () => void;
+  /** Where focus goes back on close, when not where it was on open (More like this on TV, #397). */
+  returnTo?: HTMLElement | null;
+}): JSX.Element {
   const [d] = createResource(() => [props.media, props.tmdbId] as const, ([m, id]) => api.discoverDetail(m, id));
   const card = () => d()?.card ?? props.seed;
   const reviews = useReviews(() => ({ media: props.media, tmdbId: props.tmdbId }));
@@ -36,7 +43,7 @@ export function DiscoverSheet(props: { media: MediaType; tmdbId: number; seed?: 
   let panel!: HTMLDivElement;
   let returnTo: HTMLElement | null = null;
   onMount(() => {
-    returnTo = document.activeElement as HTMLElement | null;
+    returnTo = props.returnTo ?? (document.activeElement as HTMLElement | null);
     requestAnimationFrame(() => focusFirst(panel));
     const off = onBack(() => {
       props.onClose();

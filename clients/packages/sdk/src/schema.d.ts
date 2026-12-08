@@ -2593,10 +2593,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * More like this: up to 20 library and IPTV titles TMDB recommends for this title or lists as
-         *     similar, recommendations first, each once, the same cards as the Home rows.
+         * More like this: up to 20 titles TMDB recommends for this title or lists as similar,
+         *     recommendations first, each once. Library and IPTV titles come as the Home rows' cards
+         *     (`title`); for users who may request, the others come as Discover cards (`discover`).
          * @description Reads TMDB's cached lists only. On a miss they load in the background and `pending` is true.
-         *     Fewer than six matches return no titles. Restricted users only get titles they can open.
+         *     Fewer than six titles return none. Restricted users only get titles they can open; a title in
+         *     a library they can't see is left out, not offered for request.
          */
         get: operations["similar_titles"];
         put?: never;
@@ -5550,9 +5552,14 @@ export interface components {
             /** @description True until the first admin account has been created. */
             needs_setup: boolean;
         };
+        /** @description One title of the row: exactly one of the two is set. */
+        SimilarItem: {
+            discover?: components["schemas"]["DiscoverCardDto"] | null;
+            title?: components["schemas"]["FeedTitle"] | null;
+        };
         SimilarTitles: {
-            /** @description 6 to 20 titles, or none. */
-            items: components["schemas"]["FeedTitle"][];
+            /** @description 6 to 20 titles in TMDB's order, or none. */
+            items: components["schemas"]["SimilarItem"][];
             /** @description TMDB's lists weren't cached yet and are loading: ask again in a few seconds. */
             pending: boolean;
         };

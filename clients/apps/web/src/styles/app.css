@@ -1663,6 +1663,23 @@ html[data-input="key"] .tcard__text:focus {
   white-space: normal;
 }
 
+/* More like this (#397): a title not on Reel is a Discover card with a "+ Request" mark where the
+   posters have "IPTV". */
+.tsim-ask {
+  position: relative;
+}
+.tsim-ask__mark {
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  pointer-events: none;
+}
+.tsim-ask__mark .icon {
+  width: 0.7rem;
+  height: 0.7rem;
+}
+
 /* Episodes (#481): wide cards. On TV they are placed by index (a long season is windowed); the
    focused episode's details and its Mark watched button sit on the line under the row. */
 .tpage--stage .tpeps__track {

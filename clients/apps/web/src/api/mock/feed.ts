@@ -8,6 +8,7 @@
  */
 import type { FeedApi, FeedSource, FeedType, SimilarRef, WireCategoryPage, WireFeed, WireFeedPlay, WireFeedRow, WireFeedTile, WireFeedTitle, WireSimilar } from "../feed";
 import { ApiError } from "../http";
+import { buildTmdb } from "./discover";
 import { buildDb, type Rec } from "./fixtures";
 import { vodDb } from "./vod";
 
@@ -451,9 +452,10 @@ function seedOf(cat: Catalog, of: SimilarRef): MockTitle | undefined {
 }
 
 /**
- * More like this (#397): titles of the same kind sharing a genre, best rated first, as TMDB's lists
- * would be matched on the server; none under six. The first request for a title is `pending`, as on a
- * cold server cache, so the client's second ask is exercised too.
+ * More like this (#397): titles of the same kind sharing a genre, best rated first, with three TMDB
+ * titles that aren't on Reel mixed in (third, sixth and tenth, as TMDB's order would put them); none
+ * under six. The first request for a title is `pending`, as on a cold server cache, so the client's
+ * second ask is exercised too.
  */
 function similarOf(st: MockState, of: SimilarRef, asked: Set<string>): WireSimilar {
   const key = JSON.stringify(of);
@@ -467,9 +469,17 @@ function similarOf(st: MockState, of: SimilarRef, asked: Set<string>): WireSimil
   const items = st.cat.titles
     .filter((t) => t !== seed && t.kind === kind && (!seed || t.all_genres.some((g) => seed.all_genres.includes(g))))
     .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-    .slice(0, ROW_ITEMS)
-    .map((t) => wire(present(st, t)));
-  return { items: items.length >= MIN_ROW ? items : [], pending: false };
+    .slice(0, ROW_ITEMS - 3)
+    .map((t): WireSimilar["items"][number] => ({ title: wire(present(st, t)) }));
+  if (items.length < MIN_ROW) return { items: [], pending: false };
+  const media = kind === "show" ? "tv" : "movie";
+  // Never the title itself (a Discover title's own row).
+  const self = "tmdb_id" in of ? of.tmdb_id : null;
+  const missing = buildTmdb([]).filter((c) => c.media_type === media && c.tmdb_id !== self).slice(0, 3);
+  missing.forEach(({ genres: _g, runtime_minutes: _r, seasons: _s, lists: _l, ...card }, i) => {
+    items.splice([2, 5, 9][i]!, 0, { discover: card });
+  });
+  return { items, pending: false };
 }
 
 export function mockFeedApi(): FeedApi {
