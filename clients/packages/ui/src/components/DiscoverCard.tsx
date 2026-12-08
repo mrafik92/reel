@@ -21,15 +21,14 @@ export interface DiscoverCardProps {
   card: DiscoverCardData;
   /** Live download state for this tmdb id (from the progress store). */
   download?: DownloadProgress;
-  /** "Add" for admins/auto-approve, "Request" otherwise. */
-  addLabel?: string;
   /** Request in flight. */
   busy?: boolean;
-  onOpen: () => void;
-  onAdd: () => void;
-  /** Navigate to the library item (available titles). */
-  onPlay: () => void;
-  onRetry?: () => void;
+  /** The IPTV provider has this title (and the library doesn't): the IPTV badge (#496). */
+  iptv?: boolean;
+  /** The card's OK menu is open: the card keeps its focus look. */
+  menuOpen?: boolean;
+  /** OK / click: opens the card's menu (#496). */
+  onOpen: (poster: HTMLElement) => void;
   autofocus?: boolean;
   /** Replaces "year · Series" under the title (e.g. the character played). */
   subtitle?: string;
@@ -60,9 +59,10 @@ function MiniRing(props: { progress: number }): JSX.Element {
 }
 
 /**
- * Discover/TMDB card (SPEC §7.1): one-click Add, and a status chip in the poster's
- * top-right corner (#473) that follows the download (mini ring + bottom progress line)
- * and flips to In library while the button turns into Play. The poster is never covered.
+ * Discover/TMDB card (SPEC §7.1): one focus stop, the poster (#496). A status chip in the
+ * top-right corner (#473) follows the download (mini ring + bottom progress line) and flips
+ * to In library; an IPTV badge sits top-left. OK opens the card's menu (Play now, Request,
+ * More info), which the app draws. The poster is never covered.
  */
 export function DiscoverCard(props: DiscoverCardProps): JSX.Element {
   const c = () => props.card;
@@ -70,22 +70,10 @@ export function DiscoverCard(props: DiscoverCardProps): JSX.Element {
   const state = () => dl()?.state;
   const available = () => state() === "available" || (!dl() && c().status === "available");
   const ringOn = () => !!state() && (state()! in ACTIVE || state() === "available");
-  const failed = () => state() === "failed" || state() === "not_found";
-  const action = (): { kind: "play" | "retry" | "add" | "status"; label: string; icon: "play" | "retry" | "plus" | "clock" | "info" } => {
-    if (available()) return { kind: "play", label: "Play", icon: "play" };
-    if (failed() && props.onRetry) return { kind: "retry", label: "Retry", icon: "retry" };
-    if (props.busy) return { kind: "add", label: "Adding…", icon: "clock" };
-    if (ringOn()) {
-      const d = dl()!;
-      const pct = d.state === "downloading" || d.state === "stalled" ? ` ${Math.floor(d.progress * 100)}%` : "";
-      return { kind: "status", label: RING_LABEL[d.state] + pct, icon: "info" };
-    }
-    if (c().status === "requested") return { kind: "status", label: "Requested", icon: "clock" };
-    return { kind: "add", label: c().status === "partially" ? "Add more" : props.addLabel ?? "Add", icon: "plus" };
-  };
   const label = () =>
     `${c().title}${c().year ? ", " + c().year : ""}${c().media_type === "tv" ? ", series" : ""}` +
-    (state() ? `, ${RING_LABEL[state()!]}` : available() ? ", in your library" : c().status === "requested" ? ", requested" : "");
+    (state() ? `, ${RING_LABEL[state()!]}` : available() ? ", in your library" : c().status === "requested" ? ", requested" : "") +
+    (props.iptv ? ", on IPTV" : "");
 
   /** The corner chip: what the request is doing, else the title's availability. */
   const chip = (): { tone: "ok" | "warn" | "bad" | "muted" | "info"; glyph?: IconName | "ring" | "spin"; label: string; more?: string } | undefined => {
@@ -114,6 +102,7 @@ export function DiscoverCard(props: DiscoverCardProps): JSX.Element {
           return { tone: "muted", glyph: "x", label: RING_LABEL[st] };
       }
     }
+    if (props.busy) return { tone: "info", glyph: "spin", label: "Adding…" };
     if (available()) return { tone: "ok", glyph: "check", label: "In library" };
     if (ringOn()) return undefined;
     if (c().status === "partially") return { tone: "ok", label: "Partly in library" };
@@ -127,12 +116,14 @@ export function DiscoverCard(props: DiscoverCardProps): JSX.Element {
   };
 
   return (
-    <div class="dcard" classList={{ "has-download": ringOn(), "is-ready": available() }} data-fid={`t:${c().media_type}:${c().tmdb_id}`}>
+    <div class="dcard" classList={{ "has-download": ringOn(), "is-ready": available(), "is-menu-open": !!props.menuOpen }} data-fid={`t:${c().media_type}:${c().tmdb_id}`}>
       <button
         type="button"
         class="card card--poster dcard__poster"
-        onClick={() => props.onOpen()}
+        onClick={(e) => props.onOpen(e.currentTarget)}
         aria-label={label()}
+        aria-haspopup="menu"
+        aria-expanded={props.menuOpen ? "true" : "false"}
         data-autofocus={props.autofocus ? "" : undefined}
       >
         <div class="card__frame">
@@ -146,6 +137,12 @@ export function DiscoverCard(props: DiscoverCardProps): JSX.Element {
               </div>
             }
           />
+          {/* On IPTV (#496): top-left, opposite the status chip. */}
+          <Show when={props.iptv}>
+            <span class="dbadge" classList={{ "dbadge--low": !!chip() || state() === "available" }} aria-hidden="true">
+              <i /> IPTV
+            </span>
+          </Show>
           {/* Status lives in a corner chip (#473): the poster stays fully visible. */}
           <Show when={state() === "available"}>
             {/* Fresh arrival: "Ready" flashes, then hands over to the In library chip below. */}
@@ -185,27 +182,6 @@ export function DiscoverCard(props: DiscoverCardProps): JSX.Element {
           </span>
         </div>
       </button>
-      <div class="dcard__action">
-        {/* One persistent button whose role changes (Add → status → Play) so focus never drops on TV. */}
-        <button
-          type="button"
-          class={`pill pill--${action().kind}`}
-          aria-disabled={props.busy ? "true" : undefined}
-          aria-label={`${action().label}: ${c().title}`}
-          onClick={() => {
-            // Never `disabled`: Chrome drops focus from disabled buttons, stranding the remote.
-            if (props.busy) return;
-            const k = action().kind;
-            if (k === "play") props.onPlay();
-            else if (k === "retry") props.onRetry?.();
-            else if (k === "add") props.onAdd();
-            else props.onOpen();
-          }}
-        >
-          <Icon name={action().icon} />
-          <span>{action().label}</span>
-        </button>
-      </div>
     </div>
   );
 }

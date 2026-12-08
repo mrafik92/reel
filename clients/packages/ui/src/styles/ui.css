@@ -1399,9 +1399,43 @@ html.tv *::after {
   text-align: left;
   cursor: pointer;
 }
-.dcard__action {
-  margin-top: 0.55rem;
-  min-height: 2.4rem;
+/* The card's OK menu is open (#496): it keeps the focused look while focus is in the menu. */
+html[data-input="key"] .dcard.is-menu-open .card__frame {
+  transform: scale(var(--focus-scale));
+  box-shadow: var(--focus-ring);
+}
+html[data-input="pointer"] .dcard.is-menu-open .card__frame {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+/* On IPTV (#496): top-left, opposite the status chip. */
+.dbadge {
+  position: absolute;
+  top: 0.45rem;
+  left: 0.45rem;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 1.45rem;
+  padding: 0 0.5rem 0 0.4rem;
+  border-radius: 999px;
+  background: rgba(10, 10, 10, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(var(--live-rgb), 0.7);
+  color: var(--ink);
+  font: 800 0.62rem/1 var(--font-body);
+  letter-spacing: 0.1em;
+  white-space: nowrap;
+}
+.dbadge i {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 50%;
+  background: var(--live);
+  box-shadow: 0 0 0.35rem var(--live);
+}
+/* With a status chip the poster is too narrow for both on one line: the badge goes under it. */
+.dbadge--low {
+  top: 2.2rem;
 }
 /* Status chip (#473): request state and availability in the poster's top-right corner,
    so the art is never covered. A focused or hovered downloading card adds ETA and speed. */
