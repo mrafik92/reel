@@ -191,10 +191,7 @@ impl ImageCache {
             return self.resized(sized, out, w, kind).await;
         }
         let orig = self.original(kind, source, roots).await?;
-        let _g = self.flights.lock(&out.to_string_lossy()).await;
-        if out.exists() {
-            return Ok(out);
-        }
+        // `resized` takes this file's lock itself; taking it here too would wait on ourselves.
         self.resized(orig, out, w, kind).await
     }
 
