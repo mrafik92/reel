@@ -1139,6 +1139,19 @@ html[data-input="key"] .admin__link:focus {
 .list__row .subform {
   margin-top: 1rem;
 }
+/* Phones: a row's buttons go under its text instead of squeezing it to one word per line (#502). */
+@media (max-width: 600px) {
+  .list__line,
+  .list__row:not(.list__row--stack) {
+    flex-wrap: wrap;
+  }
+  .list__line > .list__actions,
+  .list__row > .list__actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+    margin: 0.6rem 0 0;
+  }
+}
 .pill--admin { color: var(--accent-hi); }
 .pill--disabled { color: var(--danger); }
 .pill--used, .pill--expired, .pill--revoked { color: var(--ink-3); }

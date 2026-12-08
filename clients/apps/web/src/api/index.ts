@@ -3,12 +3,12 @@ import { getServerUrl, onServerUrlChange, setApiBase } from "@reel/ui";
 import { MOCK } from "../lib/mode";
 import { http } from "./http";
 import type {
-  AdminSession, ArrProfiles, ArrServer, CreateArrServer, CreateDownloadClient, CreateInvite, CreateLibrary,
+  AdminSession, AllowedEmailDto, ArrProfiles, ArrServer, CreateArrServer, CreateDownloadClient, CreateAllowedEmail, CreateInvite, CreateLibrary,
   CreateNotification, CreateRequest, CreateUser, DecideRequest, DecideResponse, DiscoverCard, DiscoverDetail,
   DiscoverLanes, DiscoverList, DiscoverPage, DownloadClient, HwAccelStatus, InviteDto, InviteInfo, LoginResponse, Me, MediaType,
   NotificationTarget, PatchUser, ProgressDto, RequestDto, RequestState, SetupStatus, UpdateArrServer, UserDto,
   DiscoverDetailWithCast, PersonDetail, Reviews, DownloadItem, GenreCount, LibraryFilters, BrowseLane, SearchAll,
-  CreateOidcProvider, LinkedIdentity, LoginOptions, OidcProviderAdmin, OidcProviderPublic, PatchOidcProvider,
+  CreateOidcProvider, LinkedIdentity, LoginOptions, OidcProviderAdmin, OidcProviderPublic, PatchAllowedEmail, PatchOidcProvider,
   TrickplayIndex, TrickplaySettings,
   AccountSecurity, DeviceLinkInfo, DevicePairing, DeviceSession, MfaChallenge, MfaLogin, RecoveryCodes, TotpEnrollment,
   CreateReport, ReportCreated, ReportDto, ReportStatus,
@@ -165,6 +165,10 @@ export interface Api {
   invites(): Promise<InviteDto[]>;
   createInvite(b: CreateInvite): Promise<InviteDto>;
   deleteInvite(id: number): Promise<void>;
+  allowedEmails(): Promise<AllowedEmailDto[]>;
+  addAllowedEmail(b: CreateAllowedEmail): Promise<AllowedEmailDto>;
+  patchAllowedEmail(id: number, b: PatchAllowedEmail): Promise<AllowedEmailDto>;
+  removeAllowedEmail(id: number): Promise<void>;
   arrServers(): Promise<ArrServer[]>;
   createArrServer(b: CreateArrServer): Promise<ArrServer>;
   updateArrServer(id: number, b: UpdateArrServer): Promise<ArrServer>;
@@ -306,6 +310,10 @@ const httpApi: Api = {
   invites: () => http.get("/admin/invites"),
   createInvite: (b) => http.post("/admin/invites", b),
   deleteInvite: (id) => http.del(`/admin/invites/${id}`),
+  allowedEmails: () => http.get("/admin/allowed-emails"),
+  addAllowedEmail: (b) => http.post("/admin/allowed-emails", b),
+  patchAllowedEmail: (id, b) => http.patch(`/admin/allowed-emails/${id}`, b),
+  removeAllowedEmail: (id) => http.del(`/admin/allowed-emails/${id}`),
   arrServers: () => http.get("/admin/arr-servers"),
   createArrServer: (b) => http.post("/admin/arr-servers", b),
   updateArrServer: (id, b) => http.patch(`/admin/arr-servers/${id}`, b),
