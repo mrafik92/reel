@@ -432,6 +432,32 @@ async fn plan<'a>(
     Ok(out)
 }
 
+/// Posters fetched at once by [`warm_posters`]; the rest of the download slots stay free for
+/// the images the viewer's screen asks for.
+const WARM_AT_ONCE: usize = 3;
+/// The width Discover cards ask for (`DiscoverCard`'s `<Img width>`).
+const CARD_POSTER_W: u32 = 342;
+
+/// Cache every card's poster in the background, in lane order (#497): Discover's titles change
+/// daily, so most of them aren't in the image cache yet when the page asks. Cached ones cost a
+/// file check; one the page asks for meanwhile joins the same download.
+fn warm_posters(st: &AppState, posters: Vec<String>) {
+    use futures_util::StreamExt;
+    let images = st.images.clone();
+    tokio::spawn(async move {
+        futures_util::stream::iter(posters)
+            .for_each_concurrent(WARM_AT_ONCE, |p| {
+                let images = images.clone();
+                async move {
+                    let _ = images
+                        .get(reel_metadata::ImageKind::Poster, &p, CARD_POSTER_W)
+                        .await;
+                }
+            })
+            .await;
+    });
+}
+
 /// Discover's lanes for this viewer, in order, each title once.
 #[utoipa::path(
     get,
@@ -497,6 +523,12 @@ pub async fn discover_lanes(
         .iter_mut()
         .flat_map(|l| std::mem::take(&mut l.1))
         .collect();
+    if tmdb.is_public() {
+        warm_posters(
+            &st,
+            all.iter().filter_map(|r| r.poster_path.clone()).collect(),
+        );
+    }
     let cards = st.requests.discovery().cards(all, None).await?;
     if cards.len() != lens.iter().sum::<usize>() {
         return Err(ApiError::Internal("discover lanes lost cards".into()));
