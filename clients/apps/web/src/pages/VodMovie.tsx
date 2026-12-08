@@ -14,6 +14,7 @@ import { useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
 import { LibraryRequestButton, useLibraryRequest } from "../components/AddToLibrary";
 import { TcCast, TcText, TitlePage } from "../components/TitlePage";
+import { MoreLikeThis } from "../components/MoreLikeThis";
 import { toast } from "../lib/toast";
 
 /** An IPTV film: modeled on the library detail page, played through the provider. */
@@ -155,6 +156,7 @@ function MovieBody(props: { m: Movie }): JSX.Element {
       actions={others()}
       overlays={trailerModal()}
     >
+      <MoreLikeThis of={{ vod_kind: "movie", vod_id: Number(m().id) }} />
       <TcCast cast={m().cast} />
       <ReviewsSection data={reviews()} strip />
       <TcText class="tcard__about" label={`About ${m().title}`}>

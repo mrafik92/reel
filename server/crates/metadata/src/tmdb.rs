@@ -558,6 +558,17 @@ impl TmdbClient {
         )
     }
 
+    /// [`Self::similar`] if it is cached; never sends a request (the title page's More like this
+    /// reads this and warms the cache in the background).
+    pub fn similar_if_cached(&self, tv: bool, id: i64) -> Option<Paged<SearchResult>> {
+        let kind = if tv { "tv" } else { "movie" };
+        self.peek(
+            &format!("/{kind}/{id}/similar"),
+            &[],
+            Duration::from_secs(86_400),
+        )
+    }
+
     /// This week's trending movies (`tv = false`) or shows, first page, cached 24 h.
     pub async fn trending_week_cached(&self, tv: bool) -> Result<Paged<SearchResult>> {
         let kind = if tv { "tv" } else { "movie" };

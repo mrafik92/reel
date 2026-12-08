@@ -8084,6 +8084,108 @@
         }
       }
     },
+    "/api/v1/titles/similar": {
+      "get": {
+        "summary": "More like this: up to 20 titles TMDB recommends for this title or lists as similar,\nrecommendations first, each once. Library and IPTV titles come as the Home rows' cards\n(`title`); for users who may request, the others come as Discover cards (`discover`).",
+        "description": "Reads TMDB's cached lists only. On a miss they load in the background and `pending` is true.\nFewer than six titles return none. Restricted users only get titles they can open; a title in\na library they can't see is left out, not offered for request.",
+        "operationId": "similar_titles",
+        "parameters": [
+          {
+            "name": "item_id",
+            "in": "query",
+            "description": "A library movie or show.",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "vod_kind",
+            "in": "query",
+            "description": "An IPTV title: `movie` or `series`, with `vod_id`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "vod_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "A TMDB title (Discover): `movie` or `show`, with `tmdb_id`.",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "tmdb_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimilarTitles"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/vod/categories": {
       "get": {
         "summary": "VOD categories with item counts.",
@@ -17548,6 +17650,54 @@
           "needs_setup": {
             "type": "boolean",
             "description": "True until the first admin account has been created."
+          }
+        }
+      },
+      "SimilarItem": {
+        "type": "object",
+        "description": "One title of the row: exactly one of the two is set.",
+        "properties": {
+          "discover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DiscoverCardDto",
+                "description": "Not on Reel yet (users who may request only): the Discover card, opening the request sheet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FeedTitle",
+                "description": "In the library or on IPTV for this user: the Home rows' card."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SimilarTitles": {
+        "type": "object",
+        "required": [
+          "items",
+          "pending"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimilarItem"
+            },
+            "description": "6 to 20 titles in TMDB's order, or none."
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "TMDB's lists weren't cached yet and are loading: ask again in a few seconds."
           }
         }
       },

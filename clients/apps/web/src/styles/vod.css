@@ -286,11 +286,13 @@ html[data-input="pointer"] .cchip:focus:not(:hover):not([aria-pressed="true"]) .
   max-height: 6.4em;
 }
 
-/* Discover card's OK menu (#496): beside the poster on TV and desktop, a bottom sheet on phones. */
+/* Discover card's OK menu (#496): beside the poster on TV and desktop, a bottom sheet on phones.
+   Above the title page (70), its pop-over (80) and the Discover sheet (85), whose More like this
+   row has Discover cards too (#397); under the key legend (90) and toasts. */
 .dmenu-host {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: 86;
 }
 .dmenu-host .dmenu.glass {
   background: var(--bg-2);

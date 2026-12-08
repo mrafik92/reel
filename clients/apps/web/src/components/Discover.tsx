@@ -11,15 +11,26 @@ import { discoverChoices, type Choice, type ChoiceKind } from "../lib/discoverCh
 import { DiscoverSheet } from "./DiscoverSheet";
 import { vodTwin } from "./vod/links";
 
-/** One sheet per page; tiles call `open(card)`. */
+/**
+ * One sheet per page; tiles call `open(card)`. `from` is where focus returns on close, when focus may
+ * not be there yet as the sheet opens (a card's menu inside a TV title page, #397).
+ */
 export function useDiscoverSheet() {
-  const [open, setOpen] = createSignal<DiscoverCard>();
+  const [open, setOpen] = createSignal<{ card: DiscoverCard; from?: HTMLElement | null }>();
   const view = (): JSX.Element => (
     <Show when={open()}>
-      {(c) => <DiscoverSheet media={c().media_type as MediaType} tmdbId={c().tmdb_id} seed={c()} onClose={() => setOpen(undefined)} />}
+      {(o) => (
+        <DiscoverSheet
+          media={o().card.media_type as MediaType}
+          tmdbId={o().card.tmdb_id}
+          seed={o().card}
+          returnTo={o().from}
+          onClose={() => setOpen(undefined)}
+        />
+      )}
     </Show>
   );
-  return { open: (c: DiscoverCard) => setOpen(c), view };
+  return { open: (card: DiscoverCard, from?: HTMLElement | null) => setOpen({ card, from }), view };
 }
 
 const CHOICE_ICON: Record<ChoiceKind, IconName> = { play: "play", iptv: "live", retry: "retry", add: "plus", info: "info" };
