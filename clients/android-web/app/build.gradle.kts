@@ -76,7 +76,15 @@ dependencies {
     implementation(libs.androidx.activity)
     // Only for HttpUrl parsing and the server check on the setup screen; the WebView has its own stack.
     implementation(libs.okhttp)
+    // Google Cast from the phone (#485): the Cast SDK, the system device picker (MediaRouter, which needs
+    // AppCompat for its dialog) and the origin-scoped web message channel to the page.
+    implementation(libs.play.services.cast.framework)
+    implementation(libs.androidx.mediarouter)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.webkit)
 
     testImplementation(libs.junit)
+    // org.json in android.jar is stubbed for unit tests (CastProtocolTest).
+    testImplementation(libs.json)
     testImplementation(libs.okhttp.mockwebserver)
 }

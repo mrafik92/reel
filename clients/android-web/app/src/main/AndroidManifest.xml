@@ -25,6 +25,11 @@
         android:theme="@style/Theme.ReelWeb"
         tools:targetApi="33">
 
+        <!-- Google Cast from the phone (#485): CastBridge, set up by ReelCastOptions. -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="app.reel.android.web.ReelCastOptions" />
+
         <!-- configChanges: rotating or resizing must not reload the page or stop playback. -->
         <activity
             android:name=".MainActivity"

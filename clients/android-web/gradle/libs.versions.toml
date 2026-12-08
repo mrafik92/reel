@@ -5,6 +5,11 @@ kotlin = "2.1.0"
 coreKtx = "1.15.0"
 activity = "1.9.3"
 okhttp = "4.12.0"
+castFramework = "22.0.0"
+mediarouter = "1.7.0"
+webkit = "1.12.1"
+appcompat = "1.7.0"
+json = "20240303"
 junit = "4.13.2"
 
 [libraries]
@@ -13,6 +18,11 @@ androidx-activity = { group = "androidx.activity", name = "activity-ktx", versio
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+play-services-cast-framework = { group = "com.google.android.gms", name = "play-services-cast-framework", version.ref = "castFramework" }
+androidx-mediarouter = { group = "androidx.mediarouter", name = "mediarouter", version.ref = "mediarouter" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+json = { group = "org.json", name = "json", version.ref = "json" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
