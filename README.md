@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home.jpg" alt="Reel's Home page: a billboard for the show Harbour Lights above a Continue watching row">
+  <img src="docs/screenshots/home.jpg" alt="Reel's Home page: a billboard for the film The Lantern Coast above category tiles and a Continue watching row">
 </p>
 
 ## Why Reel
@@ -29,32 +29,37 @@ live TV from an IPTV plan is an afterthought that breaks when the plan allows a 
 all three in one place:
 
 - **Find a film, press Add, watch the ring fill, press Play.** Requests go straight to Radarr or Sonarr and the
-  download progress shows up live wherever the title appears: search, the title page, an actor's filmography.
+  download progress shows up live wherever the title appears: Discover, search, the title page, an actor's
+  filmography.
+- **Your library and your IPTV provider's catalog as one.** Home, Movies and Shows mix both, with each title
+  shown once, so you pick a film, not a source.
 - **Live TV that respects your provider.** One upstream connection per channel however many people watch it,
   the newest stream wins on a one-connection plan, and the guide is stitched together from public XMLTV
   sources when the provider has none.
 - **Built for the couch as much as the desk.** The same web app runs in a browser, in 10-foot mode on LG and
   Samsung TVs with D-pad navigation, and inside an Android app for phones and Android TV.
+- **Watch together.** Start a room from any film or episode, invite people or share a code, and everyone's
+  player stays in step, across phones, computers and TVs.
 
 ## Screenshots
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/title.jpg" alt="A film's title sheet with ratings, audio and subtitle choices"><br><sub><b>Title sheet</b>: TMDB ratings (IMDb, Rotten Tomatoes and Metacritic with an OMDb key), audio and subtitle choices, cast</sub></td>
-    <td width="50%"><img src="docs/screenshots/requests.jpg" alt="The Requests page with downloading, failed and awaiting-approval requests"><br><sub><b>Requests</b>: approvals, live download progress, one-click retry</sub></td>
+    <td width="50%"><img src="docs/screenshots/title.jpg" alt="A film's full-screen title page with its logo, ratings, Resume, From the beginning, Watch together and Trailer, and the cast"><br><sub><b>Title page</b>: one full-screen page for every film and series, with ratings, Resume, Watch together, the trailer, cast and <i>More like this</i></sub></td>
+    <td width="50%"><img src="docs/screenshots/requests.jpg" alt="The Requests page with ready, awaiting-approval, failed, needs-manual-import and downloading requests"><br><sub><b>Requests</b>: approvals, live download progress, one-click retry, and why an import is stuck</sub></td>
   </tr>
   <tr>
     <td><img src="docs/screenshots/live-tv.jpg" alt="Live TV with the current programme and favourite channels"><br><sub><b>Live TV</b>: what's on now, favourites and groups across thousands of channels</sub></td>
     <td><img src="docs/screenshots/guide.jpg" alt="The TV guide grid with channels down the side and times across the top"><br><sub><b>Guide</b>: a virtualized channel × time grid</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/discover.jpg" alt="Discover page with trending titles and Add buttons"><br><sub><b>Discover</b>: trending and popular titles, one click to add</sub></td>
-    <td><img src="docs/screenshots/tv-mode.jpg" alt="Home in 10-foot TV mode with the Play button focused"><br><sub><b>TV mode</b>: 1920×1080, arrow keys or a remote, no pointer needed</sub></td>
+    <td><img src="docs/screenshots/discover.jpg" alt="Discover page with trending lanes and In library, IPTV and Requested chips on the posters"><br><sub><b>Discover</b>: lanes from TMDB, Trakt and your IPTV provider, with what you already have marked on each poster</sub></td>
+    <td><img src="docs/screenshots/tv-mode.jpg" alt="Home in 10-foot TV mode with a Continue watching episode grown into a wide focus card"><br><sub><b>TV mode</b>: 1920×1080, arrow keys or a remote, no pointer needed</sub></td>
   </tr>
 </table>
 
 <p align="center">
-  <img src="docs/screenshots/phone.jpg" width="260" alt="Reel's Home page on a phone with a bottom navigation bar">
+  <img src="docs/screenshots/phone.jpg" width="260" alt="Reel's Home page on a phone with a bottom bar: Home, Movies, Shows, Live TV, Discover and More">
 </p>
 
 <sub>Screenshots use the web app's built-in sample data (<code>?mock=1</code>); the artwork is generated.</sub>
@@ -63,27 +68,52 @@ all three in one place:
 
 **Library**
 - Scans movies, shows and anime; follows renames and moves without losing watch state; handles
-  multi-episode files.
-- Metadata and artwork from TMDB, or entirely from local `.nfo` files and images if you'd rather not use it.
-- A movie picker for the "what do we watch tonight" problem: lanes like *Because you watched…*, *under 100
-  minutes* and *top rated you haven't seen*, filters, and **Surprise me**.
-- Search across your library, people, TMDB and the IPTV catalog from one box (`/` or ⌘K).
-
-**Requests and downloads**
-- Search TMDB, press **Add**, and Reel files it with Radarr or Sonarr. Admins and trusted users skip
-  approval; everyone else gets a queue and per-user quotas.
-- A live progress ring (searching → downloading 48% → importing → ready) pushed over WebSocket, with
-  speed, ETA and peers from qBittorrent or Transmission.
+  multi-episode files, with each episode getting its own stretch of the file.
+- Metadata and artwork from TMDB (posters, backdrops, logo art, trailers), or entirely from local `.nfo` files
+  and images if you'd rather not use it.
 - Radarr/Sonarr webhooks trigger a rescan of just the imported path, so a finished download is playable
   within seconds.
+
+**Browsing**
+- A streaming-style Home: a rotating billboard, category tiles, a Top 10, Continue watching and Next up,
+  and lanes such as *Because you watched…*, with library and IPTV titles together and each title once.
+- One full-screen title page for every film and series, wherever you open it: logo art, ratings, Resume or
+  From the beginning, the trailer, cast, episodes and *More like this* (including titles you can request).
+- **My Reel**: your list, what you're watching, your requests and downloads, and your watch-together rooms.
+- A movie picker for the "what do we watch tonight" problem: lanes like *under 100 minutes* and *top rated
+  you haven't seen*, filters, and **Surprise me**.
+- Search across your library, people, TMDB and the IPTV catalog from one box (`/` or ⌘K), with an on-screen
+  keyboard on TVs and Arabic-aware matching.
+
+**Requests and downloads**
+- Discover lanes from TMDB, Trakt, your IPTV provider and what you watch. Press **Add** and Reel files it
+  with Radarr or Sonarr. Admins and trusted users skip approval; everyone else gets a queue and per-user
+  quotas.
+- A live progress ring (searching → downloading 48% → importing → ready) pushed over WebSocket, with
+  speed, ETA and peers from qBittorrent or Transmission.
+- An IPTV film or series can be added to your library in one press.
+- Downloads that Radarr or Sonarr can't import show **Needs manual import** with the reason, and anyone can
+  **Report a problem** with a film or episode.
 
 **Playback**
 - Chooses direct play, remux, audio-only transcode or full transcode per device, and tells you why.
 - Hardware transcoding with VAAPI (measured at 8.3× realtime for 1080p → 720p on an Intel N100), with a
-  software fallback. Intel QSV and NVIDIA NVENC work too.
-- HLS built from the file's real keyframes, so seeking and resuming stay accurate on remuxed MKVs.
+  software fallback. Intel QSV and NVIDIA NVENC work too. HDR10, HLG and Dolby Vision are tone-mapped to SDR
+  on the GPU for screens that can't show HDR.
+- HLS built from the file's real keyframes, so seeking and resuming stay accurate on remuxed MKVs. In
+  browsers the player steps quality down and up with your bandwidth.
+- **Skip intro** and **Skip credits** on your own episodes, found from chapters or from audio shared across a season's episodes,
+  and seek previews on the scrubber.
 - Automatic audio and subtitle selection by language and preference; text subtitles become WebVTT and
   image subtitles are burned in.
+- A film or episode counts as watched once its credits start or in its last minute, and Play on a series
+  picks up where Continue watching would.
+
+**Watch together**
+- Start a room from a film's or episode's title page or from the player, invite people or share a code.
+- Play, pause, seek, skip intro and next episode happen for everyone; the room waits while someone buffers,
+  and small drifts are closed by playing a little faster or slower instead of seeking.
+- Works with the remote on TVs, and **My Reel → Watch together** lists your rooms and invitations.
 
 **Live TV and IPTV**
 - Xtream Codes and M3U playlists, with groups, favourites, search and a full guide grid.
@@ -91,20 +121,24 @@ all three in one place:
   almost instantly.
 - One-connection plans handled for you: your older stream gives way, others get a clear message and
   admins get a **Take over** button.
-- The provider's movies and series (VOD) appear next to your own library, played through a single
-  provider connection.
+- The provider's movies and series (VOD) appear next to your own library, with one card per title (a
+  version picker for the provider's duplicates), TMDB ratings (IMDb, Rotten Tomatoes and Metacritic with an
+  OMDb key), and TMDB episode names and pictures.
+- Watch history, My List and favourites survive a change of IPTV provider.
 - A per-provider rate limiter that backs off when the panel says so.
 
 **Clients**
 - **Web**: SolidJS, desktop and phone layouts, plus a 10-foot TV mode with spatial D-pad navigation.
 - **LG webOS** and **Samsung Tizen** TV apps that package the same UI with the TV's native player.
-- **Reel Web for Android**: a WebView app for phones and Android TV.
-- Casting to AirPlay, Chromecast and DLNA TVs.
+- **Reel Web for Android**: a WebView app for phones and Android TV, with picture-in-picture and Google
+  sign-in.
+- Casting to AirPlay, Chromecast and DLNA TVs, including native Chromecast from the Android app.
 
 **Sharing**
 - Invite links with per-user library access, stream and transcode limits, bitrate caps and request quotas.
 - Passkeys, authenticator apps and recovery codes; a second factor is required for admin accounts.
-- Sign a TV in by approving it on your phone. Optional Google, Microsoft or OpenID Connect sign-in.
+- Sign a TV in by approving it on your phone. Optional Google, Microsoft or OpenID Connect sign-in, with an
+  allowed-email list so the people you name can sign in without an invite.
 - Signed, revocable media URLs, so native players work without auth headers.
 
 Every feature, with what's verified on real hardware and what's only built and tested, is in
@@ -139,10 +173,11 @@ deploy/    Dockerfile, Compose files, Caddyfile
 docs/      features, architecture and design decisions, status, operations
 ```
 
-One process serves everything: a REST API described by OpenAPI, a WebSocket for live updates, HLS and
-byte-range media, and the web app itself. State is a single SQLite file. The server is split into crates
-by job (`scanner`, `metadata`, `playback`, `iptv`, `requests`, `auth`, `api`), and every design choice is
-written down with its reason and trade-off in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-architecture-choices-and-why).
+One process serves everything: a REST API described by OpenAPI, WebSockets for live updates and
+watch-together rooms, HLS and byte-range media, and the web app itself. State is a single SQLite file. The
+server is split into crates by job (`scanner`, `metadata`, `playback`, `iptv`, `requests`, `auth`, `api`),
+and every design choice is written down with its reason and trade-off in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#5-architecture-choices-and-why).
 
 ## Development
 
@@ -152,23 +187,25 @@ cd server && cargo run -p reel-api --bin reel-server
 
 # web app with hot reload; proxies /api to :8420
 cd clients && bun install && bun run dev
-# …or with no server at all, on sample data: open http://localhost:5173/?mock=1
+# …or with no server at all, on sample data: open http://localhost:5173/?mock=1 (add &tv=1 for TV mode)
 
 # after an API change: regenerate the OpenAPI spec and the TypeScript SDK
 cd server && cargo run -q -p reel-api --bin export-openapi > openapi.json
-cd clients && bun run --filter @reel/sdk generate
+cd clients && bun run --filter @reel/sdk generate && bun run --filter @reel/web gen:api
 ```
 
 Checks before a PR: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace` in `server/`, and `bun run typecheck && bun run build` in `clients/`.
+[AGENTS.md](AGENTS.md) has the full list, including the old-Chromium guard for webOS TVs and the Android
+build.
 
 ## Project status
 
 Reel is a young personal project: one maintainer, started in October 2026, and in daily use on a home
 server for one household. Library playback, requests, live TV, the web app, the LG TV app and the Android
 app are in real use. Some newer pieces are built and tested but not yet checked on real hardware, such as
-the Samsung Tizen app, casting and the newest sign-in options. [docs/STATUS.md](docs/STATUS.md) keeps an
-honest list.
+the new TV interface on the TV itself, watch together across devices, the Samsung Tizen app and casting.
+[docs/STATUS.md](docs/STATUS.md) keeps an honest list.
 
 Keep it on your LAN or behind a VPN such as Tailscale for now. The security review that has to pass before
 Reel faces the open internet is tracked in the *M2 – Security gate* milestone.
