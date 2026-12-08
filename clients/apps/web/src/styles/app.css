@@ -1558,6 +1558,11 @@ html[data-input="pointer"] .tpage--flow .tpage__track .btn--accent:focus:not(:ho
   bottom: 0;
   overflow: hidden;
   transform: translateY(var(--tp-peek, 0));
+  visibility: hidden;
+}
+/* Shown once placed under the header (#492); only then do they slide. */
+.tpage--stage.is-placed .tpage__rows {
+  visibility: visible;
   transition: transform 360ms var(--ease-out);
 }
 .tpage--stage.is-rows .tpage__rows {
