@@ -946,6 +946,268 @@ html.tv .row--results {
   font-size: 0.92rem;
 }
 
+/* ---------- TV search (#483): keyboard left, results right ---------------- */
+/* The page fits the screen: only the results (and the list under the keyboard) scroll, each on its
+   own, so the keyboard never moves. Chromium 68: grid-gap and margins, no flex gap or aspect-ratio. */
+html.tv .page.tvs {
+  display: flex;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  padding: calc(var(--topbar-h) + 0.6rem) 0 0 var(--gutter);
+}
+.tvs__left {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 17.6rem;
+  width: 17.6rem;
+  min-height: 0;
+}
+.tvs__right {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 1.6rem;
+}
+.tvs__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* Room for the focused card's lift and ring, which the scroller would clip. */
+  padding: 0.5rem var(--gutter) 2rem 0.6rem;
+}
+.tvs__results {
+  transition: opacity var(--t) var(--ease);
+}
+.tvs__results.is-stale {
+  opacity: 0.55;
+}
+.tvs__section + .tvs__section {
+  margin-top: 1.6rem;
+}
+.tvs__heading {
+  margin: 0 0 0.6rem;
+  font: 700 1.15rem/1.3 var(--font-display);
+}
+.tvs__sub {
+  margin-left: 0.7rem;
+  font: 600 0.8rem/1 var(--font-body);
+  color: var(--ink-3);
+}
+.tvs__grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-gap: 1rem 0.65rem;
+}
+.tvs__section--episodes .tvs__grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.tvs__section--people .tvs__grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.tvs__cell > .card,
+.tvs__cell > .dtile,
+.tvs__cell > .dcard,
+.tvs__cell > .person {
+  width: 100%;
+}
+/* The line under the results names the focused title; the posters carry no caption. */
+.tvs__cell > .card--poster > .card__caption {
+  display: none;
+}
+.tvs__info {
+  flex: 0 0 4.8rem;
+  padding: 0.55rem var(--gutter) 0 0.6rem;
+  border-top: 1px solid var(--hairline);
+  overflow: hidden;
+}
+.tvs__info-title {
+  margin: 0 0 0.3rem;
+  font: 700 1.2rem/1.2 var(--font-display);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tvs__info-meta {
+  margin: 0;
+  font: 600 0.85rem/1.3 var(--font-body);
+  color: var(--ink-2);
+}
+.tvs__info-meta > span + span::before {
+  content: "•";
+  margin: 0 0.55rem;
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+/* Under the keyboard: recent searches and genres, a list that scrolls on its own. */
+.tvs__side {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 1rem;
+  overflow-y: auto;
+  padding-bottom: 1.5rem;
+}
+.tvs__eyebrow {
+  margin: 0.6rem 0 0.3rem 0.75rem;
+  font: 700 0.72rem/1 var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.tvs__link {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 2.1rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 0.45rem;
+  background: none;
+  color: var(--ink-2);
+  font: 600 1rem/1 var(--font-body);
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tvs__link:focus {
+  outline: none;
+  background: var(--ink);
+  color: var(--on-light);
+}
+.tvs__clock {
+  flex: 0 0 auto;
+  width: 0.8rem;
+  height: 0.8rem;
+  margin-right: 0.55rem;
+  border: 0.12rem solid currentColor;
+  border-radius: 50%;
+  opacity: 0.7;
+}
+
+/* The keyboard. */
+.tvkb__query {
+  display: flex;
+  align-items: center;
+  height: 2.7rem;
+  padding: 0 0.9rem;
+  border-radius: 0.55rem;
+  background: #1d1d1d;
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  font: 600 1.15rem/1 var(--font-body);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.tvkb__query[dir="rtl"] {
+  font-size: 1.3rem;
+}
+.tvkb__icon {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+  font-size: 1.05rem;
+}
+.tvkb__ph,
+.tvkb__text {
+  margin: 0 0.55rem;
+}
+.tvkb__ph {
+  color: var(--ink-3);
+  font-weight: 500;
+  font-size: 0.85rem;
+}
+.tvkb__text {
+  margin-right: 0.1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tvkb__query[dir="rtl"] .tvkb__text {
+  margin: 0 0.55rem 0 0.1rem;
+}
+.tvkb__caret {
+  flex: 0 0 auto;
+  width: 0.12rem;
+  height: 1.25rem;
+  background: var(--accent);
+}
+.tvkb__fn {
+  display: flex;
+  margin-top: 0.7rem;
+}
+.tvkb__fn > .tvkb__key {
+  flex: 1 1 0;
+  margin-left: 0.22rem;
+}
+.tvkb__fn > .tvkb__key:first-child {
+  margin-left: 0;
+}
+.tvkb__fn > .tvkb__key--space {
+  flex-grow: 1.5;
+}
+.tvkb__fn > .tvkb__key--lang {
+  flex-grow: 1.4;
+}
+.tvkb__grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-gap: 0.22rem;
+  margin-top: 0.22rem;
+}
+.tvkb__key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 2.6rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.4rem;
+  background: #262626;
+  color: var(--ink);
+  font: 500 1.15rem/1 var(--font-body);
+  transition: transform var(--t-fast) var(--ease-out);
+}
+.tvkb__grid--ar .tvkb__key {
+  font-size: 1.35rem;
+}
+.tvkb__key--fn {
+  background: #303030;
+}
+.tvkb__key .icon {
+  font-size: 1.25rem;
+}
+.tvkb__key--lang {
+  font: 700 0.85rem/1 var(--font-body);
+}
+.tvkb__key--lang .icon {
+  margin-right: 0.4rem;
+}
+.tvkb__key--lang [lang="ar"] {
+  font-size: 1.05rem;
+}
+.tvkb__key:focus {
+  outline: none;
+  position: relative;
+  z-index: 2;
+  background: var(--ink);
+  color: var(--on-light);
+  transform: scale(1.08);
+  box-shadow: 0 0.3rem 0.9rem rgba(0, 0, 0, 0.6);
+}
+/* Focus is in the results: the key you used last keeps an outline, and Left returns to it. */
+.tvkb__key.is-last:not(:focus) {
+  box-shadow: inset 0 0 0 0.12rem rgba(var(--ink-rgb), 0.55);
+}
+@media (hover: hover) {
+  html[data-input="pointer"] .tvkb__key:hover,
+  html[data-input="pointer"] .tvs__link:hover {
+    background: #3a3a3a;
+    color: var(--ink);
+  }
+}
+
 /* ---------- Small screens ------------------------------------------------ */
 @media (max-width: 760px) {
   .page.library {

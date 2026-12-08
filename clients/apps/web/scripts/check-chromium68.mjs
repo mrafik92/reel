@@ -146,6 +146,32 @@ try {
     await page.goto(new URL("/?next=1", server.url).href);
     await waitFor(page.locator("main .bb"));
 
+    // TV Search (#483): the on-screen keys type (no text box takes focus), Right enters the results,
+    // Up from their top row reaches the top bar, never the keyboard, and Back returns to the keys.
+    await page.goto(new URL("/search?tv=1", server.url).href);
+    await waitFor(page.locator(".tvkb__key:focus"));
+    for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowRight", "Enter"]) {
+      await page.keyboard.press(k);
+      await page.waitForTimeout(80);
+    }
+    assert.equal(await page.locator(".tvkb__text").textContent(), "t", "the on-screen keys type");
+    assert.equal(await page.locator("input:focus").count(), 0, "TV Search never focuses a text box");
+    await waitFor(page.locator(".tvs__scroll .tvs__cell").first());
+    for (let i = 0; i < 6 && !(await page.locator(".tvs__scroll :focus").count()); i++) {
+      await page.keyboard.press("ArrowRight");
+      await page.waitForTimeout(80);
+    }
+    assert.equal(await page.locator(".tvs__scroll :focus").count(), 1, "Right enters the results");
+    await page.keyboard.press("ArrowUp");
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator(".topbar :focus").count(), 1, "Up from the top row reaches the top bar");
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(80);
+    if (!(await page.locator(".tvs__scroll :focus").count())) await page.locator(".tvs__scroll .card").first().focus();
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(80);
+    assert.equal(await page.locator(".tvkb__key:focus").count(), 1, "Back from the results returns to the keyboard");
+
     // IPTV exercises the lazy mock catalogue (flatMap). Live TV exercises a lazy page.
     await page.goto(new URL("/movies?source=iptv", server.url).href);
     await waitFor(page.getByRole("button", { name: "Genre", exact: false }).first());
