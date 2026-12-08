@@ -1,25 +1,23 @@
-import { createEffect, createMemo, createResource, createSignal, For, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, Show, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import { useLocation, useNavigate } from "@solidjs/router";
-import { Icon, Row, formatRuntime } from "@reel/ui";
+import { Icon, formatRuntime } from "@reel/ui";
 import { vod, type VodEpisode, type VodId, type VodSeason, type VodSeries as Series } from "../api/vod";
 import { itemHref, toPath } from "../lib/links";
 import { ErrorState } from "../components/States";
 import { RatingsStrip, ReviewsSection, useReviews } from "../components/Reviews";
 import { vodRatings } from "../lib/vodRatings";
-import { CastTile } from "../components/Cast";
 import { vodHref, vodPlayHref } from "../components/vod/links";
 import { VersionPicker } from "../components/vod/Versions";
 import { VodEyebrow, VodFineprint, VodSkeleton } from "../components/vod/Detail";
 import { TrailerModal } from "../components/Trailer";
-import { SeasonPicker, TitleSheet, useTitleFocus, useTitleId } from "../components/TitleSheet";
+import { useTitleFocus, useTitleId } from "../components/TitleSheet";
 import { MyListButton } from "../components/MyList";
 import { EpisodeStill } from "../components/EpisodeStill";
 import { EpisodeMark } from "../components/EpisodeMark";
 import { toast } from "../lib/toast";
 import { LibraryRequestButton, SeasonChips, useLibraryRequest } from "../components/AddToLibrary";
-import { TcCast, TcEpisodes, TcSeasons, TcSection, TcText, TvTitleCard } from "../components/TvTitleCard";
-import { TV } from "../lib/mode";
+import { TcCast, TcEpisodeStrip, TcSeasons, TcSection, TcText, TitlePage } from "../components/TitlePage";
 
 /** An IPTV series: hero, season tabs, and the episode list with progress. */
 export default function VodSeries(): JSX.Element {
@@ -181,11 +179,6 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
       <p class="vlib"><Icon name="check" /> <span><strong>Also in your library.</strong> Open it there to play from your own server.</span></p>
     </Show>
   );
-  const overview = () => (
-    <Show when={s().overview}>
-      <p class="detail__overview" dir="auto">{s().overview}</p>
-    </Show>
-  );
   const seasonOptions = () =>
     seasons().map((sn) => ({
       value: sn.season_no,
@@ -197,163 +190,112 @@ function SeriesBody(props: { s: Series; onVersion: (id: VodId) => void }): JSX.E
     </Show>
   );
 
-  // TV: picture left, information right (#424).
-  if (TV) {
-    return (
-      <TvTitleCard
-        backdrop={s().backdrop_url}
-        eyebrow={<VodEyebrow kind="series" categoryId={s().category_id} />}
-        title={s().title}
-        meta={meta()}
-        ratings={ratings()}
-        play={
-          <Show when={local()} fallback={<Show when={up()} fallback={noEpisodes()}>{(u) => upPlay(u)}</Show>}>
-            {libPlay()}
-          </Show>
-        }
-        actions={
-          <>
-            <Show when={local() ? up() : undefined}>{(u) => upPlay(u)}</Show>
-            {others()}
-          </>
-        }
-        overlays={trailerModal()}
-      >
-        <Show when={local() || s().overview}>
-          <TcText class="tcard__overview">
-            {overview()}
-            {alsoLocal()}
-          </TcText>
-        </Show>
-        <Show when={!local() && lib.state().kind === "add" && lib.pick.seasons().length}>
-          <div class="tcard__addseasons" data-tc-line>{pickSeasons()}</div>
-        </Show>
-        <Show when={seasons().length}>
-          <TcSection class="tcard__series">
-            <TcSeasons seasons={seasonOptions()} selected={seasonNo()} onSelect={(v) => setSeasonNo(v)} />
-            <Show when={season()} keyed>
-              {(sn) => (
-                <TcEpisodes
-                  count={sn.episodes.length}
-                  initial={Math.max(0, sn.episodes.findIndex((e) => e.id === up()?.ep.id))}
-                  label={`Season ${sn.season_no} episodes`}
-                  row={(i) => <EpisodeRow season={sn} ep={sn.episodes[i]!} w={w} onMark={markEpisode} series={s().backdrop_url} href={playEp(sn, sn.episodes[i]!)} next={up()?.ep.id === sn.episodes[i]!.id} />}
-                />
-              )}
-            </Show>
-          </TcSection>
-        </Show>
-        <TcCast cast={s().cast} />
-        <TcText class="tcard__fine"><VodFineprint local={!!local()} /></TcText>
-        <ReviewsSection data={reviews()} compact />
-      </TvTitleCard>
-    );
-  }
+  /** Play in the bar: the library copy, else the episode Play starts. */
+  const barPlay = () => (local() ? itemHref({ id: local()!, kind: "show" }) : up() ? playEp(up()!.season, up()!.ep) : null);
 
-  const head = (
-    <>
-        <VodEyebrow kind="series" categoryId={s().category_id} />
-        <h1 class="detail__title" dir="auto">{s().title}</h1>
-        <div class="actions tsheet__actions" data-nav-group>
-          <Show when={local()}>
-            {libPlay()}
-          </Show>
-          <Show when={up()} fallback={noEpisodes()}>
-            {(u) => upPlay(u)}
-          </Show>
-          {others()}
-        </div>
-        {pickSeasons()}
-    </>
-  );
-
+  // One page on every form factor (#481).
   return (
-    <TitleSheet backdrop={s().backdrop_url} head={head}>
-      <section class="tinfo" data-nav-anchor>
-        <div class="tinfo__main">
-        {meta()}
-        {ratings()}
-        {alsoLocal()}
-        {overview()}
-
-        <VodFineprint local={!!local()} />
-        </div>
-      </section>
-
+    <TitlePage
+      backdrop={s().backdrop_url}
+      logo={s().logo_url}
+      title={s().title}
+      eyebrow={<VodEyebrow kind="series" categoryId={s().category_id} />}
+      meta={meta()}
+      ratings={ratings()}
+      notes={
+        <>
+          {alsoLocal()}
+          <Show when={!local() && !up()}>{noEpisodes()}</Show>
+        </>
+      }
+      synopsis={s().overview}
+      barPlay={barPlay()}
+      play={
+        <>
+          <Show when={local()}>{libPlay()}</Show>
+          <Show when={up()}>{(u) => upPlay(u)}</Show>
+        </>
+      }
+      actions={others()}
+      overlays={trailerModal()}
+    >
+      <Show when={!local() && lib.state().kind === "add" && lib.pick.seasons().length}>
+        <TcSection title="Seasons to add" class="tcard__addseasons">
+          <div data-tc-line>{pickSeasons()}</div>
+        </TcSection>
+      </Show>
       <Show when={seasons().length}>
-        <section class="tepisodes" data-nav-anchor>
-          <header class="tepisodes__head">
-            <h2 class="section-title">Episodes</h2>
-            <SeasonPicker
-              seasons={seasonOptions()}
-              selected={seasonNo()}
-              onSelect={(v) => setSeasonNo(v)}
-            />
-          </header>
+        <TcSection title="Episodes" class="tcard__series">
+          <TcSeasons seasons={seasonOptions()} selected={seasonNo()} onSelect={(v: number) => setSeasonNo(v)} />
           <Show when={season()} keyed>
             {(sn) => (
-              <div class="eplist" data-nav-group role="list" aria-label={`Season ${sn.season_no} episodes`}>
-                <For each={sn.episodes}>
-                  {(ep) => <EpisodeRow season={sn} ep={ep} w={w} onMark={markEpisode} series={s().backdrop_url} href={playEp(sn, ep)} next={up()?.ep.id === ep.id} />}
-                </For>
-              </div>
+              <TcEpisodeStrip
+                count={sn.episodes.length}
+                initial={Math.max(0, sn.episodes.findIndex((e) => e.id === up()?.ep.id))}
+                label={`Season ${sn.season_no} episodes`}
+                card={(i: number) => <EpisodeCard ep={sn.episodes[i]!} w={w} series={s().backdrop_url} href={playEp(sn, sn.episodes[i]!)} next={up()?.ep.id === sn.episodes[i]!.id} />}
+                info={(i: number) => <EpisodeInfo season={sn} ep={sn.episodes[i]!} w={w} onMark={markEpisode} />}
+              />
             )}
           </Show>
-        </section>
+        </TcSection>
       </Show>
-
-      <Show when={s().cast.length}>
-        <Row title="Cast" variant="cast">
-          <For each={s().cast.slice(0, 20)}>{(c) => <CastTile c={c} />}</For>
-        </Row>
-      </Show>
-
-      <ReviewsSection data={reviews()} />
-
-      {trailerModal()}
-    </TitleSheet>
+      <TcCast cast={s().cast} />
+      <ReviewsSection data={reviews()} strip />
+      <TcText class="tcard__about" label={`About ${s().title}`}>
+        <h2 class="tcard__heading">About {s().title}</h2>
+        <VodFineprint local={!!local()} />
+      </TcText>
+    </TitlePage>
   );
 }
 
-function EpisodeRow(props: {
-  season: VodSeason;
-  ep: VodEpisode;
-  w: Watch;
-  onMark: (ep: VodEpisode, next: boolean) => Promise<void>;
-  href: string;
-  next: boolean;
-  series?: string | null;
-}): JSX.Element {
+/** Providers often name episodes "Episode 4" / "الحلقة 4": show the number once, not twice. */
+function genericTitle(ep: VodEpisode): boolean {
+  return /^(episode|ep\.?|الحلقة)\s*\d+$/i.test(ep.title.trim());
+}
+
+function minutesLeft(ep: VodEpisode, p: number): number {
+  return p && ep.runtime_s ? Math.round(((1 - p) * ep.runtime_s) / 60) : 0;
+}
+
+function EpisodeCard(props: { ep: VodEpisode; w: Watch; href: string; next: boolean; series?: string | null }): JSX.Element {
   const e = () => props.ep;
   const played = () => props.w.played(e());
   const p = () => (props.w.live(e()) ? e().progress! : 0);
-  // Providers often name episodes "Episode 4" / "الحلقة 4": show the number once, not twice.
-  const generic = () => /^(episode|ep\.?|الحلقة)\s*\d+$/i.test(e().title.trim());
-  const left = () => (p() && e().runtime_s ? Math.round(((1 - p()) * e().runtime_s!) / 60) : 0);
   return (
-    <div class="epitem" classList={{ "is-next": props.next }} role="listitem">
-      <a
-        class="eprow"
-        classList={{ "is-watched": played(), "is-next": props.next }}
-        href={props.href}
-        data-fid={`ve:${e().id}`}
-        data-nav-anchor
-        data-nav-default={props.next ? "" : undefined}
-        aria-label={`Episode ${e().episode_no}${generic() ? "" : ": " + e().title}${played() ? ", watched" : p() ? `, ${left()} minutes left` : ""}`}
-      >
-        <span class="eprow__index" aria-hidden="true">{e().episode_no}</span>
-        <EpisodeStill src={e().still_url} series={props.series} played={played()} progress={p()} />
-        <div class="eprow__body">
-          <p class="eprow__line">
-            <span class="eprow__title" dir="auto">{generic() ? `Episode ${e().episode_no}` : e().title}</span>
-            <Show when={p()} fallback={<Show when={e().runtime_s}><span class="eprow__runtime">{formatRuntime(e().runtime_s)}</span></Show>}>
-              <span class="eprow__runtime">{left()} min left</span>
-            </Show>
-          </p>
-          <Show when={e().overview}><p class="eprow__overview" dir="auto">{e().overview}</p></Show>
-        </div>
-      </a>
-      <EpisodeMark played={played()} name={`Episode ${e().episode_no}`} onToggle={(next) => props.onMark(e(), next)} />
-    </div>
+    <a
+      class="tpep__card"
+      classList={{ "is-watched": played(), "is-next": props.next }}
+      href={props.href}
+      data-fid={`ve:${e().id}`}
+      data-nav-default={props.next ? "" : undefined}
+      aria-label={`Episode ${e().episode_no}${genericTitle(e()) ? "" : ": " + e().title}${played() ? ", watched" : p() ? `, ${minutesLeft(e(), p())} minutes left` : ""}`}
+    >
+      <EpisodeStill src={e().still_url} series={props.series} played={played()} progress={p()} />
+      <span class="tpep__title" dir="auto">{genericTitle(e()) ? `Episode ${e().episode_no}` : `${e().episode_no}. ${e().title}`}</span>
+      <Show when={p()} fallback={<Show when={e().runtime_s}><span class="tpep__time">{formatRuntime(e().runtime_s)}</span></Show>}>
+        <span class="tpep__time">{minutesLeft(e(), p())} min left</span>
+      </Show>
+    </a>
+  );
+}
+
+function EpisodeInfo(props: { season: VodSeason; ep: VodEpisode; w: Watch; onMark: (ep: VodEpisode, next: boolean) => Promise<void> }): JSX.Element {
+  const e = () => props.ep;
+  const played = () => props.w.played(e());
+  const p = () => (props.w.live(e()) ? e().progress! : 0);
+  return (
+    <>
+      <div class="tpeps__text">
+        <p class="tpeps__line">
+          <b dir="auto">S{props.season.season_no} · E{e().episode_no}{genericTitle(e()) ? "" : ` · ${e().title}`}</b>
+          <Show when={played()}><span> · Watched</span></Show>
+          <Show when={!played() && p()}><span> · {minutesLeft(e(), p())} min left</span></Show>
+        </p>
+        <Show when={e().overview}><p class="tpeps__syn" dir="auto">{e().overview}</p></Show>
+      </div>
+      <EpisodeMark played={played()} name={`Episode ${e().episode_no}`} labelled onToggle={(next) => props.onMark(e(), next)} />
+    </>
   );
 }

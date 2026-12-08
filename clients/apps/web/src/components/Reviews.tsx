@@ -84,7 +84,7 @@ function clean(s: string): string {
   return s.replace(/\r\n?/g, "\n").replace(/\*\*(.+?)\*\*/g, "$1").replace(/__(.+?)__/g, "$1").replace(/<[^>]+>/g, "").trim();
 }
 
-function ReviewCard(props: { r: Review; compact?: boolean }): JSX.Element {
+function ReviewCard(props: { r: Review; compact?: boolean; inStrip?: boolean }): JSX.Element {
   const [open, setOpen] = createSignal(false);
   const text = () => clean(props.r.content);
   const long = () => text().length > (props.compact ? 220 : 360);
@@ -99,7 +99,7 @@ function ReviewCard(props: { r: Review; compact?: boolean }): JSX.Element {
       classList={{ "is-open": open(), "is-compact": !!props.compact, "is-long": long() }}
       tabindex="0"
       data-focusable
-      data-tc-line
+      data-tc-line={props.inStrip ? undefined : ""}
       aria-expanded={long() ? open() : undefined}
       onClick={() => long() && setOpen((v) => !v)}
     >
@@ -126,8 +126,11 @@ function ReviewCard(props: { r: Review; compact?: boolean }): JSX.Element {
   );
 }
 
-/** "Reviews" section + external links. On TV the links are hidden (no browser to open). */
-export function ReviewsSection(props: { data?: Reviews; compact?: boolean; limit?: number }): JSX.Element {
+/**
+ * "Reviews" section + external links. On TV the links are hidden (no browser to open). `strip` (the
+ * title page, #481) lays the cards out as one sideways row: one line of the page's focus model.
+ */
+export function ReviewsSection(props: { data?: Reviews; compact?: boolean; limit?: number; strip?: boolean }): JSX.Element {
   const reviews = () => (props.data?.reviews ?? []).slice(0, props.limit ?? 12);
   const links = () => (isTvMode() ? [] : (props.data?.links ?? []).filter((l) => l.source !== "tmdb"));
   return (
@@ -137,9 +140,28 @@ export function ReviewsSection(props: { data?: Reviews; compact?: boolean; limit
           <h2 class="section-title">
             Reviews <span class="section-title__aside">{props.data!.reviews.length}</span>
           </h2>
-          <div class="reviews__list" data-nav-group>
-            <For each={reviews()}>{(r) => <ReviewCard r={r} compact={props.compact} />}</For>
-          </div>
+          <Show
+            when={props.strip}
+            fallback={
+              <div class="reviews__list" data-nav-group>
+                <For each={reviews()}>{(r) => <ReviewCard r={r} compact={props.compact} />}</For>
+              </div>
+            }
+          >
+            <div
+              class="tcard__strip reviews__strip"
+              data-tc-line
+              data-tc-strip
+              data-nav-scroll={isTvMode() ? undefined : "x"}
+              data-nav-group
+              role="group"
+              aria-label="Reviews"
+            >
+              <div class="tcard__track">
+                <For each={reviews()}>{(r) => <ReviewCard r={r} compact inStrip />}</For>
+              </div>
+            </div>
+          </Show>
         </Show>
         <Show when={links().length}>
           <p class="reviews__links">
