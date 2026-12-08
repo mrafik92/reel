@@ -29,8 +29,8 @@ describe("Reel Web app's native Cast channel (#485)", () => {
     expect(f.sent).toEqual([{ op: "hello", id: 1 }, { op: "pick", id: 2 }]);
     f.emit({ type: "reply", id: 2, ok: true, error: null, device: "Living room TV" });
     f.emit({ type: "reply", id: 1, ok: false, error: "Google Cast needs Google Play services on this phone", device: null });
-    expect(await b).toEqual({ ok: true, error: null, device: "Living room TV" });
-    expect(await a).toEqual({ ok: false, error: "Google Cast needs Google Play services on this phone", device: null });
+    expect(await b).toEqual({ ok: true, error: null, device: "Living room TV", data: null });
+    expect(await a).toEqual({ ok: false, error: "Google Cast needs Google Play services on this phone", device: null, data: null });
   });
 
   test("a call without an answer rejects", async () => {

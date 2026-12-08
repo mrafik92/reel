@@ -2162,6 +2162,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/playback/dlna-media": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve a title for a DLNA TV that **the client** finds and controls on its own network
+         *     (Reel Web for Android, #311): the same `dlna` preset and DIDL metadata as
+         *     `/cast/devices/{id}/play`, but the URLs are on the sender's network base, and the server talks
+         *     to no TV. The client keeps the session alive and ends it. Lives under `/playback` because the
+         *     public edge refuses `/cast/*` (server-driven casting is for the home network only).
+         */
+        post: operations["dlna_media"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/playback/{file_id}/decide": {
         parameters: {
             query?: never;
@@ -3725,6 +3748,35 @@ export interface components {
             total_pages: number;
             /** Format: int32 */
             total_results: number;
+        };
+        /** @description A title resolved for a DLNA TV that the client drives itself (#311). */
+        DlnaMedia: {
+            /** Format: double */
+            duration_s?: number | null;
+            /** @description `item` | `vod` | `channel`, as requested. */
+            kind: string;
+            /** @description DIDL-Lite for `SetAVTransportURI`'s `CurrentURIMetaData` (title, protocolInfo, captions). */
+            metadata: string;
+            mime: string;
+            /**
+             * Format: double
+             * @description Seek here after `Play` (direct play only; a converted stream already starts at `start_s`).
+             */
+            seek_to?: number | null;
+            /** @description The TV can seek this URL (direct play). Converted streams restart at a new position. */
+            seekable: boolean;
+            /**
+             * @description Playback session: keep it alive with `POST /playback/{id}/progress` (library, VOD) and end
+             *     it with `DELETE /playback/{id}`; a live channel lives while the TV fetches it and ends with
+             *     `DELETE /iptv/sessions/{id}`.
+             */
+            session_id: string;
+            title: string;
+            /**
+             * @description Absolute signed media URL on the sender's network base (`cast_base_url` at home,
+             *     `public_url` elsewhere, #309).
+             */
+            url: string;
         };
         DownloadClientDto: {
             /** Format: int64 */
@@ -10934,6 +10986,70 @@ export interface operations {
             };
             /** @description Nothing matches */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dlna_media: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CastPlayRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DlnaMedia"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Casting isn't enabled for this account */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

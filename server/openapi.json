@@ -6540,6 +6540,84 @@
         }
       }
     },
+    "/api/v1/playback/dlna-media": {
+      "post": {
+        "summary": "Resolve a title for a DLNA TV that **the client** finds and controls on its own network\n(Reel Web for Android, #311): the same `dlna` preset and DIDL metadata as\n`/cast/devices/{id}/play`, but the URLs are on the sender's network base, and the server talks\nto no TV. The client keeps the session alive and ends it. Lives under `/playback` because the\npublic edge refuses `/cast/*` (server-driven casting is for the home network only).",
+        "operationId": "dlna_media",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CastPlayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DlnaMedia"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Casting isn't enabled for this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/playback/{file_id}/decide": {
       "post": {
         "summary": "Decide how to play a file and start a playback session.",
@@ -11938,6 +12016,62 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "DlnaMedia": {
+        "type": "object",
+        "description": "A title resolved for a DLNA TV that the client drives itself (#311).",
+        "required": [
+          "session_id",
+          "kind",
+          "url",
+          "mime",
+          "title",
+          "seekable",
+          "metadata"
+        ],
+        "properties": {
+          "duration_s": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`item` | `vod` | `channel`, as requested."
+          },
+          "metadata": {
+            "type": "string",
+            "description": "DIDL-Lite for `SetAVTransportURI`'s `CurrentURIMetaData` (title, protocolInfo, captions)."
+          },
+          "mime": {
+            "type": "string"
+          },
+          "seek_to": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Seek here after `Play` (direct play only; a converted stream already starts at `start_s`)."
+          },
+          "seekable": {
+            "type": "boolean",
+            "description": "The TV can seek this URL (direct play). Converted streams restart at a new position."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Playback session: keep it alive with `POST /playback/{id}/progress` (library, VOD) and end\nit with `DELETE /playback/{id}`; a live channel lives while the TV fetches it and ends with\n`DELETE /iptv/sessions/{id}`."
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "Absolute signed media URL on the sender's network base (`cast_base_url` at home,\n`public_url` elsewhere, #309)."
           }
         }
       },

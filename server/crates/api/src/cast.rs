@@ -735,7 +735,7 @@ pub async fn play_on_device(
         .filter(|(_, s)| s.device_id == dev.id && !s.ended)
         .map(|(k, _)| k.clone())
         .collect();
-    let r = resolve_request(&st, u, &req).await?;
+    let r = resolve_request(&st, u, &req, crate::prefs::CastFrom::Lan).await?;
     for o in old {
         end_cast(&st, &o, false).await;
     }
@@ -810,7 +810,14 @@ async fn release(st: &AppState, playback_id: &str) {
     st.iptv.live.stop_and_release(playback_id).await;
 }
 
-async fn resolve_request(st: &AppState, u: AuthUser, req: &CastPlayRequest) -> ApiResult<Resolved> {
+/// Start the session a DLNA TV will fetch. `from` picks the URL base: the server's LAN for TVs the
+/// server drives, the sender's network for TVs a phone drives itself ([`dlna_media`], #311).
+async fn resolve_request(
+    st: &AppState,
+    u: AuthUser,
+    req: &CastPlayRequest,
+    from: crate::prefs::CastFrom,
+) -> ApiResult<Resolved> {
     match req.kind.as_str() {
         "item" => {
             let fid = req
@@ -820,8 +827,7 @@ async fn resolve_request(st: &AppState, u: AuthUser, req: &CastPlayRequest) -> A
             let r = crate::playback::decide_playback(
                 State(st.clone()),
                 u,
-                // DLNA TVs are on the server's LAN, wherever the sender is.
-                crate::prefs::CastSender(crate::prefs::CastFrom::Lan),
+                crate::prefs::CastSender(from),
                 Path(fid),
                 Json(crate::playback::DecideRequest {
                     profile: None,
@@ -875,8 +881,7 @@ async fn resolve_request(st: &AppState, u: AuthUser, req: &CastPlayRequest) -> A
             let r = crate::vod::vod_play(
                 State(st.clone()),
                 u,
-                // DLNA TVs are on the server's LAN, wherever the sender is.
-                crate::prefs::CastSender(crate::prefs::CastFrom::Lan),
+                crate::prefs::CastSender(from),
                 Json(crate::vod::VodPlayRequest {
                     kind,
                     id,
@@ -916,8 +921,7 @@ async fn resolve_request(st: &AppState, u: AuthUser, req: &CastPlayRequest) -> A
                 u,
                 crate::auth::Peer(None),
                 axum::http::HeaderMap::new(),
-                // DLNA TVs are on the server's LAN, wherever the sender is.
-                crate::prefs::CastSender(crate::prefs::CastFrom::Lan),
+                crate::prefs::CastSender(from),
                 Path(id),
                 Some(Json(crate::iptv::TuneBody {
                     mode: Some(crate::iptv::LiveModeDto::Passthrough),
@@ -978,6 +982,69 @@ fn finish(
         caption,
         seek_to: if direct { start_s } else { None },
     }
+}
+
+/// A title resolved for a DLNA TV that the client drives itself (#311).
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct DlnaMedia {
+    /// Playback session: keep it alive with `POST /playback/{id}/progress` (library, VOD) and end
+    /// it with `DELETE /playback/{id}`; a live channel lives while the TV fetches it and ends with
+    /// `DELETE /iptv/sessions/{id}`.
+    pub session_id: String,
+    /// `item` | `vod` | `channel`, as requested.
+    pub kind: String,
+    /// Absolute signed media URL on the sender's network base (`cast_base_url` at home,
+    /// `public_url` elsewhere, #309).
+    pub url: String,
+    pub mime: String,
+    pub title: String,
+    pub duration_s: Option<f64>,
+    /// The TV can seek this URL (direct play). Converted streams restart at a new position.
+    pub seekable: bool,
+    /// Seek here after `Play` (direct play only; a converted stream already starts at `start_s`).
+    pub seek_to: Option<f64>,
+    /// DIDL-Lite for `SetAVTransportURI`'s `CurrentURIMetaData` (title, protocolInfo, captions).
+    pub metadata: String,
+}
+
+/// Resolve a title for a DLNA TV that **the client** finds and controls on its own network
+/// (Reel Web for Android, #311): the same `dlna` preset and DIDL metadata as
+/// `/cast/devices/{id}/play`, but the URLs are on the sender's network base, and the server talks
+/// to no TV. The client keeps the session alive and ends it. Lives under `/playback` because the
+/// public edge refuses `/cast/*` (server-driven casting is for the home network only).
+#[utoipa::path(
+    post,
+    path = "/playback/dlna-media",
+    request_body = CastPlayRequest,
+    responses(
+        (status = 200, body = DlnaMedia),
+        (status = 400, body = ErrorBody),
+        (status = 403, description = "Casting isn't enabled for this account", body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody),
+        (status = 429, body = ErrorBody)
+    )
+)]
+pub async fn dlna_media(
+    State(st): State<AppState>,
+    u: AuthUser,
+    sender: crate::prefs::CastSender,
+    Json(req): Json<CastPlayRequest>,
+) -> ApiResult<Json<DlnaMedia>> {
+    crate::prefs::cast_ctx(&st, &u.user, true, sender.0)?;
+    let r = resolve_request(&st, u, &req, sender.0).await?;
+    let metadata = didl(&r.title, &r.url, &r.mime, r.seekable, r.caption.as_deref());
+    Ok(Json(DlnaMedia {
+        session_id: r.session_id,
+        kind: req.kind.clone(),
+        url: r.url,
+        mime: r.mime,
+        title: r.title,
+        duration_s: r.duration_s,
+        seekable: r.seekable,
+        seek_to: r.seek_to.filter(|s| *s > 1.0),
+        metadata,
+    }))
 }
 
 async fn end_cast(st: &AppState, id: &str, stop_tv: bool) {

@@ -75,6 +75,39 @@ class CastProtocolTest {
     }
 
     @Test
+    fun `DLNA commands name TVs by id and carry only web URLs`() {
+        val dev = "dlna-0123456789ab"
+        assertEquals(CastCommand.DlnaScan(1), CastProtocol.parse("""{"op":"dlnaScan","id":1}"""))
+        assertEquals(
+            CastCommand.DlnaPlay(2, dev, "https://reel.example.com/m.mp4", "<DIDL-Lite/>", 600.0),
+            CastProtocol.parse("""{"op":"dlnaPlay","id":2,"device":"$dev","url":"https://reel.example.com/m.mp4","metadata":"<DIDL-Lite/>","seekTo":600}"""),
+        )
+        assertEquals(CastCommand.DlnaControl(3, dev, "seek", 42.0), CastProtocol.parse("""{"op":"dlnaControl","id":3,"device":"$dev","action":"seek","t":42}"""))
+        assertEquals(CastCommand.DlnaControl(null, dev, "pause", null), CastProtocol.parse("""{"op":"dlnaControl","device":"$dev","action":"pause"}"""))
+        assertEquals(CastCommand.DlnaVolume(null, dev, 100), CastProtocol.parse("""{"op":"dlnaVolume","device":"$dev","level":250}"""))
+        assertEquals(CastCommand.DlnaState(4, dev), CastProtocol.parse("""{"op":"dlnaState","id":4,"device":"$dev"}"""))
+        for (bad in listOf(
+            """{"op":"dlnaPlay","device":"http://10.0.0.9/ctl","url":"https://h/m.mp4","metadata":""}""",
+            """{"op":"dlnaPlay","device":"$dev","url":"file:///sdcard/x","metadata":""}""",
+            """{"op":"dlnaPlay","device":"$dev","url":"https://h/m.mp4","metadata":"${"x".repeat(CastProtocol.MAX_METADATA + 1)}"}""",
+            """{"op":"dlnaControl","device":"$dev","action":"reboot"}""",
+            """{"op":"dlnaControl","device":"$dev","action":"seek"}""",
+            """{"op":"dlnaState"}""",
+        )) assertNull(bad.take(80), CastProtocol.parse(bad))
+    }
+
+    @Test
+    fun `a scan's list has no control URLs`() {
+        val d = DlnaDevice("dlna-0123456789ab", "Bedroom", "QE55", "Samsung", "192.168.1.9", "http://192.168.1.9/av", "t", null, null)
+        val json = CastProtocol.dlnaDevices(listOf(d)).getJSONObject(0)
+        assertEquals("Bedroom", json.getString("name"))
+        assertEquals(false, json.getBoolean("supportsVolume"))
+        assertTrue(json.keySet().none { "control" in it.lowercase() })
+        val r = JSONObject(CastProtocol.reply(5, ok = true, data = CastProtocol.dlnaDevices(listOf(d))))
+        assertEquals("Bedroom", r.getJSONArray("data").getJSONObject(0).getString("name"))
+    }
+
+    @Test
     fun `messages to the page`() {
         val s = JSONObject(CastProtocol.state(available = true, why = null, castState = "CONNECTED", device = "Living room"))
         assertEquals("state", s.getString("type"))

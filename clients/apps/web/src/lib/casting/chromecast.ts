@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { inReelShell } from "@reel/ui";
 import { TV } from "../mode";
-import { createNativeCast, nativeChannel, type NativeCast } from "./nativeCast";
+import { shellCast, type NativeCast } from "./nativeCast";
 
 /**
  * Google Cast Web Sender, loaded lazily (only when a cast menu opens) from gstatic.
@@ -52,10 +52,9 @@ export function loadCastSdk(): Promise<boolean> {
     };
     if (typeof window === "undefined" || TV) return fail("Not available on this device");
     if (inReelShell) {
-      const channel = nativeChannel();
-      if (!channel) return fail("Update the Reel Web app to cast");
+      const nc = shellCast();
+      if (!nc) return fail("Update the Reel Web app to cast");
       setStatus("loading");
-      const nc = createNativeCast(channel);
       nc.onState((s) => setCastState(s.castState));
       nc.call("hello", undefined, 10_000).then(
         (r) => {
