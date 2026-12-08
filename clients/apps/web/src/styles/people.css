@@ -289,18 +289,6 @@ html[data-input="key"] .review:focus {
   background: var(--accent);
   animation: skel-pulse 0.9s ease-in-out infinite alternate;
 }
-.dsheet__cast {
-  margin-top: 1.4rem;
-}
-.dsheet__cast .eyebrow {
-  margin-bottom: 0.2rem;
-}
-.dsheet__cast-scroll {
-  margin: 0 -2.25rem;
-  padding-left: 2.25rem;
-  padding-right: 2.25rem;
-  --cast-w: 5.6rem;
-}
 
 /* ---------- Person page -------------------------------------------------- */
 .person-page {

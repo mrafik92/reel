@@ -394,12 +394,6 @@ html[data-input="pointer"] .btn--iptv:focus:not(:hover) {
 .vseasons .chip {
   height: 2.25rem;
 }
-@media (max-width: 760px) {
-  /* Phones wrap the IPTV buttons onto a second row: keep the rows apart. */
-  .vdetail .tsheet__actions > * {
-    margin-bottom: 0.6rem;
-  }
-}
 .veyebrow {
   display: flex;
   flex-wrap: wrap;
@@ -648,9 +642,6 @@ html[data-input="key"] .eprow:focus .eprow__play {
 /* ---------- 10-foot -------------------------------------------------------- */
 html.tv .vsearch {
   width: 19rem;
-}
-html.tv .eplist .eprow {
-  --nav-anchor-top: 34vh;
 }
 
 @media (max-width: 760px) {

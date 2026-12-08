@@ -293,8 +293,9 @@ export function buildDb(): Db {
         byId.set(epId, {
           summary: {
             id: epId, kind: "episode", title, season_no: seasonNo, episode_no: e, parent_id: seasonId,
-            year: s.year + k, poster_url: null,
-            backdrop_url: bare ? missingImage("backdrop", epId) : backdropArt(seed * 31 + seasonNo * 100 + e),
+            // Like the server: an episode's still is its `poster` (#482).
+            year: s.year + k, backdrop_url: null,
+            poster_url: bare ? missingImage("backdrop", epId) : backdropArt(seed * 31 + seasonNo * 100 + e),
             played,
             // The first series has two episodes in progress, to prove Continue watching groups them.
             progress: !played && seasonNo === finishedSeasons + 1 && (e === 3 || (si === 0 && e === 4)) ? (e === 4 ? 0.22 : 0.38 + (si % 3) * 0.17) : null,

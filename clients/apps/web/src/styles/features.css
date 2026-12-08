@@ -501,78 +501,7 @@ html.tv .discover__rows .row {
   grid-row-gap: 1.5rem;
 }
 
-/* Detail sheet */
-.dsheet__panel {
-  width: 46rem;
-  padding: 0;
-  overflow: hidden;
-}
-.dsheet__art {
-  position: relative;
-  flex-shrink: 0;
-  height: 13rem;
-}
-.dsheet__backdrop {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-}
-.dsheet__art::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 70%;
-  background: linear-gradient(0deg, var(--bg-1), rgba(var(--bg-1-rgb), 0));
-}
-.dsheet__close {
-  position: absolute;
-  top: 1rem;
-  right: 1rem;
-  z-index: 1;
-  background: rgba(var(--bg-rgb), 0.7);
-}
-/* The body scrolls under the picture. Its first 2rem are empty padding (the margin makes up for it, so
-   the resting layout is unchanged) and carry a fade: content dissolves there instead of being cut by a
-   hard line across the picture (#439). No mask on TV, where masks are costly on the GPU. */
-.dsheet__body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 2rem 2.25rem 2rem;
-  margin-top: -7.5rem;
-  position: relative;
-}
-html:not(.tv) .dsheet__body {
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 2rem);
-  mask-image: linear-gradient(180deg, transparent 0, #000 2rem);
-}
-.dsheet__head {
-  display: flex;
-  align-items: flex-end;
-  margin-bottom: 1.2rem;
-}
-.dsheet__poster {
-  flex: 0 0 8.5rem;
-  height: 12.75rem;
-  margin-right: 1.5rem;
-  border-radius: var(--radius);
-  box-shadow: 0 1rem 2rem rgba(0, 0, 0, 0.55);
-}
-.dsheet__poster .card__fallback {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-}
-.dsheet__title {
-  margin: 0.4rem 0 0.4rem;
-  font: 800 2.5rem/0.98 var(--font-display);
-  letter-spacing: -0.035em;
-}
+/* Discover's title page (#481): the parts of its notes. */
 .dsheet__status {
   margin-top: 0.4rem;
 }
@@ -598,11 +527,6 @@ html:not(.tv) .dsheet__body {
 .dsheet__progress--stalled strong { color: var(--warn); }
 .dsheet__progress--failed strong,
 .dsheet__progress--not_found strong { color: var(--danger); }
-.dsheet__overview {
-  color: var(--ink-2);
-  font-size: 1.05rem;
-  line-height: 1.55;
-}
 .dsheet__seasons {
   margin-top: 1.4rem;
 }
@@ -1392,9 +1316,6 @@ html[data-input="key"] .admin__link:focus {
   .req__status {
     flex: 1 1 100%;
     margin: 0.8rem 0 0.5rem;
-  }
-  .dsheet__panel {
-    width: 100%;
   }
 }
 
