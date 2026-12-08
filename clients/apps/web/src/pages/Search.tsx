@@ -13,6 +13,7 @@ import { clearRecent, forgetRecent, recentSearches, rememberSearch } from "../li
 import { VodCard } from "../components/vod/VodCard";
 import type { VodCard as VodHit } from "../api/vod";
 import { cardPreview } from "../lib/preview";
+import { TvSearch, type SearchModel } from "../components/search/TvSearch";
 
 const MOCK_SUGGESTIONS = ["Lantern", "Harbour", "Night", "Comet", "Glass", "Kingfisher"];
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -133,7 +134,7 @@ export default function Search(): JSX.Element {
     if (initial) {
       runQuick(initial);
       void runFull(initial);
-    } else requestAnimationFrame(() => focusElement(input, { smooth: false }));
+    } else if (!tv) requestAnimationFrame(() => focusElement(input, { smooth: false }));
   });
 
   // What to show for the current text.
@@ -184,6 +185,37 @@ export default function Search(): JSX.Element {
   const onResultsClick = (e: MouseEvent) => {
     if ((e.target as HTMLElement).closest("a,button") && typed()) rememberSearch(typed());
   };
+
+  if (tv) {
+    const model: SearchModel = {
+      q,
+      typed,
+      setText: onInput,
+      commit,
+      lib,
+      eps,
+      people,
+      disc,
+      vodHits,
+      peopleFirst,
+      settled,
+      anything,
+      stale,
+      error,
+      tmdbOff,
+      retry: () => void runFull(typed()),
+      genres: () => genres(),
+      openDiscover: sheet.open,
+      onResultsClick,
+      personTile: (p) => <PersonHitTile p={p} />,
+    };
+    return (
+      <>
+        <TvSearch m={model} ref={(e) => (el = e)} />
+        {sheet.view()}
+      </>
+    );
+  }
 
   return (
     <div class="page search" ref={el}>

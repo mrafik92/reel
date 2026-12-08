@@ -230,6 +230,33 @@ Desktop and phones keep the sheet. As built (A141):
 - **Magic Remote:** the pointer focuses what it rests on without moving the column; the wheel moves it.
 
 
+### 3.10 Search on TV (#483)
+
+On the owner's photo of a streaming TV app's search: an **on-screen keyboard left, results right**. The old
+page put a text box above the results, and Up from the results landed on it and opened the TV's system
+keyboard. Phones and desktop keep the text box. Approved mockups first, then as built (A156, A157):
+
+![Mockup: results, a card focused](349-streaming-tv-ui/tv-search-mockup.jpg)
+
+![Mockup: the Arabic layout](349-streaming-tv-ui/tv-search-mockup-arabic.jpg)
+
+![As built, mock data](349-streaming-tv-ui/tv-search-built.jpg)
+
+- **Left column (17.6 rem), never moves:** the query line (the caret follows the text's direction), then
+  space · delete · language, then six keys a row: a–z and 0–9, or the Arabic letters in alphabetical order
+  right to left (28 letters + ء آ أ إ ؤ ئ ة ى). The language is remembered per device
+  (`reel.search.kbLang`). Under it, recent searches (empty box) and genres, a list that scrolls on its own.
+- **Right column:** *Recommended for you* (Home feed titles, without Continue watching and My List) while
+  nothing is typed; then Titles (library and IPTV), People (first when they have library titles), Episodes and
+  Not in your library, five posters a row, three episodes, six people. The grid scrolls on its own; the line
+  under it names the focused title and its details, so the posters carry no captions.
+- **Keys:** OK on a key types; results follow as you type (as before). Right from the keyboard's right edge
+  enters the results on the card last focused there; Left from the first column returns to the last key
+  (outlined while focus is in the results). Up/Down never cross between the two. Up from the top row of
+  results, or from the keyboard's top row, goes to the top bar. Back from the results returns to the
+  keyboard; Back from the keyboard leaves Search. A real keyboard and the remote's number keys type too;
+  a real keyboard's Backspace deletes while there is text. OK on a result opens the title pop-over (#173).
+
 ## 4. Focus model and motion (TV)
 
 The owner's description: "It's not free scrolling, every row takes the screen. The screen snaps to each row.
@@ -467,5 +494,6 @@ cd ../docs/design/349-streaming-tv-ui/mockup && bun build.ts   # writes ./out/*.
 | `tv-nav-states.jpg` | 1920×1080 | Every navigation state |
 | `tv-source-switch.jpg` | 1920×1080 | The source switch in the top bar of Shows (§3.7, #434), the mockup the owner picked. Drawn for #434, not by `build.ts` |
 | `tv-title-film.jpg`, `tv-title-series.jpg` | 1920×1080 | Title card on TV (§3.9, #424): a film as it opens, a series in its episode list. Drawn for #424, not by `build.ts` |
+| `tv-search-mockup.jpg`, `tv-search-mockup-arabic.jpg`, `tv-search-built.jpg` | 1920×1080 | Search on TV (§3.10, #483): the approved mockups and the page as built in mock mode. Drawn for #483, not by `build.ts` |
 | `desktop-home.jpg`, `desktop-category.jpg` | 1440 wide | Desktop, with the hover card |
 | `phone-home.jpg`, `phone-category.jpg` | 390 wide | Phone |
