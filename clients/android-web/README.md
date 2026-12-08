@@ -76,6 +76,12 @@ menu, then goes to the previous page. On Home and on the sign-in page, Back leav
 turns the phone to landscape and hides the system bars until you leave full screen. Media keys and a wired
 headset's button play and pause the video while the app is open.
 
+**Casting (#485).** *Play on… → Chromecast or Google TV* opens Android's own *Cast to* picker; no Chrome
+needed. The phone then works as the remote, and the notification shade and lock screen show the cast's
+controls. It needs Google Play services. Under the hood the app gives the page one message channel,
+`window.ReelCast`, only on the configured server's origin (`CastBridge.kt`, messages in `CastProtocol.kt`).
+To debug it, open `chrome://inspect` with a debug build and call `ReelCast.postMessage('{"op":"hello","id":1}')`.
+
 ### Android TV
 
 The same APK installs on Android TV (checked on the emulator only, #231). It's listed under **Apps** with the

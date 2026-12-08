@@ -3,7 +3,7 @@ import { Portal } from "solid-js/web";
 import { focusElement, focusFirst, Icon, keepFocusOnOverlayMove, onBack, overlayMount, SheetClose, type IconName } from "@reel/ui";
 import { ApiError } from "../../api/http";
 import { casting, type CastDevice } from "../../api/casting";
-import { castSdkStatus, castState, castUnavailableWhy, loadCastSdk } from "../../lib/casting/chromecast";
+import { castSdkStatus, castState, castUnavailableWhy, loadCastSdk, nativeCast } from "../../lib/casting/chromecast";
 import { chromecastRow } from "../../lib/casting/chromecastRow";
 import { AIRPLAY_SUPPORTED, type CastTarget } from "../../lib/casting";
 import "../../styles/casting.css";
@@ -68,7 +68,7 @@ export function CastSheet(props: {
     });
   });
 
-  const cc = () => chromecastRow(castSdkStatus(), castState(), props.current === "chromecast", castUnavailableWhy());
+  const cc = () => chromecastRow(castSdkStatus(), castState(), props.current === "chromecast", castUnavailableWhy(), !!nativeCast());
 
   return (
     // Inside the full-screen player when there is one, or it opens invisibly (#94).

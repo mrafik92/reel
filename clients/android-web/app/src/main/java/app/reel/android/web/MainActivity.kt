@@ -45,13 +45,16 @@ import androidx.core.graphics.drawable.IconCompat
  * (#228: [LoadErrors], [RetryPolicy], [NetworkWatch]).
  *
  * Security (#226): navigation stays on the configured origin ([LinkPolicy]), TLS errors always cancel,
- * file and content access are off, mixed content is blocked, and there is no JavaScript bridge.
+ * file and content access are off and mixed content is blocked. The only bridge to native code is
+ * Google Cast on phones ([CastBridge], #485): one web message channel, offered to the configured origin's
+ * main frame only.
  */
 class MainActivity : ComponentActivity() {
     private val store by lazy { ServerStore(this) }
     private var configured: ServerAddress? = null
     private val server: ServerAddress get() = checkNotNull(configured)
     private var web: WebView? = null
+    private var cast: CastBridge? = null
 
     private lateinit var container: FrameLayout
     private lateinit var fullScreen: FullScreen
@@ -117,6 +120,7 @@ class MainActivity : ComponentActivity() {
         findViewById<Button>(R.id.retry).setOnClickListener { retry(auto = false) }
         findViewById<Button>(R.id.change_server).setOnClickListener { changeServer() }
         network = NetworkWatch(this, ::onNetworkChanged)
+        if (!isTelevision()) cast = CastBridge(this).also { it.start() }
 
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         val view = createWebView()
@@ -189,6 +193,7 @@ class MainActivity : ComponentActivity() {
         handler.removeCallbacksAndMessages(null)
         if (::fullScreen.isInitialized) fullScreen.hide()
         destroyWebView()
+        cast?.release()
         super.onDestroy()
     }
 
@@ -212,6 +217,7 @@ class MainActivity : ComponentActivity() {
         AppFeel.apply(view)
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
+        cast?.install(view, server.origin) // before the first load: documents get it as they start
         view.webViewClient = ShellClient()
         view.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, newProgress: Int) {
@@ -522,7 +528,7 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent(this, SetupActivity::class.java).setAction(SetupActivity.ACTION_CHANGE_SERVER))
     }
 
-    /** Long-press the launcher icon → "Change server": the page can't reach native UI (no bridge). */
+    /** Long-press the launcher icon → "Change server": the page can't reach native UI (only Cast has a bridge). */
     private fun publishShortcut() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return
         val shortcut = ShortcutInfoCompat.Builder(this, "change-server")

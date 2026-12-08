@@ -11,11 +11,14 @@ export function chromecastRow(
   state: CastFrameworkState,
   current: boolean,
   unavailableWhy: string,
+  /** The Reel Web app's own Cast (#485): Android's picker, not Chrome's. */
+  native = false,
 ): { enabled: boolean; detail: string } {
   if (status === "idle" || status === "loading") return { enabled: false, detail: "Loading Google Cast…" };
   if (status === "unavailable") return { enabled: false, detail: unavailableWhy || "Not available in this browser" };
   if (state === "CONNECTED") return { enabled: true, detail: current ? "Playing now" : "Connected — tap to play here" };
   if (state === "CONNECTING") return { enabled: true, detail: "Connecting…" };
+  if (native) return { enabled: true, detail: "Pick your TV in the next step" };
   if (state === "NO_DEVICES_AVAILABLE") return { enabled: true, detail: "Chrome looks for your Chromecast in the next step" };
   return { enabled: true, detail: "Pick your Chromecast in the next step" };
 }
