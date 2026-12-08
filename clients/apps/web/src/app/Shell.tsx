@@ -22,6 +22,8 @@ import { InviteCards } from "../components/watch/InviteCard";
 import { JoinCodeDialog } from "../components/watch/JoinCodeDialog";
 import { PHONE_QUERY, POP_DEPTH, parseTitleParam, popDecision, popOf, titleParam, titlePath } from "../lib/titlePop";
 import { notePlace } from "../lib/navTrail";
+import { restoreCast } from "../lib/casting";
+import { CastBar } from "../components/casting/CastBar";
 import "../styles/browse.css";
 
 /** Routes reachable without a session. */
@@ -129,6 +131,10 @@ export function Shell(props: ParentProps): JSX.Element {
   });
   // The page before this one, for the player's way to the title page (#456).
   createEffect(() => notePlace({ pathname: loc.pathname, search: loc.search }));
+  // A cast running when the app was closed or reloaded: find its TV again (#521). TVs don't cast.
+  createEffect(() => {
+    if (!TV && authStatus() === "authed") void restoreCast();
+  });
   // The open title, by its `?title=` value. A phone opening such an address gets the title page.
   const popKey = createMemo(() => {
     const ref = popOf(loc);
@@ -336,6 +342,9 @@ export function Shell(props: ParentProps): JSX.Element {
       {/* Watch together invites (#388): a card over whatever screen is open. */}
       <Show when={authStatus() === "authed" && !isPublic()}>
         <InviteCards />
+      </Show>
+      <Show when={!TV && authStatus() === "authed" && !isPublic()}>
+        <CastBar />
       </Show>
       <Show when={TV}>
         <ColorKeyLegend />

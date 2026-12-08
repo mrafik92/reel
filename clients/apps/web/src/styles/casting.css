@@ -428,3 +428,172 @@ html.tv .castview__bg > * {
   -webkit-filter: none;
   filter: none;
 }
+
+/* Cast bar (#521): "Playing on {TV}" over every page while a cast runs. Under the player
+   (z-index 60) and sheets, over the phone's bottom bar (50). */
+.castbar {
+  position: fixed;
+  right: var(--gutter);
+  bottom: 1.2rem;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  width: 25rem;
+  max-width: calc(100% - 2 * var(--gutter));
+  padding: 0.45rem 0.45rem 0.55rem;
+  border-radius: var(--radius-l);
+  /* Solid: no backdrop blur on Chromium 68, and posters behind it hurt the text. */
+  background: var(--bg-1);
+  box-shadow: 0 0 0 1px var(--glass-line), 0 1rem 2.6rem rgba(0, 0, 0, 0.55);
+  color: var(--ink);
+  animation: castview-rise 420ms var(--ease-out) both;
+}
+.castbar__open {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.castbar__open:disabled {
+  cursor: default;
+}
+.castbar__art {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.6rem;
+  height: 3.9rem;
+  overflow: hidden;
+  border-radius: var(--radius-s);
+  background: var(--bg-2);
+  color: var(--ink-3);
+  font-size: 1.2rem;
+}
+.castbar__art img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.castbar__text {
+  flex: 1;
+  min-width: 0;
+  margin-left: 0.75rem;
+}
+.castbar__on {
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  font: 700 0.68rem/1.2 var(--font-body);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--ink-3);
+}
+.castbar__on em {
+  min-width: 0;
+  margin-left: 0.35em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-style: normal;
+  color: var(--accent-hi);
+}
+.castbar__dot {
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  margin-right: 0.45rem;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.castbar.is-playing .castbar__dot {
+  background: var(--accent);
+  box-shadow: 0 0 0 0.18rem rgba(229, 9, 20, 0.3);
+}
+.castbar__title {
+  display: block;
+  margin-top: 0.3rem;
+  overflow: hidden;
+  font: 700 0.98rem/1.2 var(--font-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.castbar__pp {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-left: 0.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--on-light);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+.castbar__pp[aria-busy="true"] {
+  opacity: 0.6;
+}
+.castbar__stop {
+  flex: none;
+  margin-left: 0.2rem;
+}
+.castbar__spin {
+  flex: none;
+  width: 1.3rem;
+  height: 1.3rem;
+  margin: 0 0.9rem 0 0.6rem;
+  border-width: 2px;
+}
+.castbar__prog {
+  position: absolute;
+  left: 0.9rem;
+  right: 0.9rem;
+  bottom: 0.22rem;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(var(--ink-rgb), 0.15);
+}
+.castbar__prog i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 900ms linear;
+}
+html.has-castbar .main {
+  padding-bottom: 6.5rem;
+}
+@media (max-width: 760px) {
+  html:not(.tv) .castbar {
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: 4.9rem;
+    bottom: calc(4.9rem + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+  }
+  html.has-castbar:not(.tv) .main {
+    padding-bottom: 10rem;
+    padding-bottom: calc(10rem + env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .castbar {
+    animation: none;
+  }
+}

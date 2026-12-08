@@ -94,6 +94,7 @@ export async function phoneDlnaRemote(
   o: CastOpen,
   release: (s: CastStream) => void,
   nc: NativeCast | undefined = shellCast(),
+  attach?: CastStream,
 ): Promise<Remote> {
   if (!nc) throw new Error("Update the Reel Web app to play on this TV");
   const device = target.id.slice(PREFIX.length);
@@ -158,7 +159,11 @@ export async function phoneDlnaRemote(
     setState(s.state);
   };
 
-  await start(o);
+  if (attach) {
+    // Re-attached after a restart (#521): it was playing, so a stop now is the TV's.
+    setStream(attach);
+    everPlayed = true;
+  } else await start(o);
   timer = setInterval(() => void poll(), 1000);
   void poll();
 
@@ -206,4 +211,27 @@ export async function phoneDlnaRemote(
       if (timer) clearInterval(timer);
     },
   };
+}
+
+/**
+ * After the app was closed or reloaded (#521): find the TV again (the app forgets its scan) and
+ * re-attach when it is still playing. `undefined` when it isn't found or has stopped.
+ */
+export async function reattachPhoneDlna(
+  target: CastTarget,
+  source: CastSource,
+  o: CastOpen,
+  release: (s: CastStream) => void,
+  stream: CastStream,
+): Promise<Remote | undefined> {
+  const nc = shellCast();
+  if (!nc) return undefined;
+  const found = (await scanPhoneTvs().catch(() => [] as CastDevice[])).find((d) => d.id === target.id);
+  if (!found) return undefined;
+  target.device = found;
+  target.name = found.name;
+  const r = await nc.call("dlnaState", { device: target.id.slice(PREFIX.length) }, 8_000).catch(() => undefined);
+  const st = r && r.ok ? (r.data as { state?: string } | null) : null;
+  if (!st || st.state === "stopped") return undefined;
+  return phoneDlnaRemote(target, source, o, release, nc, stream);
 }
