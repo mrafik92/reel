@@ -128,7 +128,7 @@ export function AccountMenu(props: {
   username?: string;
   settingsPath: string;
   onSignOut: () => void;
-  /** Which edge the menu lines up with: left under the desktop top bar, right on the phone Home (#359). */
+  /** Which edge the menu lines up with: left under the desktop top bar (the default) or right. */
   align?: "left" | "right";
 }): JSX.Element {
   const initial = () => (props.username ?? "?").charAt(0).toUpperCase();

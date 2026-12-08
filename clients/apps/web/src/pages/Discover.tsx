@@ -11,6 +11,7 @@ import { TvRows } from "../components/next/TvRows";
 import { discoverFeedTitle, discoverKey, discoverRow } from "../lib/discoverFeed";
 import { homeStops } from "../lib/feed";
 import type { DiscoverCard, DiscoverLane } from "../api";
+import { PhoneBar } from "../components/next/PhoneTools";
 import "../styles/next.css";
 import { ErrorState, SkeletonRow } from "../components/States";
 
@@ -33,6 +34,7 @@ export default function Discover(): JSX.Element {
 
   return (
     <div class="page discover" classList={{ "discover--tv": TV }} ref={el}>
+      <PhoneBar title="Discover" />
       <header class="page-head">
         <p class="eyebrow eyebrow--accent">Discover</p>
         <div class="page-head__row">

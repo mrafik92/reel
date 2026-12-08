@@ -8,6 +8,7 @@ import { href } from "../lib/mode";
 import { isAdmin } from "../lib/auth";
 import { toast } from "../lib/toast";
 import { ErrorState } from "../components/States";
+import { PhoneBar } from "../components/next/PhoneTools";
 import { ChannelList, type ChannelListApi } from "../components/live/ChannelList";
 import { ChannelRail } from "../components/live/ChannelRail";
 import { ChannelLogo } from "../components/live/ChannelLogo";
@@ -40,6 +41,8 @@ export default function LiveTV(): JSX.Element {
   });
   return (
     <div class="live-page">
+      {/* Phones only (#514): the page's name and Search; hidden in full screen with the rest of the page. */}
+      <PhoneBar title="Live TV" />
       <Switch>
         <Match when={loadState() === "error"}>
           <div class="page"><ErrorState error={channelsError()} onRetry={() => void loadChannels(true)} title="Couldn't load your channels" /></div>

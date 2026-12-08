@@ -1639,3 +1639,285 @@ html.shell-pip .subs {
 html.shell-pip .subs__text {
   font-size: 9vh !important;
 }
+
+/* ---------- Phone top bar (#514) ------------------------------------------ */
+/* Discover and Live TV: the page's name left, Search right. Home, Movies and Shows have the logo bar. */
+.phonebar {
+  display: none;
+}
+@media (max-width: 760px) {
+  html:not(.tv) .phonebar {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    height: 3.5rem;
+    height: calc(3.5rem + env(safe-area-inset-top));
+    padding: 0 calc(var(--gutter) - 0.6rem) 0 var(--gutter);
+    padding: env(safe-area-inset-top) calc(var(--gutter) - 0.6rem + env(safe-area-inset-right)) 0 calc(var(--gutter) + env(safe-area-inset-left));
+  }
+  html:not(.tv) .phonebar__title {
+    font: 800 1.55rem/1 var(--font-display);
+    letter-spacing: -0.02em;
+  }
+  html:not(.tv) .phonetools {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+  }
+  /* A 44 px target; the icon lines up with the gutter, not the hit area. */
+  html:not(.tv) .phonetools__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.95rem;
+    height: 2.95rem;
+    border-radius: 50%;
+    color: var(--ink);
+    font-size: 1.4rem;
+  }
+  html[data-input="key"]:not(.tv) .phonetools__btn:focus {
+    outline: none;
+    box-shadow: inset 0 0 0 0.14rem var(--ink);
+  }
+  /* At the very top, over the page's own top padding. */
+  html:not(.tv) .discover > .phonebar {
+    margin-top: -1.6rem;
+  }
+  /* The bar names the page: the title under it is the tagline, a step smaller. */
+  html:not(.tv) .discover > .page-head .page-title {
+    font-size: 1.45rem;
+  }
+  /* The bar names the page and holds Search: the eyebrow and the search field under it would repeat it. */
+  html:not(.tv) .discover > .page-head .eyebrow,
+  html:not(.tv) .discover > .page-head .dsearch {
+    display: none;
+  }
+}
+
+/* ---------- The phone bar's More sheet (#514) ------------------------------ */
+/* Under the bottom bar (z-index 50), which stays lit and tappable; the sheet rises from its top edge. */
+.moresheet {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 45;
+}
+.moresheet__scrim {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(var(--bg-rgb), 0.62);
+  animation: fade-in 200ms var(--ease) both;
+}
+.moresheet__panel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4.4rem;
+  bottom: calc(4.4rem + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  max-height: calc(100% - 7.4rem);
+  overflow-y: auto;
+  padding: 0.5rem var(--gutter) 1rem;
+  padding: 0.5rem calc(var(--gutter) + env(safe-area-inset-right)) 1rem calc(var(--gutter) + env(safe-area-inset-left));
+  border-top: 1px solid var(--glass-line);
+  border-radius: 1.25rem 1.25rem 0 0;
+  background: var(--bg-1);
+  box-shadow: 0 -1.25rem 3rem rgba(0, 0, 0, 0.5);
+  animation: moresheet-in 260ms var(--ease-out) both;
+}
+@keyframes moresheet-in {
+  from { opacity: 0; transform: translateY(1.5rem); }
+  to { opacity: 1; transform: none; }
+}
+.moresheet__grab {
+  width: 2.25rem;
+  height: 0.25rem;
+  margin: 0 auto 0.75rem;
+  border-radius: 0.125rem;
+  background: var(--ink-4);
+}
+.moresheet__acct {
+  display: flex;
+  align-items: center;
+  padding: 0.35rem 0.25rem 0.9rem;
+  margin-bottom: 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+.moresheet__avatar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  margin-right: 0.8rem;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--accent-deep));
+  color: var(--accent-ink);
+  font: 700 1.1rem/1 var(--font-display);
+}
+.moresheet__who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.moresheet__who strong {
+  overflow: hidden;
+  font: 600 1rem/1.25 var(--font-body);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.moresheet__who span {
+  font: 400 0.8rem/1.3 var(--font-body);
+  color: var(--ink-3);
+}
+.moresheet__settings {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 2.5rem;
+  padding: 0 0.95rem;
+  border-radius: 999px;
+  background: var(--bg-3);
+  color: var(--ink);
+  font: 600 0.88rem/1 var(--font-body);
+  text-decoration: none;
+}
+.moresheet__settings .icon {
+  margin-right: 0.4rem;
+  font-size: 1.1rem;
+}
+.moresheet__grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-gap: 0.65rem;
+}
+.moresheet__tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-sizing: border-box;
+  min-height: 6.4rem;
+  min-width: 0;
+  padding: 0.9rem 0.9rem 0.8rem;
+  border: 0;
+  border-radius: 0.9rem;
+  background: var(--bg-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.moresheet__tile[aria-current] {
+  box-shadow: inset 0 0 0 0.125rem var(--ink);
+}
+.moresheet__icon {
+  font-size: 1.4rem;
+}
+.moresheet__badge {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  min-width: 1.3rem;
+  height: 1.3rem;
+  box-sizing: border-box;
+  padding: 0 0.38rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 700 0.72rem/1.3rem var(--font-body);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.moresheet__badge--bad {
+  background: var(--danger);
+  color: var(--on-light);
+}
+.moresheet__label {
+  max-width: 100%;
+  margin-top: auto;
+  padding-top: 0.6rem;
+  overflow: hidden;
+  font: 600 1rem/1.2 var(--font-body);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.moresheet__detail {
+  max-width: 100%;
+  margin-top: 0.15rem;
+  overflow: hidden;
+  font: 400 0.8rem/1.3 var(--font-body);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.moresheet__bar {
+  display: block;
+  width: 100%;
+  height: 0.2rem;
+  margin-top: 0.45rem;
+  overflow: hidden;
+  border-radius: 0.1rem;
+  background: var(--ink-4);
+}
+.moresheet__bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 400ms var(--ease);
+}
+.moresheet__foot {
+  display: flex;
+  align-items: center;
+  margin-top: 0.75rem;
+}
+.moresheet__quiet {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 0.25rem;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 0.9rem/1 var(--font-body);
+  text-decoration: none;
+  cursor: pointer;
+}
+.moresheet__quiet .icon {
+  margin-right: 0.5rem;
+  font-size: 1.15rem;
+}
+.moresheet__quiet[aria-current] {
+  color: var(--ink);
+}
+.moresheet__signout {
+  margin-left: auto;
+  color: var(--accent-hi);
+}
+.moresheet__tile:focus,
+.moresheet__settings:focus,
+.moresheet__quiet:focus {
+  outline: none;
+}
+html[data-input="key"] .moresheet__tile:focus,
+html[data-input="key"] .moresheet__settings:focus,
+html[data-input="key"] .moresheet__quiet:focus {
+  box-shadow: var(--focus-ring);
+}
+/* The More tab stays lit while its sheet is open over the page. */
+html:not(.tv) .rail__link[aria-expanded="true"] {
+  color: var(--ink);
+}
+html[data-input="pointer"] .moresheet__tile:active {
+  background: var(--bg-3);
+}
