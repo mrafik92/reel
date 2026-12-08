@@ -449,28 +449,50 @@ export function TitlePage(props: TitlePageProps): JSX.Element {
     if (past !== scrolled()) setScrolled(past);
   };
 
-  /** Where the rows sit (TV): under the header, and pushed down to peek at the bottom until entered. */
-  const placeRows = () => {
-    if (!TV) return;
+  /**
+   * Where the rows sit (TV): under the header, and pushed down to peek at the bottom until entered.
+   * Skipped while the page has no size (a pop-over or a loading title builds it before it is in the
+   * document): measured then, the rows would cover the header (#492). False when skipped.
+   */
+  const placeRows = (): boolean => {
+    if (!TV) return true;
+    const h = layer.clientHeight;
+    if (!layer.isConnected || !h || !head.offsetHeight) return false;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const rowsTop = head.offsetTop + head.offsetHeight + m.rowsGap * rem;
-    const peek = Math.max(0, layer.clientHeight - rowsTop - m.peek * rem);
+    const peek = Math.max(0, h - rowsTop - m.peek * rem);
     layer.style.setProperty("--tp-rows-top", `${Math.round(rowsTop)}px`);
     layer.style.setProperty("--tp-peek", `${Math.round(peek)}px`);
+    return true;
+  };
+  /** Measure everything again: the art, the rows' place, the wheel. */
+  // The rows stay hidden until placed once, so a page never shows them over the header (#492).
+  const [placed, setPlaced] = createSignal(false);
+  const relayout = () => {
+    dirty();
+    if (!placeRows()) return false;
+    if (!placed()) requestAnimationFrame(() => setPlaced(true));
+    measureArt();
+    placeWheel(top(), wheelItems().indexOf(document.activeElement as HTMLElement), 0);
+    return true;
   };
 
   onMount(() => {
-    measureArt();
-    placeRows();
-    placeWheel(0, 0, 0);
-    // A pop-over's page is in the document a frame later: measure again then.
-    requestAnimationFrame(() => {
-      if (!layer.isConnected) return;
-      dirty();
-      measureArt();
-      placeRows();
-      placeWheel(top(), 0, 0);
-    });
+    // Until the page has a size, try again each frame (at most two seconds' worth).
+    let frames = 0;
+    const settle = () => {
+      if (!layer.isConnected && frames > 0) return;
+      if (relayout() || ++frames > 120) return;
+      requestAnimationFrame(settle);
+    };
+    settle();
+    // Any later change of size (attached after a loading state, the logo or ratings arriving, a
+    // font) moves the rows and the wheel again. ResizeObserver exists from Chromium 64.
+    const RO = (window as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+    const ro = RO ? new RO(() => relayout()) : null;
+    ro?.observe(layer);
+    ro?.observe(head);
+    ro?.observe(track);
     if (TV) glide(content, translatePx(0, 0), 0);
     const onMutate = () => {
       dirty();
@@ -482,15 +504,10 @@ export function TitlePage(props: TitlePageProps): JSX.Element {
     mo?.observe(content, opts);
     mo?.observe(track, opts);
     // The ratings (and the logo) arrive after the header: the rows sit under it.
-    const ho = typeof MutationObserver === "function" ? new MutationObserver(() => {
-      dirty();
-      placeRows();
-    }) : null;
+    const ho = typeof MutationObserver === "function" ? new MutationObserver(() => relayout()) : null;
     ho?.observe(head, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
     const onResize = () => {
-      dirty();
-      measureArt();
-      placeRows();
+      relayout();
       const a = document.activeElement as HTMLElement | null;
       if (a && TV && content.contains(a)) place(a, 0);
     };
@@ -500,16 +517,14 @@ export function TitlePage(props: TitlePageProps): JSX.Element {
     if (TV) rows.addEventListener("wheel", onRowsWheel, wheelOpts);
     try {
       // Text set in a web font changes height once the font arrives.
-      void document.fonts?.ready.then(() => {
-        dirty();
-        placeRows();
-      });
+      void document.fonts?.ready.then(() => relayout());
     } catch {
       // No font loading API.
     }
     onCleanup(() => {
       mo?.disconnect();
       ho?.disconnect();
+      ro?.disconnect();
       window.removeEventListener("resize", onResize);
       win.removeEventListener("wheel", onWheelTurn);
       rows.removeEventListener("wheel", onRowsWheel);
@@ -522,7 +537,7 @@ export function TitlePage(props: TitlePageProps): JSX.Element {
     <div
       ref={layer}
       class="tpage"
-      classList={{ "tpage--stage": TV, "tpage--flow": !TV, "is-rows": rowsMode(), "is-scrolled": scrolled() }}
+      classList={{ "tpage--stage": TV, "tpage--flow": !TV, "is-rows": rowsMode(), "is-scrolled": scrolled(), "is-placed": placed() }}
       data-nav-fixed
       data-nav-scroll={TV ? undefined : "y"}
       onKeyDown={onKeyDown}

@@ -123,6 +123,35 @@ try {
       throw new Error(`title page: focus not in the ${want} after ${key || "load"} (${now})\npage errors:\n${errors.join("\n") || "(none)"}`);
     };
     const play = await columnAfter(null, "wheel");
+    // The rows peek under the header, also when the page got its size after it was built (#492:
+    // on the TV the rows covered the header until a key press).
+    const rowsUnderHead = () =>
+      page.evaluate(() => {
+        const head = document.querySelector(".tpage__head").getBoundingClientRect();
+        const rows = document.querySelector(".tpage__rows").getBoundingClientRect();
+        return rows.top >= head.bottom;
+      });
+    assert.equal(await rowsUnderHead(), true, "the rows start under the header");
+    await page.evaluate(() => {
+      const l = document.querySelector(".tpage");
+      l.style.setProperty("--tp-rows-top", "0px");
+      l.style.setProperty("--tp-peek", "0px");
+      const parent = l.parentNode;
+      const next = l.nextSibling;
+      parent.removeChild(l);
+      parent.insertBefore(l, next);
+    });
+    // They slide back (a 360 ms transition).
+    let placed = false;
+    for (let i = 0; i < 30 && !placed; i++) {
+      await page.waitForTimeout(100);
+      placed = await rowsUnderHead();
+    }
+    assert.equal(placed, true, "the rows are placed again once the page has its size");
+    await page.evaluate((label) => {
+      const el = [...document.querySelectorAll(".tpage__track a, .tpage__track button")].find((b) => b.getAttribute("aria-label") === label || b.textContent.trim().startsWith(label));
+      if (el) el.focus();
+    }, play.replace(/^wheel: /, ""));
     for (let i = 0; i < 15 && ((await focusIn()) || "").startsWith("wheel"); i++) {
       await page.keyboard.press("ArrowDown");
       await page.waitForTimeout(150);
@@ -159,9 +188,10 @@ try {
     assert.equal(await page.locator(".tvkb__text").textContent(), "t", "the on-screen keys type");
     assert.equal(await page.locator("input:focus").count(), 0, "TV Search never focuses a text box");
     await waitFor(page.locator(".tvs__scroll .tvs__cell").first());
-    for (let i = 0; i < 6 && !(await page.locator(".tvs__scroll :focus").count()); i++) {
+    // Results arrive after a debounce: keep pressing Right (at the keyboard's edge it waits for them).
+    for (let i = 0; i < 20 && !(await page.locator(".tvs__scroll :focus").count()); i++) {
       await page.keyboard.press("ArrowRight");
-      await page.waitForTimeout(80);
+      await page.waitForTimeout(150);
     }
     assert.equal(await page.locator(".tvs__scroll :focus").count(), 1, "Right enters the results");
     await page.keyboard.press("ArrowUp");
