@@ -1,15 +1,15 @@
-# AGP 8.7 needs JDK 17–21 (see README.md → Build).
+# AGP 9.5 runs on JDK 17 or newer and builds Kotlin itself (see README.md → Build).
 [versions]
-agp = "8.7.3"
-kotlin = "2.1.0"
-coreKtx = "1.15.0"
-activity = "1.9.3"
-okhttp = "4.12.0"
-castFramework = "22.0.0"
-mediarouter = "1.7.0"
-webkit = "1.12.1"
-appcompat = "1.7.0"
-json = "20240303"
+agp = "9.5.3"
+kotlin = "2.5.0"
+coreKtx = "1.19.1"
+activity = "1.13.0"
+okhttp = "5.5.1"
+castFramework = "23.0.0"
+mediarouter = "1.9.0"
+webkit = "1.18.0"
+appcompat = "1.8.0"
+json = "20260814"
 junit = "4.13.2"
 
 [libraries]
