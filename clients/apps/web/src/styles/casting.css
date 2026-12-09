@@ -47,11 +47,15 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex: none;
   padding: 2.2rem var(--gutter) 0;
 }
 .castview__device {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+  max-width: 34rem;
+  margin-left: 1rem;
   padding: 0.6rem 0.9rem 0.6rem 0.85rem;
   border: 1px solid var(--glass-line);
   border-radius: var(--radius);
@@ -65,7 +69,15 @@
   margin-left: 0.55rem;
 }
 .castview__device .icon {
+  flex: none;
   font-size: 1.15rem;
+}
+/* A long TV name ("[LG] webOS TV OLED65B36LA") ellipsizes instead of pushing past the edge. */
+.castview__device span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .castview__device .castview__chev {
   font-size: 0.9rem;
@@ -81,9 +93,20 @@
   position: relative;
   flex: 1;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   padding: 1rem var(--gutter) 3.5rem;
   min-height: 0;
+  /* Short screens (a phone in landscape, #519) scroll instead of clipping "Stop casting". */
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+/* Centred with auto margins, not align-items: center, which spills content above the header
+   when it is taller than the screen (Chromium 68 has no "safe center"). */
+.castview__body > * {
+  margin-top: auto;
+  margin-bottom: auto;
 }
 
 /* Poster "on the screen": a lifted card with a soft accent beam under it */
@@ -153,17 +176,22 @@
   display: flex;
   align-items: center;
   margin: 0 0 1.1rem;
+  white-space: nowrap;
   font: 700 0.8rem/1 var(--font-body);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--ink-3);
 }
 .castview__on strong {
+  min-width: 0;
   margin-left: 0.4em;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--accent-hi);
 }
 .castview__dot {
   position: relative;
+  flex: none;
   width: 0.55rem;
   height: 0.55rem;
   margin-right: 0.7rem;
@@ -313,17 +341,26 @@ html[data-input="key"] .castview__opts .ctl.is-active:focus {
   margin-left: 0.8rem;
 }
 
-@media (max-width: 760px) {
+/* Phone, portrait: poster above, everything centred. */
+@media (max-width: 760px) and (min-height: 501px) {
+  .castview__top {
+    padding-top: 1.2rem;
+  }
   .castview__body {
     flex-direction: column;
-    justify-content: center;
+    align-items: center;
     padding-bottom: 2rem;
     text-align: center;
   }
   .castview__art {
     width: 40vw;
     max-width: 12rem;
-    margin: 0 0 2.4rem;
+    margin: auto auto 2.4rem;
+  }
+  .castview__main {
+    flex: none;
+    width: 100%;
+    margin: 0 0 auto;
   }
   .castview__on,
   .castview__status,
@@ -337,6 +374,85 @@ html[data-input="key"] .castview__opts .ctl.is-active:focus {
   }
   .castview__title {
     font-size: 2.2rem;
+  }
+}
+/* Small portrait phones (360×640): a smaller poster so the remote fits without scrolling. */
+@media (max-width: 760px) and (min-height: 501px) and (max-height: 760px) {
+  .castview__top {
+    padding-top: 0.8rem;
+  }
+  .castview__body {
+    padding-top: 0.6rem;
+    padding-bottom: 1rem;
+  }
+  .castview__art {
+    width: 20vh;
+    margin-bottom: 1.6rem;
+  }
+  .castview__on {
+    margin-bottom: 0.7rem;
+  }
+  .castview__title {
+    font-size: 1.8rem;
+  }
+  .castview__status {
+    min-height: 1.2rem;
+    margin: 0.2rem 0 0.5rem;
+  }
+  .castview__controls {
+    margin: 0.4rem 0 0.6rem;
+  }
+  .castview__controls .ptx {
+    margin-bottom: 0.4rem;
+  }
+}
+
+/* Short screens — a phone in landscape (#519): poster beside a compact remote. */
+@media (max-height: 500px) {
+  .castview__top {
+    padding-top: 0.7rem;
+  }
+  .castview__body {
+    padding: 0.4rem var(--gutter) 1rem;
+  }
+  .castview__art {
+    max-width: 34vh;
+    margin-right: 2rem;
+  }
+  .castview__beam {
+    display: none;
+  }
+  .castview__on {
+    margin-bottom: 0.5rem;
+    font-size: 0.7rem;
+  }
+  .castview__title {
+    font-size: 1.9rem;
+    -webkit-line-clamp: 1;
+  }
+  .castview__status {
+    min-height: 1.2rem;
+    margin: 0.2rem 0 0.3rem;
+    font-size: 0.9rem;
+  }
+  .castview__controls {
+    margin: 0.2rem 0 0.4rem;
+  }
+  .castview__controls .ptx {
+    margin: 0 1.2rem 0.4rem -0.3rem;
+  }
+  .castview__controls .ptx__play {
+    width: 3.6rem;
+    height: 3.6rem;
+    font-size: 1.5rem;
+  }
+  .castview__controls .ptx__skip {
+    width: 2.8rem;
+    height: 2.8rem;
+    font-size: 1.5rem;
+  }
+  .castview__opts {
+    margin-bottom: 0.4rem;
   }
 }
 
