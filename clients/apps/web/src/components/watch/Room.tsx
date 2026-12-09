@@ -8,14 +8,14 @@ import {
 } from "@reel/ui";
 import { api, type InvitablePerson } from "../../api";
 import { HASH_ROUTING, TV } from "../../lib/mode";
-import { setWaiting, type ActiveRoom, type RoomToast } from "../../lib/watch";
+import { setShowReactions, setWaiting, showReactions, type ActiveRoom, type RoomToast } from "../../lib/watch";
 import {
   STATUS_LABEL, activityText, avatarColor, formatRoomCode, initial, memberName, orderMembers, presence, roomLink, waitingTitle,
 } from "../../lib/watchText";
 import { toast } from "../../lib/toast";
 
-// Watch together (#376, #388): the pieces of the room UI. No chat and no reactions (D2): the room
-// shows who is in it, their status, and what they did.
+// Watch together (#376, #388): the pieces of the room UI. No chat (D2): the room shows who is in it,
+// their status, and what they did; emoji reactions are in `Reactions.tsx` (#524).
 
 export function Avatar(props: { name: string; userId: number; status?: Member["status"]; size?: "s" | "m" | "l" }): JSX.Element {
   return (
@@ -66,7 +66,7 @@ export async function copyRoomLink(code: string): Promise<void> {
 }
 
 /** A switch with its words on the left, as in the mockups. */
-export function WaitSwitch(props: { checked: boolean; disabled?: boolean; hint: string; onChange: (v: boolean) => void }): JSX.Element {
+export function WaitSwitch(props: { checked: boolean; disabled?: boolean; hint: string; label?: string; onChange: (v: boolean) => void }): JSX.Element {
   return (
     <button
       type="button"
@@ -77,7 +77,7 @@ export function WaitSwitch(props: { checked: boolean; disabled?: boolean; hint: 
       onClick={() => !props.disabled && props.onChange(!props.checked)}
     >
       <span class="wt-switch__text">
-        <span class="wt-switch__label">Pause when someone is buffering</span>
+        <span class="wt-switch__label">{props.label ?? "Pause when someone is buffering"}</span>
         <span class="wt-switch__hint">{props.hint}</span>
       </span>
       <span class="wt-switch__track"><i /></span>
@@ -328,6 +328,12 @@ export function RoomBody(props: {
         disabled={!isHost() || busy()}
         hint={isHost() ? "Host setting. On: everyone waits for a slow connection." : "Only the host can change this. On: everyone waits for a slow connection."}
         onChange={(v) => void toggleWait(v)}
+      />
+      <WaitSwitch
+        label="Show reactions"
+        checked={showReactions()}
+        hint="Just for you, on this device. The others still see yours."
+        onChange={setShowReactions}
       />
       <Show when={!TV && activity().length}>
         <div class="wt-sep" />

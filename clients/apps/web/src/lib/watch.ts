@@ -1,12 +1,12 @@
 import { createSignal } from "solid-js";
 import {
   MockRoom, RoomGoneError, RoomSync, connectWebSocket, getServerUrl,
-  type Activity, type EndReason, type Room, type RoomConnect, type RoomSnapshot,
+  type Activity, type EndReason, type ReactionKind, type Room, type RoomConnect, type RoomSnapshot,
 } from "@reel/ui";
 import { api, ApiError, type CreateRoom, type RoomJoined } from "../api";
 import { MOCK } from "./mode";
 import { currentUser, onAuthChange } from "./auth";
-import { activityText, toastWorthy } from "./watchText";
+import { activityText, peopleInRoom, toastWorthy } from "./watchText";
 import { formatClock } from "@reel/ui";
 
 /**
@@ -78,6 +78,50 @@ export function setRoomPosition(fn: (() => number | undefined) | undefined): voi
   positionSource = fn;
 }
 
+// ---- reactions (#524) ------------------------------------------------------------------------
+
+/** A reaction to show as a balloon: who sent it and with which emoji. */
+export interface ShownReaction {
+  e: ReactionKind;
+  /** "You" for this device's own. */
+  name: string;
+  userId: number;
+  /** The name tag shows only when more than two people are in the room. */
+  tag: boolean;
+}
+
+const reactionHandlers = new Set<(r: ShownReaction) => void>();
+/** The player's balloons subscribe here. */
+export function onRoomReaction(fn: (r: ShownReaction) => void): () => void {
+  reactionHandlers.add(fn);
+  return () => reactionHandlers.delete(fn);
+}
+
+/** Send an emoji to the room; false when it can't (not connected, or 5 in the last 2 s). */
+export function sendReaction(e: ReactionKind): boolean {
+  return room()?.sync.react(e) ?? false;
+}
+
+const SHOW_REACTIONS_KEY = "reel.watch.showReactions";
+function readShowReactions(): boolean {
+  try {
+    return window.localStorage.getItem(SHOW_REACTIONS_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+const [showReactions, setShowReactionsRaw] = createSignal(readShowReactions());
+/** The Room panel's *Show reactions*: on this device only. Others still get yours. */
+export { showReactions };
+export function setShowReactions(on: boolean): void {
+  setShowReactionsRaw(on);
+  try {
+    window.localStorage.setItem(SHOW_REACTIONS_KEY, on ? "1" : "0");
+  } catch {
+    /* private mode: for this page only */
+  }
+}
+
 // ---- next episode: the page opens the new title ---------------------------------------------
 const titleHandlers = new Set<(r: Room) => void>();
 export function onRoomTitle(fn: (r: Room) => void): () => void {
@@ -95,6 +139,16 @@ function goneFrom(e: unknown): unknown {
   if (e instanceof ApiError && e.status === 404) return new RoomGoneError("closed");
   if (e instanceof ApiError && e.status === 403) return new RoomGoneError("kicked");
   return e;
+}
+
+const MOCK_EXTRA = [
+  { name: "Sam", device: "LG TV" },
+  { name: "Omar", device: "Edge on Windows" },
+  { name: "Nour", device: "Reel Web on Galaxy S24" },
+];
+function mockPeople(): number {
+  const n = Number(new URLSearchParams(window.location.search).get("mockpeople"));
+  return Number.isFinite(n) ? n : 2;
 }
 
 /** Mock mode: what `MockRoom` needs for this title. */
@@ -118,6 +172,8 @@ async function mockRoomFor(j: RoomJoined, host: "you" | "other"): Promise<MockRo
     startS: Math.min(j.room.position_s, 60), playing: host === "other",
     host, waitForBuffering: j.room.wait_for_buffering,
     otherName: "Lina", otherDevice: "Reel Web on Pixel 8", youName: currentUser()?.username ?? "Me", youDevice: "Chrome on Mac",
+    // `?mockpeople=4`: two more people in the room, who only react (#524). Lina reacts too.
+    extra: MOCK_EXTRA.slice(0, Math.max(0, mockPeople() - 2)),
   });
 }
 
@@ -162,6 +218,15 @@ export async function enterRoom(j: RoomJoined, o: { autoplay?: boolean; mockHost
     if (room() !== r || !toastWorthy(a, sync.snapshot.you)) return;
     const m = sync.snapshot.members.find((x) => x.id === a.from);
     showToast(a, m?.user_id ?? 0);
+  });
+  sync.on("reaction", (x) => {
+    if (room() !== r || !showReactions()) return;
+    const s = sync.snapshot;
+    const m = s.members.find((y) => y.id === x.from);
+    const shown: ShownReaction = {
+      e: x.e, name: x.from === s.you ? "You" : x.name, userId: m?.user_id ?? 0, tag: peopleInRoom(s.members) > 2,
+    };
+    reactionHandlers.forEach((h) => h(shown));
   });
   sync.on("title", (room) => titleHandlers.forEach((h) => h(room)));
   sync.on("ended", (reason) => {

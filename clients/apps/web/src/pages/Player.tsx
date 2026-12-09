@@ -48,10 +48,12 @@ import { getServerUrl } from "@reel/ui";
 import { FullscreenHost, leaveFullscreen, playerFullscreen } from "../lib/fullscreen";
 import {
   activeRoom, consumeAutoplay, dismissRoomEnded, leaveRoom, onRoomTitle, roomEnded, roomSnapshot, roomToast, setRoomPosition,
+  showReactions,
   type ActiveRoom,
 } from "../lib/watch";
 import { endedText, formatRoomCode } from "../lib/watchText";
 import { RoomBody, RoomPanel, RoomPill, RoomToastView, WaitingCard, copyRoomLink, scrubberMarks } from "../components/watch/Room";
+import { ReactionSky, ReactionStrip, ReactionTray } from "../components/watch/Reactions";
 import { WatchStartSheet } from "../components/watch/WatchStartSheet";
 import { useColorKeys } from "../lib/colorKeys";
 import { ColorKeySlot } from "../components/ColorKeyLegend";
@@ -158,6 +160,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   const rsnap = () => (room() ? roomSnapshot() : undefined);
   const [roomPanel, setRoomPanel] = createSignal(false);
   const [startSheet, setStartSheet] = createSignal(false);
+  /** Watch together (#524): the row of reactions above the control row. */
+  const [reactTray, setReactTray] = createSignal(false);
   const [search, setSearch] = useSearchParams<{ file?: string; start?: string; t?: string; audio?: string; sub?: string; cast?: string }>();
   const loc = useLocation();
   /** Where the cast bar brings the remote back (#521): this player, minus one-off start options. */
@@ -282,7 +286,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     setVisible(true);
     if (hideTimer) clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
-      if (playing() && !picker() && scrub() == null && !info() && !quick() && !castSheet() && !speedSheet() && !qualitySheet() && !roomPanel() && !startSheet()) setVisible(false);
+      // TV: the reactions tray keeps the controls up until it closes itself (#524).
+      if (playing() && !picker() && scrub() == null && !info() && !quick() && !castSheet() && !speedSheet() && !qualitySheet() && !roomPanel() && !startSheet() && !(TV && reactTray())) setVisible(false);
     }, HIDE_AFTER);
   };
 
@@ -1198,6 +1203,12 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   };
   // The waiting card's Play without is the remote's next stop; when the wait ends, Play is.
   let waitBtn: HTMLButtonElement | undefined;
+  let reactBtn: HTMLButtonElement | undefined;
+  // Reactions (#524): the tray goes with the controls on desktop and phones, and when the room
+  // panel opens, the room ends or a cast starts.
+  createEffect(() => {
+    if (reactTray() && ((!TV && !visible() && playing()) || roomPanel() || !room() || cast())) setReactTray(false);
+  });
   createEffect(() => {
     const w = waiting();
     if (!TV) return;
@@ -1477,7 +1488,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     }, TICK_MS);
 
     const onKey = (e: KeyboardEvent) => {
-      if (picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet()) return;
+      if (picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet() || reactTray()) return;
       if (info() && infoApi?.key(e)) return;
       const k = e.key;
       const c = cast();
@@ -1592,7 +1603,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     });
     onCleanup(offRoomKey);
     const offBack = onBack(() => {
-      if (picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet()) return false;
+      if (picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet() || reactTray()) return false;
       // Back peels one layer at a time: seek preview → info → controls → leave.
       if (scrubApi?.cancel()) {
         poke();
@@ -1711,6 +1722,10 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         onDblClick={onPictureDblClick}
       />
 
+      {/* Watch together (#524): reactions rise over the picture on every screen in the room. */}
+      <Show when={room() && showReactions() && !cast()}>
+        <ReactionSky compact={split()} />
+      </Show>
       <Osd osd={osd()} />
       {/* Watch together (#388): one toast per action, at the top, for 3 s; the waiting card. */}
       <Show when={room() && roomToast()} keyed>
@@ -1948,6 +1963,20 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                   onClick={() => session() && setQualitySheet(true)}
                 />
               </Show>
+              <Show when={room() && !cast()}>
+                <CtlButton
+                  class="pc__react"
+                  icon="smile"
+                  label="Send a reaction"
+                  text="React"
+                  active={reactTray()}
+                  ref={(el) => (reactBtn = el)}
+                  onClick={() => {
+                    setReactTray((v) => !v);
+                    poke();
+                  }}
+                />
+              </Show>
               <Show when={room()}>
                 <CtlButton class="pc__room" icon="users" label="Watch together: the room" text="Room" active={roomPanel()} onClick={() => setRoomPanel(true)} />
               </Show>
@@ -1988,6 +2017,16 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         </div>
       </div>
 
+      <Show when={reactTray() && room()}>
+        <ReactionTray
+          onClose={() => {
+            setReactTray(false);
+            poke(); // the controls hide again after the usual wait
+          }}
+          returnTo={() => reactBtn}
+        />
+      </Show>
+
       <Show when={roomPanel() && room() && rsnap()}>
         <RoomPanel
           room={room()!}
@@ -2022,6 +2061,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
               <Icon name="copy" /> <span>{formatRoomCode(room()!.code)}</span>
             </button>
           </div>
+          <ReactionStrip />
           <RoomBody room={room()!} snap={rsnap()!} fileId={Number(file!.id)} bare onLeave={leaveFromPanel} />
         </section>
       </Show>
