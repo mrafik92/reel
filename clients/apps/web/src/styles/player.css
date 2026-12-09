@@ -745,6 +745,12 @@ html.tv .pc__top {
 html.tv .pc__bottom {
   padding-bottom: 2rem;
 }
+/* TV (#143): Play is a solid white disc while focused, and there YouTube's small offset (Icon.tsx)
+   still reads left-heavy. Put the triangle's centroid (x = 10.4375 of 24) on the centre: 1.5625 units
+   right. Always, not only on focus, so the glyph doesn't jump as the focus moves. */
+html.tv .pc .ptx__play:not(.is-playing) .icon {
+  transform: translateX(0.0651em);
+}
 /* Narrower desktops: picture-in-picture goes */
 @media (max-width: 1000px) {
   html:not(.tv) .pc__pip {
