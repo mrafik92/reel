@@ -1,7 +1,8 @@
 import { realTimers, type Timers } from "./clock";
 import {
-  roomTarget,
-  type Activity, type ActivityKind, type ClientMessage, type EndReason, type Member, type Room, type ServerMessage,
+  REACTIONS, roomTarget,
+  type Activity, type ActivityKind, type ClientMessage, type EndReason, type Member, type ReactionKind, type Room,
+  type ServerMessage,
 } from "./protocol";
 import type { RoomConnect, RoomConnection, RoomConnectionHandlers } from "./socket";
 
@@ -38,6 +39,10 @@ export interface MockRoomOptions {
   /** This player's name and device. */
   youName?: string;
   youDevice?: string;
+  /** More simulated members: they are listed in sync and only send reactions (#524). */
+  extra?: { name: string; device: string }[];
+  /** How often (ms) a simulated member sends a reaction while the script runs; 0: never (#524). */
+  reactEveryMs?: number;
   timers?: Timers;
 }
 
@@ -59,6 +64,7 @@ const LOOP_S = 45;
 const BUFFER_S = 3;
 const WAIT_MAX_MS = 20_000;
 const OTHER_ID = "m-other";
+const EXTRA_ID = "m-extra-";
 
 interface Peer {
   id: string;
@@ -78,6 +84,7 @@ export class MockRoom {
   private otherBuffering = false;
   private scriptTimer?: unknown;
   private membersTimer?: unknown;
+  private reactTimer?: unknown;
   private waitTimer?: unknown;
   private stepAt = 0;
   private closed = false;
@@ -87,6 +94,7 @@ export class MockRoom {
     this.o = {
       startS: 0, playing: true, script: true, skewMs: 1234, latencyMs: 25, host: "you", waitForBuffering: true,
       otherName: "Lina", otherDevice: "Living room TV", youName: "You", youDevice: "This browser",
+      extra: [], reactEveryMs: 5000,
       ...opts,
     } as MockRoom["o"];
     this.room = {
@@ -97,6 +105,7 @@ export class MockRoom {
     };
     if (this.o.script) this.scriptTimer = this.t.setInterval(() => this.scriptTick(), 500);
     this.membersTimer = this.t.setInterval(() => this.broadcastMembers(), 2000);
+    if (this.o.script && this.o.reactEveryMs > 0) this.reactTimer = this.t.setInterval(() => this.reactTick(), this.o.reactEveryMs);
   }
 
   /** The `connect` function to give `RoomSync`. */
@@ -162,6 +171,14 @@ export class MockRoom {
     }
   }
 
+  /** A simulated member (`Lina`, or `extra[i]` as `i + 1`) sends an emoji now, `times` times. */
+  react(e: ReactionKind, who = 0, times = 1): void {
+    const from = who === 0 ? OTHER_ID : EXTRA_ID + (who - 1);
+    for (let i = 0; i < times; i++) {
+      this.t.setTimeout(() => this.broadcast({ t: "reaction", from, name: this.nameOf(from), e }), i * 250);
+    }
+  }
+
   /** Close every socket as if the network dropped (the clients reconnect). */
   drop(): void {
     this.peers.slice().forEach((p) => this.disconnect(p, true));
@@ -182,7 +199,7 @@ export class MockRoom {
 
   close(): void {
     this.closed = true;
-    for (const id of [this.scriptTimer, this.membersTimer]) this.t.clearInterval(id);
+    for (const id of [this.scriptTimer, this.membersTimer, this.reactTimer]) this.t.clearInterval(id);
     this.t.clearTimeout(this.waitTimer);
     this.peers.slice().forEach((p) => this.disconnect(p, false));
   }
@@ -248,8 +265,12 @@ export class MockRoom {
         p.status = { pos: m.pos, buffering: m.buffering, ready: m.ready };
         if (was.buffering !== m.buffering || was.ready !== m.ready) this.updateWaiting();
         return;
-      }      case "leave":
+      }
+      case "leave":
         this.disconnect(p, false);
+        return;
+      case "react":
+        this.broadcast({ t: "reaction", from: p.id, name: this.nameOf(p.id), e: m.e });
         return;
     }
   }
@@ -338,6 +359,13 @@ export class MockRoom {
     this.otherStatus = this.otherBuffering ? "buffering" : this.room.state === "playing" ? "in_sync" : "paused";
   }
 
+  private reactTick(): void {
+    if (!this.peers.length) return;
+    const e = REACTIONS[Math.floor(Math.random() * REACTIONS.length)]!;
+    const who = Math.floor(Math.random() * (1 + this.o.extra.length));
+    this.react(e, who, Math.random() < 0.3 ? 3 : 1);
+  }
+
   private wrap(pos: number): number {
     const d = this.o.durationS;
     if (pos > d - 5) return 5;
@@ -346,6 +374,7 @@ export class MockRoom {
 
   private nameOf(id: string): string {
     if (id === OTHER_ID) return this.o.otherName;
+    if (id.indexOf(EXTRA_ID) === 0) return this.o.extra[Number(id.slice(EXTRA_ID.length))]?.name ?? "";
     const n = this.peers.findIndex((p) => p.id === id);
     return n <= 0 ? this.o.youName : `${this.o.youName} (${n + 1})`;
   }
@@ -356,6 +385,10 @@ export class MockRoom {
       id: OTHER_ID, user_id: 2, name: this.o.otherName, device: this.o.otherDevice,
       host: this.room.host === OTHER_ID, status: this.otherStatus, pos: Math.round(tgt * 10) / 10,
     }];
+    this.o.extra.forEach((x, i) => out.push({
+      id: EXTRA_ID + i, user_id: 3 + i, name: x.name, device: x.device, host: false,
+      status: this.room.state === "playing" ? "in_sync" : "paused", pos: Math.round(tgt * 10) / 10,
+    }));
     this.peers.forEach((p) => {
       const s = p.status;
       const status: Member["status"] = s.buffering ? "buffering" : this.room.state !== "playing" ? "paused"

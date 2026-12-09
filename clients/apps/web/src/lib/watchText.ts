@@ -234,3 +234,10 @@ export function roomsSummaryText(rooms: { relation: RoomLine["relation"] }[]): s
 export function isTooManyRooms(status: number, message: string): boolean {
   return status === 429 && /Rooms page/.test(message);
 }
+
+/** People (accounts, not devices) in a room: reaction name tags show from three up (#524). */
+export function peopleInRoom(members: Pick<Member, "user_id">[]): number {
+  const seen: number[] = [];
+  for (const m of members) if (seen.indexOf(m.user_id) < 0) seen.push(m.user_id);
+  return seen.length;
+}

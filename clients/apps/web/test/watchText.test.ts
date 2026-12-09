@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   CODE_ALPHABET, CODE_DELETE, activityText, avatarColor, cleanTypedCode, codeKeyRows, endedText, formatRoomCode, joinErrorText, memberName, nameKey,
   normalizeRoomCode, orderMembers, presence, roomLink, toastWorthy, waitingTitle,
-  isTooManyRooms, roomPeopleText, roomRelationText, roomStateText, roomsSummaryText,
+  isTooManyRooms, peopleInRoom, roomPeopleText, roomRelationText, roomStateText, roomsSummaryText,
 } from "../src/lib/watchText";
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -131,5 +131,14 @@ describe("the Rooms page (#417)", () => {
     expect(isTooManyRooms(429, "You're already hosting 2 watch-together rooms with people in them. Leave or end one of them on the Rooms page (My Reel, then Watch together), then start this one.")).toBe(true);
     expect(isTooManyRooms(429, "too many watch-together rooms on this server; try again later")).toBe(false);
     expect(isTooManyRooms(404, "Rooms page")).toBe(false);
+  });
+});
+
+describe("reactions (#524)", () => {
+  test("people are accounts, not devices: name tags show from three up", () => {
+    expect(peopleInRoom([])).toBe(0);
+    // you on two devices and Lina: two people, no tags
+    expect(peopleInRoom([{ user_id: 1 }, { user_id: 1 }, { user_id: 2 }])).toBe(2);
+    expect(peopleInRoom([{ user_id: 1 }, { user_id: 2 }, { user_id: 3 }])).toBe(3);
   });
 });

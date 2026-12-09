@@ -20,3 +20,9 @@ interface ImportMeta {
 
 /** Stylesheets are imported for their side effect; Vite bundles them (TypeScript 6+ checks that such imports resolve). */
 declare module "*.css";
+
+/** Images imported for their URL (Vite inlines small ones as data URIs), e.g. the reaction emoji (#524). */
+declare module "*.svg" {
+  const url: string;
+  export default url;
+}

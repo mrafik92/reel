@@ -52,6 +52,9 @@ pub const MAX_ROOMS_PER_HOST: usize = 2;
 pub const CODE_JOINS_PER_MINUTE: usize = 10;
 /// Messages per member per second; the rest are dropped.
 pub const MESSAGES_PER_SECOND: usize = 10;
+/// Reactions per member in any [`REACTION_WINDOW`]; the rest are dropped (#524).
+pub const REACTIONS_PER_WINDOW: usize = 5;
+pub const REACTION_WINDOW: Duration = Duration::from_secs(2);
 /// An invite is good for this long (or until the room ends).
 pub const INVITE_TTL_MS: i64 = 30 * 60_000;
 /// People invited in one call.
@@ -158,6 +161,25 @@ pub enum RoomClientMessage {
     /// This connection leaves on purpose (Leave room, or closing the player) before it closes the
     /// socket. A socket that closes without it counts as dropped: the room waits 5 minutes for it.
     Leave,
+    /// An emoji for everyone in the room, the sender included (#524). Not stored.
+    React {
+        e: Reaction,
+    },
+}
+
+/// The emoji a member can send (#524). An unknown one makes the frame invalid, so it is ignored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Reaction {
+    Heart,
+    Laugh,
+    ThumbsUp,
+    Fire,
+    Party,
+    Wow,
+    Shock,
+    Sad,
+    Angry,
 }
 
 /// Messages the server sends on the room socket.
@@ -186,6 +208,13 @@ pub enum RoomServerMessage {
     },
     Activity {
         entry: Activity,
+    },
+    /// A member's reaction (#524), to everyone in the room, the sender included.
+    Reaction {
+        /// The sender's member id.
+        from: String,
+        name: String,
+        e: Reaction,
     },
     /// The room ended for this member; the socket closes after it.
     Ended {
@@ -1382,23 +1411,45 @@ pub async fn room_socket(
         }))
 }
 
-/// Per-member message budget: [`MESSAGES_PER_SECOND`] in any second.
-struct Budget(VecDeque<Instant>);
+/// A per-member budget: `limit` messages in any `window`.
+struct Budget {
+    limit: usize,
+    window: Duration,
+    sent: VecDeque<Instant>,
+}
 
 impl Budget {
+    fn new(limit: usize, window: Duration) -> Self {
+        Self {
+            limit,
+            window,
+            sent: VecDeque::new(),
+        }
+    }
+
+    /// [`MESSAGES_PER_SECOND`] in any second.
+    fn messages() -> Self {
+        Self::new(MESSAGES_PER_SECOND, Duration::from_secs(1))
+    }
+
+    /// [`REACTIONS_PER_WINDOW`] in any [`REACTION_WINDOW`] (#524).
+    fn reactions() -> Self {
+        Self::new(REACTIONS_PER_WINDOW, REACTION_WINDOW)
+    }
+
     fn take(&mut self) -> bool {
         let now = Instant::now();
         while self
-            .0
+            .sent
             .front()
-            .is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(1))
+            .is_some_and(|t| now.duration_since(*t) >= self.window)
         {
-            self.0.pop_front();
+            self.sent.pop_front();
         }
-        if self.0.len() >= MESSAGES_PER_SECOND {
+        if self.sent.len() >= self.limit {
             return false;
         }
-        self.0.push_back(now);
+        self.sent.push_back(now);
         true
     }
 }
@@ -1471,7 +1522,8 @@ async fn run_member(
         dropped(&cell, &me);
         return;
     }
-    let mut budget = Budget(VecDeque::new());
+    let mut budget = Budget::messages();
+    let mut reactions = Budget::reactions();
     let mut alive_tick =
         tokio::time::interval(Duration::from_secs(st.config.ws_recheck_secs.max(1)));
     alive_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -1542,6 +1594,12 @@ async fn run_member(
                     if !budget.take() {
                         continue;
                     }
+                    if let RoomClientMessage::React { e } = msg {
+                        if reactions.take() {
+                            react(&cell, &me, e);
+                        }
+                        continue;
+                    }
                     if let Some(reply) = handle(&st, &cell, &user, &me, msg).await
                         && !send_text(&mut socket, &reply).await
                     {
@@ -1555,6 +1613,23 @@ async fn run_member(
     }
     // closed without `leave` (a reload, a closed tab, the network, a TV asleep): the room waits
     dropped(&cell, &me);
+}
+
+/// `react`: the emoji goes to every member, the sender included, under the sender's name (#524).
+/// It isn't stored or added to the activity list.
+fn react(cell: &RoomCell, me: &str, e: Reaction) {
+    let l = cell.lock();
+    let Some(name) = l.room.member_name(me) else {
+        return;
+    };
+    let _ = cell.tx.send(Out::All(
+        RoomServerMessage::Reaction {
+            from: me.to_string(),
+            name,
+            e,
+        }
+        .text(),
+    ));
 }
 
 /// This connection left on purpose (`leave`, lost access).
@@ -1608,7 +1683,7 @@ async fn handle(
             return None;
         }
         // handled by the socket loop
-        RoomClientMessage::Leave => return None,
+        RoomClientMessage::Leave | RoomClientMessage::React { .. } => return None,
         RoomClientMessage::Play => Command::Play,
         RoomClientMessage::Pause => Command::Pause,
         RoomClientMessage::PlayWithout => Command::PlayWithout,
@@ -1794,8 +1869,41 @@ mod tests {
 
     #[test]
     fn the_message_budget_drops_past_ten_a_second() {
-        let mut b = Budget(VecDeque::new());
+        let mut b = Budget::messages();
         assert!((0..MESSAGES_PER_SECOND).all(|_| b.take()));
         assert!(!b.take());
+    }
+
+    #[test]
+    fn the_reaction_budget_drops_past_five_in_two_seconds() {
+        let mut b = Budget::reactions();
+        assert!((0..REACTIONS_PER_WINDOW).all(|_| b.take()));
+        assert!(!b.take());
+        // the window slides
+        b.sent.iter_mut().for_each(|t| *t -= REACTION_WINDOW);
+        assert!(b.take());
+    }
+
+    #[test]
+    fn reaction_frames_match_the_contract() {
+        let m: RoomClientMessage =
+            serde_json::from_str(r#"{"t":"react","e":"thumbs_up"}"#).unwrap();
+        assert_eq!(
+            m,
+            RoomClientMessage::React {
+                e: Reaction::ThumbsUp
+            }
+        );
+        // an emoji outside the set is not a valid frame
+        assert!(serde_json::from_str::<RoomClientMessage>(r#"{"t":"react","e":"poop"}"#).is_err());
+        assert_eq!(
+            &*RoomServerMessage::Reaction {
+                from: "m1".into(),
+                name: "Sam".into(),
+                e: Reaction::Fire
+            }
+            .text(),
+            r#"{"t":"reaction","from":"m1","name":"Sam","e":"fire"}"#
+        );
     }
 }

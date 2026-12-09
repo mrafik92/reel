@@ -1223,3 +1223,53 @@ async fn the_invite_list_uses_the_same_access_rule_as_opening_the_title() {
     let inv = wait_for(&mut ev, "type", "watch_invite").await;
     assert_eq!(inv["from"], "bob");
 }
+
+#[tokio::test]
+async fn reactions_reach_everyone_and_are_rate_limited() {
+    let e = env().await;
+    let (bob, _) = user(&e, "bob", vec![1]).await;
+    let room = create(&e, &e.admin, json!({ "file_id": 1 })).await;
+    let id = room["room"]["id"].as_str().unwrap().to_string();
+    let code = room["room"]["code"].as_str().unwrap().to_string();
+    let mut a = connect(&e, &id, room["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
+    msg(&mut a, "hello").await;
+    let (_, j) = join_code(&e, &bob, &code).await;
+    let mut b = connect(&e, &id, j["ticket"].as_str().unwrap())
+        .await
+        .unwrap();
+    let me_b = msg(&mut b, "hello").await["you"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // bob's reaction reaches both sockets, his own included, under his name
+    send(&mut b, json!({"t":"react","e":"laugh"})).await;
+    for ws in [&mut a, &mut b] {
+        let r = msg(ws, "reaction").await;
+        assert_eq!(r["from"], me_b);
+        assert_eq!(r["name"], "bob");
+        assert_eq!(r["e"], "laugh");
+    }
+
+    // an emoji outside the set is ignored; a burst gets 5 through in 2 s (one already used)
+    send(&mut a, json!({"t":"react","e":"poop"})).await;
+    for _ in 0..7 {
+        send(&mut b, json!({"t":"react","e":"fire"})).await;
+    }
+    let got = collect(&mut a, "t", "reaction", 800).await;
+    assert_eq!(got.len(), 4, "{got:?}");
+    assert!(got.iter().all(|r| r["e"] == "fire"));
+
+    // reactions are not stored in the activity list
+    let (_, r) = api(&e, &bob, "GET", &format!("/watch/rooms/{id}"), None).await;
+    assert!(
+        r["activity"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a["kind"] == "join"),
+        "{r}"
+    );
+}

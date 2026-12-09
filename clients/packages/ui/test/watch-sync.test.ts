@@ -346,6 +346,33 @@ describe("room state", () => {
     expect(sync.snapshot.members).toEqual([]);
   });
 
+  test("reactions (#524): ours show at once and go to the room, 5 in 2 s; the echo and unknown emoji are skipped", async () => {
+    const { t, server, sync } = await joinedPlaying();
+    const seen: string[] = [];
+    sync.on("reaction", (r) => seen.push(`${r.name} ${r.e}`));
+    expect(sync.react("fire")).toBe(true);
+    expect(seen).toEqual(["Sam fire"]);
+    for (let i = 0; i < 5; i++) sync.react("laugh");
+    expect(server.of("react").map((m) => m.e)).toEqual(["fire", "laugh", "laugh", "laugh", "laugh"]);
+    expect(seen.length).toBe(5);
+    await t.advance(2000);
+    expect(sync.react("heart")).toBe(true);
+    // the server's echo of our own, someone else's, and an emoji this client doesn't know
+    server.push({ t: "reaction", from: "m2", name: "Sam", e: "fire" });
+    server.push({ t: "reaction", from: "m1", name: "Lina", e: "party" });
+    server.push({ t: "reaction", from: "m1", name: "Lina", e: "unicorn" } as never);
+    await t.advance(0);
+    expect(seen.slice(-2)).toEqual(["Sam heart", "Lina party"]);
+    expect(sync.snapshot.activity.length).toBe(0);
+  });
+
+  test("no reaction before the room is open", async () => {
+    const { t, server, sync } = setup();
+    await t.advance(0);
+    expect(sync.react("heart")).toBe(false);
+    expect(server.of("react").length).toBe(0);
+  });
+
   test("next episode: the owner is told, the old player is left alone, the new one is followed", async () => {
     const { t, server, player, sync, state } = await joinedPlaying();
     const titles: number[] = [];
@@ -536,6 +563,27 @@ describe("mock room (?mock=1)", () => {
     await t.advance(2000);
     expect(Math.abs(player.pos - mock.target())).toBeLessThan(0.3);
     expect(sync.snapshot.members.map((m) => m.name)).toEqual(["Lina", "You"]);
+  });
+
+  test("simulated members react, and our reaction comes back from the room once (#524)", async () => {
+    const t = new FakeTimers();
+    const mock = new MockRoom({
+      fileId: 1, itemId: 11, durationS: 600, timers: t, reactEveryMs: 4000, extra: [{ name: "Sam", device: "LG TV" }],
+    });
+    const sync = new RoomSync({ connect: mock.connect, fileId: 1, timers: t });
+    sync.start();
+    const seen: string[] = [];
+    sync.on("reaction", (r) => seen.push(r.name));
+    await t.advance(5000); // one tick at 4 s, its burst over by 4.6 s
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((n) => n === "Lina" || n === "Sam")).toBe(true);
+    expect(sync.snapshot.members.map((m) => m.name)).toEqual(["Lina", "Sam", "You"]);
+    seen.length = 0;
+    mock.react("wow", 1);
+    sync.react("heart");
+    await t.advance(200);
+    expect(seen).toEqual(["You", "Sam"]);
+    mock.close();
   });
 
   test("the simulated member buffering puts the room in waiting, then it plays on", async () => {
