@@ -36,6 +36,8 @@ import { skipMarkerAt } from "../lib/skipMarkers";
 import { cuesAt } from "../lib/subtitleCues";
 import { episodeSegment, resumePosition, segmentAfter } from "../lib/episodeSegments";
 import { TracksMenu } from "../components/player/TracksMenu";
+import { EpisodesSheet } from "../components/player/EpisodesSheet";
+import { libraryGuide, type EpisodeEntry, type EpisodeGuide } from "../lib/episodeGuide";
 import { StreamInfo, type StreamInfoApi } from "../components/player/StreamInfo";
 import { ElementStats, type Row } from "../lib/streamDebug";
 import { ReportProblem } from "../components/ReportProblem";
@@ -147,6 +149,8 @@ export interface PlaySource {
   /** Where Back goes when there's no history. */
   back: string;
   onClose?: () => void;
+  /** An episode's seasons for the player's episode list (#528); without it Episodes opens `back`. */
+  episodes?: () => Promise<EpisodeGuide>;
 }
 
 export function PlayerView(props: { item: ItemDetail; source?: PlaySource; startup?: StartupTiming }): JSX.Element {
@@ -226,6 +230,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
    */
   const [quality, setQuality] = createSignal<Quality>(deviceQuality());
   const [qualitySheet, setQualitySheet] = createSignal(false);
+  /** The episode list (#528), TV only: Episodes opens it instead of the series page. */
+  const [episodesSheet, setEpisodesSheet] = createSignal(false);
   /** The server offers quality choices (sticky, so the button keeps focus while a switch reopens the session). */
   const [qualityOk, setQualityOk] = createSignal(false);
   /**
@@ -287,7 +293,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     if (hideTimer) clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
       // TV: the reactions tray keeps the controls up until it closes itself (#524).
-      if (playing() && !picker() && scrub() == null && !info() && !quick() && !castSheet() && !speedSheet() && !qualitySheet() && !roomPanel() && !startSheet() && !(TV && reactTray())) setVisible(false);
+      if (playing() && !picker() && scrub() == null && !info() && !quick() && !castSheet() && !speedSheet() && !qualitySheet() && !episodesSheet() && !roomPanel() && !startSheet() && !(TV && reactTray())) setVisible(false);
     }, HIDE_AFTER);
   };
 
@@ -1304,6 +1310,40 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     if (titleLeave(toPath(to), previousPlace()) === "back" && window.history.length > 1) window.history.back();
     else navigate(toPath(to), { replace: true });
   };
+  /**
+   * The episode list (#528): on TV, Episodes lists the show's episodes in the player instead of
+   * leaving for the series page. Loaded on the first press; undefined = open the page as before.
+   */
+  const guideLoader = (): (() => Promise<EpisodeGuide>) | undefined => {
+    if (!TV || props.item.kind !== "episode") return undefined;
+    if (props.source) return props.source.episodes;
+    const show = showId();
+    if (show == null) return undefined;
+    return () =>
+      libraryGuide({
+        show,
+        series: series(),
+        episode: props.item,
+        children: (id) => api.children(id),
+        href: (e) => playHref(e, { fromStart: !e.progress }),
+      });
+  };
+  let guideLoad: Promise<EpisodeGuide> | undefined;
+  const [guide, setGuide] = createSignal<EpisodeGuide>();
+  const openEpisodes = () => {
+    const load = guideLoader();
+    if (!load) return openTitle();
+    setEpisodesSheet(true);
+    if (guide()) return;
+    guideLoad ??= load();
+    guideLoad.then(setGuide, () => {
+      // Couldn't list them: the series page still has them.
+      guideLoad = undefined;
+      setEpisodesSheet(false);
+      openTitle();
+    });
+  };
+  const pickEpisode = (e: EpisodeEntry) => navigate(toPath(e.href), { replace: true });
   /** Episodes (an episode) or Details (a film): its name and the title show in the label on hover / focus. */
   const titleButton = (place?: string) => {
     const episode = props.item.kind === "episode";
@@ -1313,7 +1353,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         icon={episode ? "list" : "info"}
         label={episode ? "Episodes" : "Details"}
         hint={episode ? series() : undefined}
-        onClick={openTitle}
+        onClick={episode ? openEpisodes : openTitle}
       />
     );
   };
@@ -1488,7 +1528,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     }, TICK_MS);
 
     const onKey = (e: KeyboardEvent) => {
-      if (picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet() || reactTray()) return;
+      if (picker() || castSheet() || speedSheet() || qualitySheet() || episodesSheet() || roomPanel() || startSheet() || reactTray()) return;
       if (info() && infoApi?.key(e)) return;
       const k = e.key;
       const c = cast();
@@ -1596,14 +1636,14 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     });
     // Watch together on TV (#389): Blue opens (or closes) the Room panel.
     const offRoomKey = onRemoteKey((e) => {
-      if (e.key !== "blue" || !room() || cast() || picker() || castSheet() || speedSheet() || qualitySheet() || startSheet()) return false;
+      if (e.key !== "blue" || !room() || cast() || picker() || castSheet() || speedSheet() || qualitySheet() || episodesSheet() || startSheet()) return false;
       if (roomPanel()) closeRoomPanel();
       else setRoomPanel(true);
       return true;
     });
     onCleanup(offRoomKey);
     const offBack = onBack(() => {
-      if (picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet() || reactTray()) return false;
+      if (picker() || castSheet() || speedSheet() || qualitySheet() || episodesSheet() || roomPanel() || startSheet() || reactTray()) return false;
       // Back peels one layer at a time: seek preview → info → controls → leave.
       if (scrubApi?.cancel()) {
         poke();
@@ -1703,7 +1743,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       }}
       onMouseMove={poke}
       onMouseLeave={() => {
-        if (!playing() || picker() || castSheet() || speedSheet() || qualitySheet() || roomPanel() || startSheet()) return;
+        if (!playing() || picker() || castSheet() || speedSheet() || qualitySheet() || episodesSheet() || roomPanel() || startSheet()) return;
         if (hideTimer) clearTimeout(hideTimer);
         hideTimer = setTimeout(() => playing() && scrub() == null && setVisible(false), 700);
       }}
@@ -2093,6 +2133,19 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
             </a>
           }
         />
+      </Show>
+
+      <Show when={episodesSheet() && guide()}>
+        {(g) => (
+          <EpisodesSheet
+            guide={g()}
+            onPick={pickEpisode}
+            onClose={() => {
+              setEpisodesSheet(false);
+              poke();
+            }}
+          />
+        )}
       </Show>
 
       <Show when={speedSheet()}>

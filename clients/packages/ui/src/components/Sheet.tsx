@@ -29,6 +29,8 @@ export interface SheetProps<V> {
   footer?: JSX.Element;
   /** `pop`: a compact panel in the bottom corner, over a picture that stays visible (player menus). */
   variant?: "side" | "pop";
+  /** Extra class on the sheet's root, for a picker that needs its own sizing. */
+  class?: string;
 }
 
 /**
@@ -88,7 +90,7 @@ export function Sheet<V>(props: SheetProps<V>): JSX.Element {
     <Portal mount={overlayMount()}>
       <div
         class="sheet"
-        classList={{ "sheet--pop": props.variant === "pop" }}
+        classList={{ "sheet--pop": props.variant === "pop", ...(props.class ? { [props.class]: true } : {}) }}
         data-nav-trap
         data-nav-fixed
         onKeyDown={(e) => {
