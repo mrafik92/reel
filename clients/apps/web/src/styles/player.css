@@ -900,3 +900,49 @@ html.tv .pc__bottom {
 .pc .pc__skip-action .ctl__tip {
   display: none;
 }
+
+/* ---------- Episode list (#528): the Quality pop panel, a little wider for titles ---------- */
+.epsheet .sheet__panel {
+  width: 28rem;
+}
+.epsheet .sheet__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Seasons: a row of pills under the title, Up from the first episode */
+.epsheet__seasons {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0.25rem -0.2rem 0;
+}
+.epsheet__season {
+  margin: 0.2rem;
+  padding: 0.35rem 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill-row);
+  color: var(--ink-2);
+  font: 600 0.8rem/1.2 var(--font-body);
+  cursor: pointer;
+  transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
+}
+.epsheet__season[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  color: var(--ink);
+}
+.epsheet__season:hover {
+  color: var(--ink);
+}
+.epsheet__season:focus {
+  outline: none;
+  background: var(--ink);
+  color: var(--on-light);
+}
+html[data-input="pointer"] .epsheet__season:focus:not(:hover) {
+  background: var(--fill-row);
+  color: var(--ink-2);
+}
+html[data-input="pointer"] .epsheet__season[aria-pressed="true"]:focus:not(:hover) {
+  color: var(--ink);
+}

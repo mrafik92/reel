@@ -6,7 +6,8 @@ import { invalidateVod, vod, type VodId } from "../api/vod";
 import { decideProfile } from "../lib/playback";
 import { ErrorState } from "../components/States";
 import { vodPlayError } from "../components/vod/busy";
-import { vodHref } from "../components/vod/links";
+import { vodHref, vodPlayHref } from "../components/vod/links";
+import { vodGuide } from "../lib/episodeGuide";
 import { PlayerView, type PlaySource } from "./Player";
 import { FullscreenHost, leaveFullscreen } from "../lib/fullscreen";
 
@@ -126,7 +127,19 @@ async function episodeTarget(id: string, seriesId?: string): Promise<Target> {
         season_no: season.season_no, episode_no: ep.episode_no, backdrop_url: ep.still_url ?? s.backdrop_url,
         runtime_s: ep.runtime_s, progress: ep.progress, played: !!ep.played,
       }),
-      source: source("episode", ep.id, vodHref({ kind: "series", id: s.id }), `${s.title} · S${season.season_no} E${ep.episode_no}`),
+      source: {
+        ...source("episode", ep.id, vodHref({ kind: "series", id: s.id }), `${s.title} · S${season.season_no} E${ep.episode_no}`),
+        // The player's episode list (#528): every season is already in this answer.
+        episodes: () =>
+          Promise.resolve(
+            vodGuide({
+              series: s.title,
+              seasons: s.seasons,
+              episode: ep.id,
+              href: (id, progress) => vodPlayHref("episode", id, { series: s.id, fromStart: !progress }),
+            }),
+          ),
+      },
     };
   }
   throw new Error("This episode isn't on your IPTV provider anymore.");

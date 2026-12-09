@@ -86,6 +86,8 @@ Google sign-in from **Reel Web for Android** ended with "That sign-in expired" o
 
 ## Built but not exercised for real (🧪)
 
+- **TV player: Episodes lists the episodes in the player** (#528, A172): the Episodes button opens a Quality-style panel with the season's episodes and season pills instead of the series page. Unit tests for the guide (ordering, specials last, a show without seasons, IPTV seasons, titles and time left). Checked with Playwright in mock mode at 1920×1080 TV with the arrow keys: library series (focus on the playing episode, Up to its season, Right + OK lists Season 3, OK on an episode plays it, Escape closes with playback paused as it was) and an IPTV series (12 episodes, OK plays S2 E2); desktop still opens the series page; the Chromium 68 guard passes. Not checked on the LG TV or the live server.
+
 - **Discover on TV moves like Home** (#504): Home's row engine and focus card on Discover in TV mode; OK opens the Discover menu. Checked with Playwright in mock mode at 1920×1080 with the arrow keys (OK OK opened the IPTV player, Escape returned to the focus card, Down moved to the next lane). Not yet on the LG TV.
 
 - **One-stop Discover cards with an OK menu and an IPTV badge** (#496): each Discover card is one focus stop, so Down reaches the next row in one press; OK opens a menu (Play now · IPTV, Request/Add, More info…). Checked with Playwright in mock mode (desktop, phone, 1920×1080 TV with arrow keys: OK OK opened the IPTV player, Down from a card landed on the next row). Not yet checked on the LG TV. It also removes the IPTV pill that spilled into the next tile on phones (#313).
