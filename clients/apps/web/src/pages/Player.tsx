@@ -1,6 +1,6 @@
 import { startupTiming, type StartupTiming } from "../lib/startupTiming";
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show, useContext, type JSX } from "solid-js";
-import { useNavigate, useParams, useSearchParams } from "@solidjs/router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 import {
   Icon, Sheet, audioLabel, createPlayerAdapter, episodeCode, focusElement, formatRuntime, iso1,
   AvPlayAdapter, mediaUrl, onBack, onRemoteKey, playsHlsWithHlsJs, resolutionLabel, subtitleLabel,
@@ -21,7 +21,7 @@ import { audioQuickSave, previewSelection, subtitleQuickSave, type QuickSave } f
 import { nativeAudioChoice } from "../lib/nativeAudio";
 import { loadPrefs, playbackPrefs, prefsSupported, updatePrefs } from "../lib/prefs";
 import {
-  castFor, onCastEnd, startCast, stopCast, type CastOpen, type CastSource, type CastStream, type CastTarget, type CastTrack,
+  activeCast, adoptCastSource, castFor, onCastEnd, restoreCast, resumingCast, startCast, stopCast, type CastOpen, type CastSource, type CastStream, type CastTarget, type CastTrack,
 } from "../lib/casting";
 import { CastCancelled } from "../lib/casting/chromecast";
 import { isPhoneTv, phoneTvs } from "../lib/casting/phoneDlna";
@@ -159,6 +159,14 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   const [roomPanel, setRoomPanel] = createSignal(false);
   const [startSheet, setStartSheet] = createSignal(false);
   const [search, setSearch] = useSearchParams<{ file?: string; start?: string; t?: string; audio?: string; sub?: string; cast?: string }>();
+  const loc = useLocation();
+  /** Where the cast bar brings the remote back (#521): this player, minus one-off start options. */
+  const castRoute = () => {
+    const q = new URLSearchParams(loc.search);
+    ["cast", "t", "start"].forEach((k) => q.delete(k));
+    const qs = q.toString();
+    return loc.pathname + (qs ? "?" + qs : "");
+  };
   const file: MediaFile | undefined =
     props.item.files.find((f) => String(f.id) === search.file) ?? props.item.files[0];
 
@@ -966,6 +974,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       poster: props.item.poster_url,
       backdrop: props.item.backdrop_url,
       duration: dur() || file?.duration_s,
+      route: castRoute(),
     },
     open: async (target, o) => {
       if (target === "chromecast") stopLocal();
@@ -1361,31 +1370,45 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       return;
     }
     // "Play on…" from the detail page lands here with ?cast=…; a cast of this title that's
-    // already running re-attaches the remote view instead of playing locally.
+    // already running re-attaches the remote view instead of playing locally. While another
+    // title plays on a TV, this one goes to that TV too (#521).
     const castParam = search.cast;
     if (castParam) setSearch({ cast: undefined }, { replace: true });
-    if (cast()) {
-      localStopped = true;
-      setBuffering(false);
-    } else if (castParam === "chromecast" || (castParam && castParam.indexOf("dlna:") === 0)) {
-      localStopped = true;
-      setBuffering(false);
-      void (async () => {
-        await loadPrefs();
-        let t: CastTarget = { kind: "chromecast", id: "chromecast", name: "Chromecast" };
-        if (castParam !== "chromecast") {
-          const id = castParam.slice(5);
-          const list = isPhoneTv(id) ? phoneTvs() : await casting.devices().catch(() => []);
-          const d = list.find((x) => x.id === id);
-          t = { kind: "dlna", id, name: d?.name ?? "your TV", device: d };
-        }
-        await pickTarget(t);
-        if (!cast() && !session()) resumeLocal(resumeAt());
-      })();
-    } else {
-      void start(resumeAt());
-      if (castParam === "airplay") setCastSheet(true);
-    }
+    let unmounted = false;
+    onCleanup(() => (unmounted = true));
+    const decide = () => {
+      if (unmounted) return;
+      const other = activeCast();
+      const sameTv = !castParam && !room() && other && other.remote.kind !== "airplay" ? other.target : undefined;
+      if (cast()) {
+        adoptCastSource(castSource());
+        localStopped = true;
+        setBuffering(false);
+      } else if (sameTv || castParam === "chromecast" || (castParam && castParam.indexOf("dlna:") === 0)) {
+        localStopped = true;
+        setBuffering(false);
+        void (async () => {
+          await loadPrefs();
+          let t: CastTarget = sameTv ?? { kind: "chromecast", id: "chromecast", name: "Chromecast" };
+          if (!sameTv && castParam && castParam !== "chromecast") {
+            const id = castParam.slice(5);
+            const list = isPhoneTv(id) ? phoneTvs() : await casting.devices().catch(() => []);
+            const d = list.find((x) => x.id === id);
+            t = { kind: "dlna", id, name: d?.name ?? "your TV", device: d };
+          }
+          await pickTarget(t);
+          if (!cast() && !session()) resumeLocal(resumeAt());
+        })();
+      } else {
+        void start(resumeAt());
+        if (castParam === "airplay") setCastSheet(true);
+      }
+    };
+    // A cast saved before the app was closed may still be playing: look first (once per load;
+    // the Shell starts it too, but this page can mount before the Shell's effect runs).
+    const restoring = TV ? undefined : restoreCast();
+    if (restoring && resumingCast()) void restoring.then(decide);
+    else decide();
     const offCastEnd = onCastEnd((a, reason, at) => {
       if (a.source.meta.key !== castKey) return;
       if (reason === "ended" && a.remote.kind !== "airplay") return exit();
@@ -1576,7 +1599,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
         return true;
       }
       if (cast()) {
-        // Leave the remote view; the TV keeps playing (come back to this title to control it).
+        // Leave the remote view; the TV keeps playing (the cast bar leads back here, #521).
         exit();
         return true;
       }

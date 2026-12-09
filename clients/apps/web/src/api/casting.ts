@@ -117,12 +117,33 @@ const httpCasting: CastingApi = {
 
 // ---- mock: two renderers and a simulated playhead ---------------------------
 interface MockSession { state: CastState; pos: number; dur: number; at: number; vol: number }
-const sessions = new Map<string, MockSession>();
+// A real TV keeps playing when the app closes: mock TVs outlive a reload too (#521).
+const MOCK_TVS_KEY = "reel.mock.castSessions";
+const sessions = new Map<string, MockSession>(
+  (() => {
+    try {
+      const all = JSON.parse(localStorage.getItem(MOCK_TVS_KEY) || "{}") as Record<string, MockSession>;
+      return Object.keys(all).map((k): [string, MockSession] => [k, all[k]!]);
+    } catch {
+      return [];
+    }
+  })(),
+);
+const persist = () => {
+  try {
+    const all: Record<string, MockSession> = {};
+    sessions.forEach((v, k) => (all[k] = v));
+    localStorage.setItem(MOCK_TVS_KEY, JSON.stringify(all));
+  } catch {
+    // ignore
+  }
+};
 const tick = (s: MockSession) => {
   const now = Date.now();
   if (s.state === "playing") s.pos = Math.min(s.dur, s.pos + (now - s.at) / 1000);
   if (s.pos >= s.dur && s.dur > 0) s.state = "stopped";
   s.at = now;
+  persist();
 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -139,11 +160,13 @@ const mockCasting: CastingApi = {
     const id = `cast-${Math.random().toString(36).slice(2, 9)}`;
     const dur = body.kind === "channel" ? 0 : 6200;
     sessions.set(id, { state: "buffering", pos: body.start_s ?? 0, dur, at: Date.now(), vol: 40 });
+    persist();
     setTimeout(() => {
       const s = sessions.get(id);
       if (s && s.state === "buffering") {
         s.state = "playing";
         s.at = Date.now();
+        persist();
       }
     }, 1500);
     return { cast_session_id: id };
@@ -164,6 +187,7 @@ const mockCasting: CastingApi = {
     else if (action === "pause") s.state = "paused";
     else if (action === "stop") s.state = "stopped";
     else if (action === "seek") s.pos = Math.max(0, p ?? 0);
+    persist();
   },
   async volume(id, level) {
     await wait(80);

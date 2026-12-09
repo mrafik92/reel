@@ -2,9 +2,11 @@ import { createSignal, type Accessor } from "solid-js";
 import { api } from "../../api";
 import { casting, type CastDevice, type CastPlayBody } from "../../api/casting";
 import type { Selected } from "../../api/prefs";
-import { castContext, loadOnReceiver, nativeCast, requestCastSession, type CastLoad, type NativeSession } from "./chromecast";
+import { iptv } from "../../api/iptv";
+import { castContext, loadCastSdk, loadOnReceiver, nativeCast, requestCastSession, type CastLoad, type NativeSession } from "./chromecast";
 import { nativeLoadArgs, type NativeCast } from "./nativeCast";
-import { isPhoneTv, phoneDlnaRemote } from "./phoneDlna";
+import { isPhoneTv, phoneDlnaRemote, reattachPhoneDlna } from "./phoneDlna";
+import { parseSavedCast, SAVED_CAST_KEY, savedStream, type SavedCast, type SavedStream } from "./saved";
 import { watchAirplayRoute, type AirplayElement } from "./airplayRoute";
 import { holdDeployReload } from "../staleBuild";
 
@@ -12,8 +14,10 @@ import { holdDeployReload } from "../staleBuild";
  * One cast at a time, app-wide. The player (and Live TV) hand in a `CastSource` — how to
  * open a receiver-reachable stream and what the server should push to a DLNA TV — and get
  * back a `Remote` with the receiver's state mirrored into signals. The active cast outlives
- * the page that started it: going back to the same title re-attaches the remote view, and
- * keep-alive pings carry on in the background.
+ * the page that started it: going back to the same title re-attaches the remote view, the
+ * app-wide cast bar (#521) leads back to it, and keep-alive pings carry on in the background.
+ * It is also saved (`saved.ts`), so a reopened or reloaded app picks it back up while the TV
+ * still plays it (`restoreCast`).
  */
 
 export type TargetKind = "airplay" | "chromecast" | "dlna";
@@ -77,6 +81,8 @@ export interface CastMeta {
   backdrop?: string | null;
   live?: boolean;
   duration?: number;
+  /** Router path that reopens this title's player, where the remote view lives (#521). */
+  route?: string;
 }
 
 export interface CastSource {
@@ -105,6 +111,8 @@ export interface Remote {
   canVolume: boolean;
   /** This page started the stream's playback session and ends it with the cast (phone DLNA, #311). */
   ownsStream?: boolean;
+  /** Server DLNA: the server's cast session, saved to re-attach after a restart (#521). */
+  castSession?: () => string;
   stream: Accessor<CastStream | undefined>;
   play(): void;
   pause(): void;
@@ -139,6 +147,18 @@ export function castFor(key: string): ActiveCast | undefined {
   return a && a.source.meta.key === key ? a : undefined;
 }
 
+/**
+ * The player of the cast's title mounted again: from now on reloads (audio, subtitles, retry)
+ * use its fresh source. A restored cast has only a stand-in, and a source from an earlier
+ * visit closes over a player that is gone.
+ */
+export function adoptCastSource(fresh: CastSource): void {
+  const a = active();
+  if (!a || a.source.meta.key !== fresh.meta.key) return;
+  Object.assign(a.source, fresh, { meta: { ...fresh.meta, route: fresh.meta.route ?? a.source.meta.route } });
+  save(a);
+}
+
 const endListeners = new Set<(a: ActiveCast, r: EndReason, position: number) => void>();
 /** The cast ended (stopped here or on the TV): the page resumes local playback at `position`. */
 export function onCastEnd(fn: (a: ActiveCast, r: EndReason, position: number) => void): () => void {
@@ -160,14 +180,21 @@ export async function startCast(
 ): Promise<ActiveCast> {
   const prev = active();
   if (prev && (prev.target.kind !== target.kind || prev.target.id !== target.id || prev.source.meta.key !== source.meta.key)) {
-    await stopCast().catch(() => undefined);
+    // Another title on the same Chromecast loads onto the session it already has: ending the
+    // session would need the device picker (a user gesture) to get it back (#521).
+    if (prev.target.kind === "chromecast" && target.kind === "chromecast") finish(prev, "stopped", prev.remote.position());
+    else await stopCast().catch(() => undefined);
   }
   let remote: Remote;
   if (target.kind === "chromecast") remote = await chromecastRemote(source, o);
   else if (target.kind === "dlna" && isPhoneTv(target.id)) remote = await phoneDlnaRemote(target, source, o, release);
   else if (target.kind === "dlna") remote = await dlnaRemote(target, source, o);
   else remote = airplayRemote(airplay!.video, airplay!.load, airplay!.stop);
+  return activate(target, source, remote, o);
+}
 
+/** Make `remote` the app's cast: signals, keep-alive, saving, and the end hook. */
+function activate(target: CastTarget, source: CastSource, remote: Remote, o: CastOpen): ActiveCast {
   const [audio, setAudio] = createSignal<number | null>(o.audio);
   const [sub, setSub] = createSignal<number>(o.subtitle ?? -1);
   const [error, setError] = createSignal("");
@@ -190,11 +217,13 @@ export async function startCast(
   if (keepAlive) clearInterval(keepAlive);
   // Keep the playback session alive with the receiver's position (and credit progress).
   keepAlive = setInterval(() => {
+    save(a);
     const s = remote.stream();
     if (!s || remote.kind === "airplay") return;
     const p = remote.position();
     if (p > 1 || source.meta.live) ping(s, p, remote.state() !== "playing");
   }, 10_000);
+  save(a);
   return a;
 }
 
@@ -215,6 +244,7 @@ function finish(a: ActiveCast, r: EndReason, position: number): void {
   }
   a.remote.dispose();
   setActive(undefined);
+  clearSaved();
   holdDeployReload("cast", false);
   endListeners.forEach((f) => f(a, r, position));
 }
@@ -246,6 +276,7 @@ async function reload(a: ActiveCast, o: Partial<CastOpen>): Promise<void> {
     t.setError(e instanceof Error ? e.message : "The TV didn’t accept the change");
   } finally {
     t.setBusy(false);
+    save(a);
   }
 }
 
@@ -267,6 +298,148 @@ export function castAudio(index: number): void {
 export function castRetry(): void {
   const a = active();
   if (a) void reload(a, {});
+}
+
+// ---------------------------------------------------------------------------------------------
+// Saved cast (#521): the app closed or reloaded while the TV kept playing.
+
+function save(a: ActiveCast): void {
+  if (a.remote.kind === "airplay" || active() !== a) return;
+  const s = a.remote.stream();
+  const m = a.source.meta;
+  const rec: SavedCast = {
+    v: 1,
+    target: { kind: a.target.kind as "chromecast" | "dlna", id: a.target.id, name: a.remote.device() || a.target.name, device: a.target.device },
+    meta: {
+      key: m.key,
+      title: m.title,
+      eyebrow: m.eyebrow,
+      poster: m.poster,
+      backdrop: m.backdrop,
+      live: m.live,
+      duration: a.remote.duration() || m.duration,
+      route: m.route,
+    },
+    audio: a.audio(),
+    sub: a.sub(),
+    position: a.remote.position(),
+    castSession: a.remote.castSession?.(),
+    stream: s ? savedStream(s) : undefined,
+    at: Date.now(),
+  };
+  try {
+    localStorage.setItem(SAVED_CAST_KEY, JSON.stringify(rec));
+  } catch {
+    // Private mode / storage full: the cast just won't survive a restart.
+  }
+}
+
+function clearSaved(): void {
+  try {
+    localStorage.removeItem(SAVED_CAST_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+/** A saved stream with its live-channel hooks put back (see `live.ts` and `phoneDlna.ts`). */
+function restoredStream(s: SavedStream): CastStream {
+  if (!s.live) return { ...s };
+  return { ...s, keepAlive: () => undefined, release: () => void iptv.stop(s.sessionId).catch(() => undefined) };
+}
+
+/** Until the title's player mounts and hands in its own (`adoptCastSource`). */
+function restoredSource(sv: SavedCast): CastSource {
+  return {
+    meta: { ...sv.meta },
+    open: () => Promise.reject(new Error("Open the title on this phone to change that")),
+    audio: sv.stream?.audio,
+    subtitles: sv.stream?.subtitles,
+  };
+}
+
+const [resuming, setResuming] = createSignal<SavedCast>();
+/** The saved cast being looked for on its TV (the cast bar shows "Reconnecting…"). */
+export { resuming as resumingCast };
+let restoring: Promise<void> | undefined;
+
+/**
+ * Pick up the cast this app was running before it was closed or reloaded, when its TV still
+ * plays it. Runs once per page load; forgets the saved cast when the TV has moved on.
+ */
+export function restoreCast(): Promise<void> {
+  if (restoring) return restoring;
+  let sv: SavedCast | undefined;
+  try {
+    sv = parseSavedCast(localStorage.getItem(SAVED_CAST_KEY), Date.now());
+  } catch {
+    sv = undefined;
+  }
+  if (!sv || active()) {
+    if (!active()) clearSaved();
+    restoring = Promise.resolve();
+    return restoring;
+  }
+  const saved = sv;
+  setResuming(saved);
+  restoring = reattach(saved)
+    .then((a) => {
+      if (!a) clearSaved();
+    })
+    .catch(() => clearSaved())
+    .finally(() => setResuming(undefined));
+  return restoring;
+}
+
+async function reattach(sv: SavedCast): Promise<ActiveCast | undefined> {
+  const target: CastTarget = { kind: sv.target.kind, id: sv.target.id, name: sv.target.name, device: sv.target.device };
+  const source = restoredSource(sv);
+  const o: CastOpen = { audio: sv.audio, subtitle: sv.sub, start: sv.position };
+  let remote: Remote | undefined;
+  if (target.kind === "dlna" && isPhoneTv(target.id)) remote = await reattachPhoneDlna(target, source, o, release, restoredStream(sv.stream!));
+  else if (target.kind === "dlna") remote = await reattachDlna(target, source, o, sv.castSession!);
+  else remote = await reattachChromecast(source, o, restoredStream(sv.stream!));
+  if (!remote) return undefined;
+  // Something was cast meanwhile: that one wins.
+  if (active()) {
+    remote.dispose();
+    return active();
+  }
+  return activate(target, source, remote, o);
+}
+
+async function reattachDlna(target: CastTarget, source: CastSource, o: CastOpen, id: string): Promise<Remote | undefined> {
+  const s = await casting.session(id).catch(() => undefined);
+  if (!s || s.state === "stopped") return undefined;
+  return dlnaRemote(target, source, { ...o, start: s.position_s || o.start }, id);
+}
+
+/** Poll `get` until it gives something, for up to `ms`. */
+async function waitFor<T>(get: () => T | undefined | null, ms: number): Promise<T | undefined> {
+  const until = Date.now() + ms;
+  for (;;) {
+    const v = get();
+    if (v) return v;
+    if (Date.now() >= until) return undefined;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+/** The Cast SDKs resume their own session after a restart; attach to it if it still has media. */
+async function reattachChromecast(source: CastSource, o: CastOpen, stream: CastStream): Promise<Remote | undefined> {
+  if (!(await loadCastSdk())) return undefined;
+  const nc = nativeCast();
+  if (nc) {
+    const st = await waitFor(() => {
+      const s = nc.state();
+      return s && s.castState === "CONNECTED" && s.device ? s : undefined;
+    }, 8_000);
+    if (!st) return undefined;
+    return nativeChromecastRemote(nc, { native: true, device: st.device }, source, o, stream);
+  }
+  const session = await waitFor(() => castContext().getCurrentSession(), 8_000);
+  if (!session || !(await waitFor(() => session.getMediaSession?.(), 4_000))) return undefined;
+  return chromecastRemote(source, o, { session, stream });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -299,9 +472,9 @@ function sideloadedSwitch(s: CastStream, index: number): boolean {
   return !(s.selected && s.selected.subtitle_index != null && !s.subtitles.some((t) => t.index === s.selected!.subtitle_index && t.url));
 }
 
-async function chromecastRemote(source: CastSource, o: CastOpen): Promise<Remote> {
-  const session = await requestCastSession();
-  const nc = nativeCast();
+async function chromecastRemote(source: CastSource, o: CastOpen, attach?: { session: any; stream: CastStream }): Promise<Remote> {
+  const session = attach ? attach.session : await requestCastSession();
+  const nc = attach ? undefined : nativeCast();
   if (nc) return nativeChromecastRemote(nc, session as NativeSession, source, o);
   const w = window as any;
   const fw = w.cast.framework;
@@ -314,6 +487,8 @@ async function chromecastRemote(source: CastSource, o: CastOpen): Promise<Remote
   const player = new fw.RemotePlayer();
   const ctrl = new fw.RemotePlayerController(player);
   let loaded = false;
+  // Re-attaching (#521): the RemotePlayer fills in asynchronously, so wait for it to see the session.
+  let attaching = !!attach;
   let ended: ((r: EndReason, p: number) => void) | undefined;
   let done = false;
   const end = (r: EndReason) => {
@@ -323,6 +498,10 @@ async function chromecastRemote(source: CastSource, o: CastOpen): Promise<Remote
   };
 
   const sync = () => {
+    if (attaching && player.isConnected) {
+      attaching = false;
+      loaded = true;
+    }
     if (!player.isConnected) {
       if (loaded) end("disconnected");
       return;
@@ -353,13 +532,21 @@ async function chromecastRemote(source: CastSource, o: CastOpen): Promise<Remote
     sync();
   };
 
-  try {
-    await load(o);
-  } catch (e) {
-    ctrl.removeEventListener(fw.RemotePlayerEventType.ANY_CHANGE, sync);
-    const s = stream();
-    if (s) release(s);
-    throw e;
+  if (attach) {
+    setStream(attach.stream);
+    sync();
+    setTimeout(() => {
+      if (attaching) end("disconnected");
+    }, 8_000);
+  } else {
+    try {
+      await load(o);
+    } catch (e) {
+      ctrl.removeEventListener(fw.RemotePlayerEventType.ANY_CHANGE, sync);
+      const s = stream();
+      if (s) release(s);
+      throw e;
+    }
   }
 
   return {
@@ -413,7 +600,13 @@ async function chromecastRemote(source: CastSource, o: CastOpen): Promise<Remote
  * Chromecast through the Reel Web for Android app (#485): the same receiver and stream as Chrome's
  * sender, driven by the app's Android Cast SDK over `window.ReelCast`.
  */
-async function nativeChromecastRemote(nc: NativeCast, picked: NativeSession, source: CastSource, o: CastOpen): Promise<Remote> {
+async function nativeChromecastRemote(
+  nc: NativeCast,
+  picked: NativeSession,
+  source: CastSource,
+  o: CastOpen,
+  attach?: CastStream,
+): Promise<Remote> {
   const [state, setState] = createSignal<RemoteState>("connecting");
   const [pos, setPos] = createSignal(o.start);
   const [dur, setDur] = createSignal(source.meta.duration ?? 0);
@@ -443,6 +636,8 @@ async function nativeChromecastRemote(nc: NativeCast, picked: NativeSession, sou
     }
   });
   const offEnded = nc.onEnded(() => end("disconnected"));
+  let heard = false;
+  const offHeard = nc.onMedia(() => (heard = true));
 
   const load = async (oo: CastOpen) => {
     setState("connecting");
@@ -455,14 +650,25 @@ async function nativeChromecastRemote(nc: NativeCast, picked: NativeSession, sou
     loaded = true;
   };
 
-  try {
-    await load(o);
-  } catch (e) {
-    offMedia();
-    offEnded();
-    const s = stream();
-    if (s) release(s);
-    throw e;
+  if (attach) {
+    // A session the SDK resumed: ask for its media state; nothing heard means nothing of ours plays.
+    setStream(attach);
+    loaded = true;
+    void nc.call("hello", undefined, 5_000).catch(() => undefined);
+    setTimeout(() => {
+      if (!heard) end("disconnected");
+    }, 8_000);
+  } else {
+    try {
+      await load(o);
+    } catch (e) {
+      offMedia();
+      offEnded();
+      offHeard();
+      const s = stream();
+      if (s) release(s);
+      throw e;
+    }
   }
 
   return {
@@ -500,6 +706,7 @@ async function nativeChromecastRemote(nc: NativeCast, picked: NativeSession, sou
       done = true;
       offMedia();
       offEnded();
+      offHeard();
     },
   };
 }
@@ -514,16 +721,17 @@ function absoluteOn(path: string, mediaUrl: string): string {
 // ---------------------------------------------------------------------------------------------
 // DLNA (server-driven)
 
-async function dlnaRemote(target: CastTarget, source: CastSource, o: CastOpen): Promise<Remote> {
-  if (!source.dlna) throw new Error("This can’t be sent to that TV");
+async function dlnaRemote(target: CastTarget, source: CastSource, o: CastOpen, attachId?: string): Promise<Remote> {
+  if (!attachId && !source.dlna) throw new Error("This can’t be sent to that TV");
   const [state, setState] = createSignal<RemoteState>("connecting");
   const [pos, setPos] = createSignal(o.start);
   const [dur, setDur] = createSignal(source.meta.duration ?? 0);
   const [vol, setVol] = createSignal<number | null>(null);
   const [stream] = createSignal<CastStream>();
-  let id = (await casting.play(target.id, source.dlna(o))).cast_session_id;
+  let id = attachId ?? (await casting.play(target.id, source.dlna!(o))).cast_session_id;
   let startedAt = Date.now();
-  let everPlayed = false;
+  // Re-attached (#521): it was playing, so a stop now is the TV's.
+  let everPlayed = !!attachId;
   let ended: ((r: EndReason, p: number) => void) | undefined;
   let done = false;
   let quietUntil = 0; // ignore polls right after a command (renderers report the old state)
@@ -568,6 +776,7 @@ async function dlnaRemote(target: CastTarget, source: CastSource, o: CastOpen): 
   return {
     kind: "dlna",
     canVolume: target.device ? target.device.supports_volume : true,
+    castSession: () => id,
     device: () => target.name,
     state,
     position: pos,
@@ -592,9 +801,10 @@ async function dlnaRemote(target: CastTarget, source: CastSource, o: CastOpen): 
       cmd(() => casting.volume(id, l * 100));
     },
     load: async (oo) => {
+      if (!source.dlna) throw new Error("Open the title on this phone to change that");
       setState("connecting");
       quietUntil = Date.now() + 2500;
-      id = (await casting.play(target.id, source.dlna!(oo))).cast_session_id;
+      id = (await casting.play(target.id, source.dlna(oo))).cast_session_id;
       startedAt = Date.now();
       everPlayed = false;
     },
