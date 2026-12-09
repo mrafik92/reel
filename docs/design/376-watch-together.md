@@ -4,7 +4,8 @@
 > 2026-12-02 asked for the feature to be developed next. The sub-issues are filed (§10). Built so far: the room
 > rules (#384), `setRate` in the player adapters (#385), the `RoomSync` controller (#387, §5.1), the rooms
 > API and room socket (#386, §4.2–§4.5) and the web client's desktop, phone and TV screens (#388, #389, §5.3). Still open:
-> casting in a room (#390) and the real-setup check (#391).
+> casting in a room (#390) and the real-setup check (#391). Emoji reactions were added on 2026-12-09 (#524, D2
+> revised, §4.3).
 > When a part ships, FEATURES.md and ARCHITECTURE.md describe it and this note keeps what's still open.
 
 Epic #376 · sub-issues #384–#391.
@@ -19,7 +20,7 @@ The owner's decisions (2026-12-02):
 | # | Decision |
 |---|---|
 | D1 | **Everyone controls.** Anyone in the room who plays, pauses, seeks, skips the intro or credits, or moves to the next episode does it for everyone. |
-| D2 | **No chat**, on any client: no text chat and no reactions. People talk on a call or in the same room. The room shows who is in it and what they did ("Sam paused"), nothing more. |
+| D2 | **No chat**, on any client: no text chat. People talk on a call or in the same room. The room shows who is in it and what they did ("Sam paused"). Revised on 2026-12-09 (#524): **emoji reactions are in**, nine emoji that rise over the picture on every screen in the room like balloons. Still no text. |
 | D3 | **Library only** in version 1. No IPTV VOD and no Live TV (§9). |
 | D4 | **Waiting for buffering can be switched off.** On by default; the host switches it for the room. |
 | D5 | **Only accounts on this server**, over LAN and Tailscale. No guest links while Reel is private (milestone *M2 – Security gate*). |
@@ -27,7 +28,7 @@ The owner's decisions (2026-12-02):
 | D7 | **Watched and resume points stay per person.** Each member's own player reports progress as today; the room never marks anything for others. |
 | D8 | **Casting is in.** A member who casts to a TV stays in the room, and the TV follows it (§5.2). Casting itself has to work first: that fix is its own ticket under the casting epic (#153), and the room's cast slice waits for it. |
 
-Not in version 1: chat, reactions, voice or video, and rooms that outlive a server restart.
+Not in version 1: chat, voice or video, and rooms that outlive a server restart. Reactions came later (#524, D2).
 
 ## 2. What exists today
 
@@ -163,6 +164,7 @@ socket; unknown or malformed frames are ignored):
 | `{"t":"play_without"}` | Ends a wait; the waited-for members catch up by themselves |
 | `{"t":"status","pos":<s>,"buffering":<bool>,"ready":<bool>}` | Every 2 s or on change. `ready`: the player can play. A member counts as ready for a wait when `ready` and not `buffering` and `pos` is within 3 s of the room's position |
 | `{"t":"leave"}` | This connection leaves on purpose (Leave room, closing the player); the server closes the socket without `ended`. Never dropped by the frame limit. A socket that closes without it counts as dropped (§4.4) (#418) |
+| `{"t":"react","e":"heart"\|"laugh"\|"thumbs_up"\|"fire"\|"party"\|"wow"\|"shock"\|"sad"\|"angry"}` | An emoji for everyone (#524). At most 5 in any 2 s per member on top of the frame limit; the rest are dropped. Another emoji makes the frame invalid, so it is ignored. Not stored and not in the activity list |
 
 Server → client:
 
@@ -173,6 +175,7 @@ Server → client:
 | `{"t":"state","room":<Room>}` | On every change of the room; ignore one with a lower `rev` than the last applied |
 | `{"t":"members","members":[<Member>]}` | When anyone's status, position or device changes, at most once a second |
 | `{"t":"activity","entry":<Activity>}` | Each action, join, leave or removal |
+| `{"t":"reaction","from":"<member_id>","name","e"}` | A member's `react`, to every member, the sender included (#524). The sender's own client shows it when it is sent and skips this echo |
 | `{"t":"ended","reason":"kicked"\|"closed"\|"access"\|"restart"}` | The room ended for this member; the socket closes after it. `closed`: everyone left, the people who dropped off didn't come back within 5 min, or the host started another room while this one was empty; `access`: lost access to the title, account disabled or session revoked (checked every `ws_recheck_secs`); `restart`: the server is stopping |
 
 - `Room` = `{"id","code","host":"<member_id>","file_id","item_id","state":"playing"|"paused"|"waiting","waiting_for":["<member_id>"],"position_s","at_server_ms","rev","wait_for_buffering"}`.
