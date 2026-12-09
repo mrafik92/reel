@@ -5073,6 +5073,11 @@ export interface components {
             /** Format: int64 */
             votes?: number | null;
         };
+        /**
+         * @description The emoji a member can send (#524). An unknown one makes the frame invalid, so it is ignored.
+         * @enum {string}
+         */
+        Reaction: "heart" | "laugh" | "thumbs_up" | "fire" | "party" | "wow" | "shock" | "sad" | "angry";
         ReauthBody: {
             /** @description The account's current password. */
             password: string;
@@ -5228,6 +5233,10 @@ export interface components {
         } | {
             /** @enum {string} */
             t: "leave";
+        } | {
+            e: components["schemas"]["Reaction"];
+            /** @enum {string} */
+            t: "react";
         };
         /** @description A room with its members and recent activity. */
         RoomInfo: {
@@ -5293,6 +5302,13 @@ export interface components {
             entry: components["schemas"]["Activity"];
             /** @enum {string} */
             t: "activity";
+        } | {
+            e: components["schemas"]["Reaction"];
+            /** @description The sender's member id. */
+            from: string;
+            name: string;
+            /** @enum {string} */
+            t: "reaction";
         } | {
             reason: components["schemas"]["EndReason"];
             /** @enum {string} */

@@ -58,6 +58,18 @@ export interface Activity {
 
 export type EndReason = "kicked" | "closed" | "access" | "restart";
 
+/** The emoji a member can send (#524), in the order the clients show them. */
+export const REACTIONS = ["heart", "laugh", "thumbs_up", "fire", "party", "wow", "shock", "sad", "angry"] as const;
+export type ReactionKind = (typeof REACTIONS)[number];
+
+/** A reaction as the server sends it to every member, the sender included. */
+export interface Reaction {
+  /** The sender's member id. */
+  from: MemberId;
+  name: string;
+  e: ReactionKind;
+}
+
 /** Client → server. */
 export type ClientMessage =
   | { t: "ping"; c: number }
@@ -74,7 +86,9 @@ export type ClientMessage =
    * This connection leaves on purpose (Leave room, closing the player), sent right before the socket
    * closes. A socket that closes without it counts as dropped: the room waits 5 minutes for it (#418).
    */
-  | { t: "leave" };
+  | { t: "leave" }
+  /** An emoji for everyone in the room (#524). At most 5 in 2 s per member; the server drops the rest. */
+  | { t: "react"; e: ReactionKind };
 
 /** Server → client. */
 export type ServerMessage =
@@ -83,9 +97,10 @@ export type ServerMessage =
   | { t: "state"; room: Room }
   | { t: "members"; members: Member[] }
   | { t: "activity"; entry: Activity }
+  | ({ t: "reaction" } & Reaction)
   | { t: "ended"; reason: EndReason };
 
-const SERVER_TYPES = ["hello", "pong", "state", "members", "activity", "ended"];
+const SERVER_TYPES = ["hello", "pong", "state", "members", "activity", "reaction", "ended"];
 
 /** Parse one text frame; `undefined` for anything that isn't a known server message. */
 export function parseServerMessage(text: string): ServerMessage | undefined {

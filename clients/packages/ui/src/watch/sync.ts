@@ -1,8 +1,9 @@
 import type { PlayerAdapter } from "../player";
 import { ClockOffset, realTimers, type Timers } from "./clock";
 import {
-  encodeClientMessage, parseServerMessage, roomTarget,
-  type Activity, type ClientMessage, type EndReason, type Member, type MemberId, type Room, type SkipKind,
+  REACTIONS, encodeClientMessage, parseServerMessage, roomTarget,
+  type Activity, type ClientMessage, type EndReason, type Member, type MemberId, type Reaction, type ReactionKind,
+  type Room, type SkipKind,
 } from "./protocol";
 import { RoomGoneError, type RoomConnect, type RoomConnection } from "./socket";
 
@@ -90,6 +91,8 @@ export interface RoomSyncEvents {
   title: Room;
   /** The room ended for this player. The player keeps playing alone. */
   ended: EndReason;
+  /** Someone's emoji (#524): a balloon. This player's own come from `react()` at once, not from the echo. */
+  reaction: Reaction;
 }
 
 export interface RoomSyncOptions {
@@ -108,6 +111,9 @@ export interface RoomSyncOptions {
 }
 
 const ACTIVITY_KEEP = 50;
+/** Reactions this player may send in any `REACTION_WINDOW_MS`: the server's limit (#524). */
+export const REACTIONS_PER_WINDOW = 5;
+export const REACTION_WINDOW_MS = 2000;
 /** A self-caused play/pause event arrives within this. */
 const SELF_EVENT_MS = 1000;
 /** A seek that never settles stops blocking the drift loop after this. */
@@ -160,6 +166,7 @@ export class RoomSync {
   private you?: MemberId;
   private members: Member[] = [];
   private activity: Activity[] = [];
+  private reacted: number[] = [];
   private ended?: EndReason;
   private notifiedFile?: number;
 
@@ -337,6 +344,23 @@ export class RoomSync {
     this.send({ t: "next" });
   }
 
+  /**
+   * Send an emoji to everyone in the room (#524). It is shown here at once (the `reaction` event),
+   * and the server's echo of it is skipped. False when not connected or over the limit (5 in 2 s,
+   * as on the server), so nothing shows here that the others won't see.
+   */
+  react(e: ReactionKind): boolean {
+    if (this.stopped || !this.conn || this.connection !== "open" || !this.you) return false;
+    const now = this.t.now();
+    this.reacted = this.reacted.filter((at) => now - at < REACTION_WINDOW_MS);
+    if (this.reacted.length >= REACTIONS_PER_WINDOW) return false;
+    this.reacted.push(now);
+    this.send({ t: "react", e });
+    const me = this.members.find((m) => m.id === this.you);
+    this.emit("reaction", { from: this.you, name: me?.name ?? "", e });
+    return true;
+  }
+
   /** End a wait for buffering members; they catch up by themselves. */
   playWithout(): void {
     this.send({ t: "play_without" });
@@ -468,6 +492,11 @@ export class RoomSync {
         this.activity = this.activity.concat([m.entry]).slice(-ACTIVITY_KEEP);
         this.emit("activity", m.entry);
         this.changed();
+        return;
+      case "reaction":
+        // our own was shown when it was sent; an emoji this client doesn't know is skipped
+        if (m.from === this.you || (REACTIONS as readonly string[]).indexOf(m.e) < 0) return;
+        this.emit("reaction", { from: m.from, name: m.name, e: m.e });
         return;
       case "ended":
         this.end(m.reason);
