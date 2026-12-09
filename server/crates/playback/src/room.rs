@@ -335,6 +335,10 @@ impl Room {
     pub fn member_ids(&self) -> Vec<MemberId> {
         self.members.iter().map(|m| m.id.clone()).collect()
     }
+    /// A member's name (reactions, #524).
+    pub fn member_name(&self, id: &str) -> Option<String> {
+        self.member(id).map(|m| m.name.clone())
+    }
     /// The account behind a member.
     pub fn member_user(&self, id: &str) -> Option<i64> {
         self.member(id).map(|m| m.user_id)

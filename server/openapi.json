@@ -16102,6 +16102,21 @@
           }
         }
       },
+      "Reaction": {
+        "type": "string",
+        "description": "The emoji a member can send (#524). An unknown one makes the frame invalid, so it is ignored.",
+        "enum": [
+          "heart",
+          "laugh",
+          "thumbs_up",
+          "fire",
+          "party",
+          "wow",
+          "shock",
+          "sad",
+          "angry"
+        ]
+      },
       "ReauthBody": {
         "type": "object",
         "required": [
@@ -16640,6 +16655,25 @@
                 ]
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "An emoji for everyone in the room, the sender included (#524). Not stored.",
+            "required": [
+              "e",
+              "t"
+            ],
+            "properties": {
+              "e": {
+                "$ref": "#/components/schemas/Reaction"
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "react"
+                ]
+              }
+            }
           }
         ],
         "description": "Messages a client sends on the room socket."
@@ -16875,6 +16909,34 @@
                 "type": "string",
                 "enum": [
                   "activity"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A member's reaction (#524), to everyone in the room, the sender included.",
+            "required": [
+              "from",
+              "name",
+              "e",
+              "t"
+            ],
+            "properties": {
+              "e": {
+                "$ref": "#/components/schemas/Reaction"
+              },
+              "from": {
+                "type": "string",
+                "description": "The sender's member id."
+              },
+              "name": {
+                "type": "string"
+              },
+              "t": {
+                "type": "string",
+                "enum": [
+                  "reaction"
                 ]
               }
             }
