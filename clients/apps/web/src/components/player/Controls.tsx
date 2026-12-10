@@ -320,6 +320,8 @@ export function Transport(props: {
   autofocus?: boolean;
   /** The glyph while paused: the TV player uses `playDisc` (#143). */
   playIcon?: IconName;
+  /** The glyph while playing: the TV player uses `pauseDisc` (#532). */
+  pauseIcon?: IconName;
 }): JSX.Element {
   return (
     <div class="ptx" data-nav-group>
@@ -340,7 +342,7 @@ export function Transport(props: {
         aria-label={props.playing ? "Pause" : "Play"}
         onClick={() => props.onToggle()}
       >
-        <Icon name={props.playing ? "pause" : props.playIcon ?? "play"} />
+        <Icon name={props.playing ? props.pauseIcon ?? "pause" : props.playIcon ?? "play"} />
       </button>
       <Show when={props.onForward}>
         <button type="button" class="ptx__skip" aria-label={`Forward ${props.forward ?? 30} seconds`} onClick={() => props.onForward!()}>
