@@ -299,10 +299,10 @@ export function TvRows(props: TvRowsProps): JSX.Element {
       const c = current();
       if (c?.kind === "title") navigate(toPath(c.title.play_href));
     });
-    // Focus the page, unless the viewer is on the top bar's source switch (#434): the page reloaded
-    // under it, and focus comes down when they leave the bar.
+    // Focus the page, unless the viewer is on the top bar's source switch (#434) or a category page's
+    // genre bar (#544): the page reloaded under it, and focus comes down when they leave the bar.
     const raf = requestAnimationFrame(() => {
-      if (!document.activeElement?.closest(".topsrc")) focusElement(frame, { smooth: false });
+      if (!document.activeElement?.closest(".topsrc, .catbar")) focusElement(frame, { smooth: false });
     });
     onCleanup(() => {
       cancelAnimationFrame(raf);

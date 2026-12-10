@@ -1252,6 +1252,117 @@ html[data-input="key"] .ftiles .ftile:focus {
   background: var(--accent);
 }
 
+/* ---------- Genre bar on a category page (#544) ---------- */
+/* Desktop and TV: in the top bar in place of the name, as wide as the logo leaves it. Phones: the page
+   header, pinned while the rows scroll. */
+.topbar.has-cats .topbar__side--start {
+  flex: 1 1 auto;
+}
+.topbar.has-cats .topbar__side--end {
+  flex: none;
+  padding-left: 1.25rem;
+}
+.catbar {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.catbar__scroller {
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* Room for the focus pill; the negative margin keeps the first chip on the gutter. */
+  margin: 0 -0.5rem;
+  padding: 0.35rem 0.5rem;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 2.5rem), transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 2.5rem), transparent 100%);
+}
+.catbar__scroller::-webkit-scrollbar {
+  display: none;
+}
+.catbar__track {
+  display: flex;
+  align-items: center;
+}
+/* The fade covers the last chip's end: a little room after it. */
+.catbar__track::after {
+  content: "";
+  flex: 0 0 2rem;
+  height: 1px;
+}
+.catchip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 2.3rem;
+  padding: 0 1.05rem;
+  border: 1px solid rgba(var(--ink-rgb), 0.22);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font: 500 1rem/1 var(--font-body);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.catchip + .catchip,
+.catbar__sep + .catchip {
+  margin-left: 0.45rem;
+}
+/* The current category: a grey pill while key focus is elsewhere (like the current tab)… */
+.catchip[aria-current] {
+  border-color: transparent;
+  background: rgba(var(--ink-rgb), 0.24);
+  color: var(--ink);
+  font-weight: 600;
+}
+/* …and the white pill with a mouse or a finger, which have no focus to show. */
+html:not([data-input="key"]) .catchip[aria-current] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-light);
+}
+@media (hover: hover) {
+  .catchip:not([aria-current]):hover {
+    border-color: rgba(var(--ink-rgb), 0.45);
+    color: var(--ink);
+  }
+}
+html[data-input="key"] .catchip:focus {
+  outline: none;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-light);
+  box-shadow: none;
+}
+/* Genres, then the collections (Quick watch, Top rated, New on Reel). */
+.catbar__sep {
+  flex: none;
+  width: 0.3rem;
+  height: 0.3rem;
+  margin: 0 0.35rem 0 0.8rem;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+@media (max-width: 760px) {
+  html:not(.tv) .cathead--bar {
+    position: -webkit-sticky;
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--bg);
+  }
+  html:not(.tv) .cathead--bar .catbar {
+    margin-right: calc(-1 * var(--gutter));
+  }
+  html:not(.tv) .cathead--bar .catchip {
+    height: 2.5rem;
+    padding: 0 0.95rem;
+    font-size: 0.92rem;
+  }
+}
+
 /* ---------- Source switch on phones, empty source, reloading (#434) ---------- */
 /* Phones have no top bar: the three segments across the top of the Shows and Movies pages. */
 .phonesrc {

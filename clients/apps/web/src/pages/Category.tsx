@@ -11,7 +11,9 @@ import { feedSource, sourceChoice } from "../lib/sourceChoice";
 import { PhoneSourceSwitch, SourceEmpty, useSourceAvailability } from "../components/SourceChoice";
 import { usePageFocus } from "../lib/focus";
 import { ErrorState, SkeletonRow } from "../components/States";
-import { useTopBarTitle } from "../components/TopBar";
+import { useTopBarCategories, useTopBarTitle } from "../components/TopBar";
+import { CategoryBar } from "../components/next/CategoryBar";
+import { barChips, type BarChip } from "../lib/categoryBar";
 import { ScrollRows } from "../components/next/ScrollRows";
 import { TvRows } from "../components/next/TvRows";
 import "../styles/next.css";
@@ -39,6 +41,19 @@ export default function Category(props: { type?: FeedType }): JSX.Element {
     ([slug, t, src]) => feedApi.categoryRows(slug, t, null, src),
   );
   useTopBarTitle(() => page()?.label);
+  // The genre bar (#544): the tiles of this page's type and source, the current one marked. The list
+  // keeps its identity while only the current chip changes, so a switch doesn't rebuild the chips (and
+  // TV focus stays on the one the viewer is on).
+  const [tiles] = createResource(
+    () => [type(), source()] as const,
+    ([t, src]) => feedApi.categories(t, src).catch(() => []),
+  );
+  const chips = createMemo<BarChip[]>(
+    () => barChips(tiles.latest ?? [], { slug: params.slug, label: page.latest?.slug === params.slug ? page.latest.label : undefined }, type()),
+    [],
+    { equals: (a, b) => a.length === b.length && a.every((c, i) => c.slug === b[i]!.slug && c.label === b[i]!.label) },
+  );
+  useTopBarCategories(() => (chips().length ? { chips: chips(), current: params.slug } : undefined));
   const navigate = useNavigate();
   // Back to where the viewer came from (Home or the tab), or there when the page was opened directly.
   const goBack = () => (window.history.length > 1 ? window.history.back() : navigate(categoryHome(type())));
@@ -47,11 +62,14 @@ export default function Category(props: { type?: FeedType }): JSX.Element {
 
   return (
     <div class="nexthome nextcat" classList={{ "nexthome--tv": TV, "nexthome--src": !!kind() && !!available(), "is-reloading": page.loading && !!page() }} ref={el}>
-      <div class="cathead">
+      <div class="cathead" classList={{ "cathead--bar": chips().length > 0 }}>
         <button type="button" class="cathead__back" aria-label="Back" onClick={() => goBack()}>
           <Icon name="back" />
         </button>
-        <h1 class="cathead__title">{page()?.label ?? ""}</h1>
+        <Show when={chips().length} fallback={<h1 class="cathead__title">{page()?.label ?? ""}</h1>}>
+          <h1 class="vh">{page()?.label ?? ""}</h1>
+          <CategoryBar chips={chips()} current={params.slug} />
+        </Show>
       </div>
       <Show when={kind() && available() ? kind() : null}>
         {(k) => (
