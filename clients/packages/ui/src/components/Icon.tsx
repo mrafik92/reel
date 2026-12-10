@@ -18,6 +18,11 @@ const PATHS = {
   // triangle (6.5,4.75)–(6.5,19.25)–(20.1,12) is grown by 1.1 with round corners, as YouTube's are.
   playDisc: "M5.4 4.75V19.25A1.1 1.1 0 0 0 7.02 20.22L20.62 12.97A1.1 1.1 0 0 0 20.62 11.03L7.02 3.78A1.1 1.1 0 0 0 5.4 4.75Z",
   pause: "M7 4.5h3.5v15H7zM13.5 4.5H17v15h-3.5z",
+  // The TV player's Pause (#532): YouTube's pause bars (15.6 % of its disc wide, 12.5 % apart, 56 %
+  // tall, rounded), scaled ×0.742 to `playDisc`'s height so the glyph keeps its size when toggling.
+  // In the 40-unit disc: bars 4.64 wide, 3.71 apart, 16.7 tall, corner radius 1.48, centred.
+  pauseDisc:
+    "M6.99 3.65h1.68a1.48 1.48 0 0 1 1.48 1.48v13.74a1.48 1.48 0 0 1-1.48 1.48H6.99a1.48 1.48 0 0 1-1.48-1.48V5.13a1.48 1.48 0 0 1 1.48-1.48zM15.33 3.65h1.68a1.48 1.48 0 0 1 1.48 1.48v13.74a1.48 1.48 0 0 1-1.48 1.48h-1.68a1.48 1.48 0 0 1-1.48-1.48V5.13a1.48 1.48 0 0 1 1.48-1.48z",
   back: "M15 5l-7 7 7 7",
   forward: "M9 5l7 7-7 7",
   down: "M5 9l7 7 7-7",
@@ -86,7 +91,7 @@ const PATHS = {
 export type IconName = keyof typeof PATHS;
 
 export function Icon(props: { name: IconName; class?: string; size?: number | string; filled?: boolean; title?: string }): JSX.Element {
-  const filled = () => props.filled ?? (props.name === "play" || props.name === "playDisc" || props.name === "pause" || props.name === "next" || props.name === "stop");
+  const filled = () => props.filled ?? (props.name === "play" || props.name === "playDisc" || props.name === "pause" || props.name === "pauseDisc" || props.name === "next" || props.name === "stop");
   return (
     <svg
       class={"icon" + (props.class ? " " + props.class : "")}
