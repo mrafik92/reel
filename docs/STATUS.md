@@ -86,6 +86,10 @@ Google sign-in from **Reel Web for Android** ended with "That sign-in expired" o
 
 ## Built but not exercised for real (🧪)
 
+- **Auto-play next episode** (#535, A173): built, not deployed. A switch next to Next (on by default, per device) and an Up next card with a 10 s countdown at the credits. Unit tests for when the card starts; checked with Playwright in mock mode on desktop, 1920×1080 TV mode with the arrow keys and two phone sizes; the Chromium 68 guard passes. Not checked on the LG TV, a phone or the live server.
+
+- **Solid player icons** (#536, A174): built, not deployed. Every player glyph in the style of the TV Play/Pause, which desktop and phones now use too; solid Quality badge. Checked in the same Playwright runs; not on a real TV or phone.
+
 - **TV player: Episodes lists the episodes in the player** (#528, A172): deployed in `bdfa649`, not yet verified. The Episodes button opens a Quality-style panel with the season's episodes and season pills instead of the series page. Unit tests for the guide (ordering, specials last, a show without seasons, IPTV seasons, titles and time left). Checked with Playwright in mock mode at 1920×1080 TV with the arrow keys: library series (focus on the playing episode, Up to its season, Right + OK lists Season 3, OK on an episode plays it, Escape closes with playback paused as it was) and an IPTV series (12 episodes, OK plays S2 E2); desktop still opens the series page; the Chromium 68 guard passes. Not checked on the LG TV or the live server.
 
 - **Discover on TV moves like Home** (#504): Home's row engine and focus card on Discover in TV mode; OK opens the Discover menu. Checked with Playwright in mock mode at 1920×1080 with the arrow keys (OK OK opened the IPTV player, Escape returned to the focus card, Down moved to the next lane). Not yet on the LG TV.
