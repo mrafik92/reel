@@ -1975,6 +1975,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
               onBack={() => seekBy(-10)}
               onForward={() => seekBy(30)}
               playRef={(el) => (playBtn = el)}
+              playIcon={TV ? "playDisc" : undefined}
             />
 
             {/* Every item has a fixed width and Next sits in the same row, so nothing can slide under it (#264). */}
