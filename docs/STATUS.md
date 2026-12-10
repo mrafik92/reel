@@ -86,6 +86,8 @@ Google sign-in from **Reel Web for Android** ended with "That sign-in expired" o
 
 ## Built but not exercised for real (🧪)
 
+- **Genre bar on category pages** (#544, A176, epic #349): built, not deployed. Category pages show every category as a chip in the top bar (pinned header on phones), the current one marked, so the viewer switches genre in place; on TV the rows follow once focus rests on a chip. Unit tests for the chip list; checked with Playwright in mock mode on desktop, 1920×1080 TV mode with arrow keys and a 390 px phone, and by the Chromium 68 guard. Not checked on a TV or against the live server.
+
 - **Auto-play next episode** (#535, A173): deployed in `aa5585f`, not yet verified. A switch next to Next (on by default, per device) and an Up next card with a 10 s countdown at the credits. Unit tests for when the card starts; checked with Playwright in mock mode on desktop, 1920×1080 TV mode with the arrow keys and two phone sizes; the Chromium 68 guard passes. Not checked on the LG TV, a phone or the live server.
 
 - **Solid player icons** (#536, A174): deployed in `aa5585f`, not yet verified. Every player glyph in the style of the TV Play/Pause, which desktop and phones now use too; solid Quality badge. Checked in the same Playwright runs; not on a real TV or phone.

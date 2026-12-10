@@ -5,6 +5,7 @@ import { MOCK, NEXT, TV, href } from "../lib/mode";
 import { switchTab } from "../lib/typeTabs";
 import { AccountMenu, TopMenu } from "./AccountMenu";
 import { TopSourceSwitch, useSourceAvailability } from "./SourceChoice";
+import { CategoryBar, type CategoryBarProps } from "./next/CategoryBar";
 
 export interface TopBarTab {
   path: string;
@@ -36,6 +37,16 @@ export function useTopBarTitle(title: () => string | undefined): void {
   onCleanup(() => setBarTitle(undefined));
 }
 
+// A category page's genre bar (#544) in place of its name: the chips, with the name kept as the heading
+// for screen readers.
+const [barCats, setBarCats] = createSignal<CategoryBarProps | undefined>();
+
+/** Show a category page's genre bar in the top bar (with `useTopBarTitle`) while the caller is mounted. */
+export function useTopBarCategories(bar: () => CategoryBarProps | undefined): void {
+  createEffect(() => setBarCats(bar()));
+  onCleanup(() => setBarCats(undefined));
+}
+
 /**
  * The main navigation on desktop and TV (#353, A111): profile on the left, search and pill tabs in the
  * centre, the logo on the right. Phones use the bottom bar instead (CSS hides this one).
@@ -60,7 +71,7 @@ export function TopBar(props: TopBarProps): JSX.Element {
   return (
     <header
       class="topbar"
-      classList={{ "is-solid": !props.overHero || scrolled(), "has-title": !!barTitle() }}
+      classList={{ "is-solid": !props.overHero || scrolled(), "has-title": !!barTitle(), "has-cats": !!barTitle() && !!barCats()?.chips.length }}
       data-nav-group
       data-nav-fixed
       data-nav-top
@@ -78,7 +89,14 @@ export function TopBar(props: TopBarProps): JSX.Element {
                   <Icon name="back" />
                 </button>
               </Show>
-              <h1 class="topbar__title">{t()}</h1>
+              <Show when={barCats()?.chips.length ? barCats() : undefined} fallback={<h1 class="topbar__title">{t()}</h1>}>
+                {(c) => (
+                  <>
+                    <h1 class="vh">{t()}</h1>
+                    <CategoryBar chips={c().chips} current={c().current} />
+                  </>
+                )}
+              </Show>
             </>
           )}
         </Show>
