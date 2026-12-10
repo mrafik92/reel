@@ -13,7 +13,8 @@
  * - `data-nav-trap`      modal scope: while present, focus can't leave it.
  * - `data-nav-scroll="x"` horizontal scroller; focused children are kept in view.
  * - `data-nav-anchor`    vertical anchor (e.g. a row); on TV the page scrolls so the
- *                        anchor sits at `--nav-anchor-top` (default 30vh).
+ *                        anchor sits at `--nav-anchor-top` (default 30vh), or further when
+ *                        that leaves the focused element below the screen (#541).
  * - `data-nav-anchors`   on a `data-nav-scroll="y"` scroller: on TV its anchors place it the way
  *                        the page's anchors place the page (a page-sized pop-over, #173).
  * - `data-nav-lateral`   only enterable with left/right (side rails), so up/down in
@@ -34,7 +35,7 @@
 
 import { exitApp, onRemoteKey, type RemoteKeyEvent } from "./platform/keys";
 import { reelShell } from "./platform/detect";
-import { revealUp, showsFromTop } from "./navScroll";
+import { anchorScrollTop, revealUp, showsFromTop } from "./navScroll";
 
 export type Direction = "up" | "down" | "left" | "right";
 export type MediaKey = "playpause" | "play" | "pause" | "stop" | "ff" | "rw" | "next" | "prev";
@@ -487,15 +488,16 @@ function scrollIntoViewSmart(el: HTMLElement, smooth: boolean): void {
   if (isInFixedLayer(el)) return;
 
   const vh = window.innerHeight;
+  const margin = Math.min(vh * 0.18, 160);
   const anchor = el.closest<HTMLElement>("[data-nav-anchor]");
   if (anchor && tv) {
-    const ar = anchor.getBoundingClientRect();
-    const wanted = window.pageYOffset + ar.top - anchorTop(anchor, vh);
-    window.scrollTo({ top: Math.max(0, wanted), behavior });
+    // The anchor rests at its height unless that hides the focused element (#541, an anchor taller
+    // than the screen).
+    const top = anchorScrollTop(window.pageYOffset, vh, anchor.getBoundingClientRect(), el.getBoundingClientRect(), anchorTop(anchor, vh), margin);
+    window.scrollTo({ top, behavior });
     return;
   }
   const r = el.getBoundingClientRect();
-  const margin = Math.min(vh * 0.18, 160);
   // TV (#454): a stop on the first screen shows the page from its top, so what sits above it (a
   // header's heading, picture and text above its button) shows with it.
   if (tv && window.pageYOffset > 0 && showsFromTop(window.pageYOffset + r.bottom, vh, margin)) {
