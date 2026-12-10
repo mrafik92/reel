@@ -171,3 +171,39 @@ test("a reload that didn't change the bundle is not repeated within the guard", 
   await later.w.check();
   expect(later.reloads()).toBe(1);
 });
+
+// ---- #539: a page that came back on the player picks up the build on its next move -----------
+
+test("back on the player after a deploy: no reload there, then the next route change reloads", async () => {
+  const h = deployHost();
+  h.set({ busy: true }); // reopened on /play/42
+  h.w.resumed();
+  await h.w.check();
+  expect(h.w.stale()).toBe(true);
+  expect(h.reloads()).toBe(0);
+  h.tick(5_000);
+  h.w.input(); // presses on the player
+  expect(h.w.routed()).toBe(false); // still busy (another player route, Live TV)
+  h.tick(5_000);
+  h.set({ busy: false }); // Back to the title page
+  h.w.input();
+  expect(h.w.settle()).toBe(false); // the idle rule alone would wait a quiet minute
+  expect(h.w.routed()).toBe(true); // the route change loads the new build right away
+  expect(h.reloads()).toBe(1);
+  expect(h.w.routed()).toBe(false); // once
+});
+
+test("route changes do nothing without a new build, and respect the reload guard", async () => {
+  const same = deployHost({ index: built("/assets/index-old.js") });
+  await same.w.check();
+  expect(same.w.routed()).toBe(false);
+  expect(same.reloads()).toBe(0);
+
+  const store = new Map<string, string>([["reel.deployReloadAt", String(1_000_000 - 30_000)]]);
+  const h = deployHost({ store }); // reloaded 30 s ago and still on the old bundle (proxy cache)
+  h.set({ busy: true });
+  await h.w.check();
+  h.set({ busy: false });
+  expect(h.w.routed()).toBe(false);
+  expect(h.reloads()).toBe(0);
+});

@@ -22,6 +22,7 @@ import { InviteCards } from "../components/watch/InviteCard";
 import { JoinCodeDialog } from "../components/watch/JoinCodeDialog";
 import { PHONE_QUERY, POP_DEPTH, parseTitleParam, popDecision, popOf, titleParam, titlePath } from "../lib/titlePop";
 import { notePlace } from "../lib/navTrail";
+import { deployRouteChanged } from "../lib/staleBuild";
 import { restoreCast } from "../lib/casting";
 import { CastBar } from "../components/casting/CastBar";
 import "../styles/browse.css";
@@ -61,6 +62,8 @@ export function Shell(props: ParentProps): JSX.Element {
   const [joiningByCode, setJoiningByCode] = createSignal(false);
   // A tab in the bar, still lit under the sheet, moves on without closing it first.
   createEffect(on(() => loc.pathname, () => setMoreOpen(false), { defer: true }));
+  // #539: a page that learned of a new build while busy (back on the player) loads it on its next move.
+  createEffect(on(() => loc.pathname, () => deployRouteChanged(), { defer: true }));
 
   initTvNavigation({ tv: TV });
 

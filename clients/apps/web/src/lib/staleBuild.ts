@@ -41,7 +41,8 @@ export function installStaleBuildReload(w: Host = window): void {
 // a new look otherwise: `index.html` is served `no-cache`, so a reload is all it takes. The page
 // re-reads `index.html` when it comes back to the screen and every few minutes, and when the entry
 // bundle it names is not the one running, it reloads at a calm moment: never during playback, a
-// cast, a watch-together room, an admin form or while typing.
+// cast, a watch-together room, an admin form or while typing. A page that came back on a busy
+// route (the player) reloads on its next move to a route that isn't busy (#539).
 
 /** How often a visible page re-reads `index.html`. */
 export const DEPLOY_CHECK_MS = 5 * 60_000;
@@ -116,20 +117,24 @@ export function createDeployWatcher(h: DeployHost) {
     return shouldReload(h.now(), last, DEPLOY_GUARD_MS);
   };
 
-  /** Reload if a new build is known and now is a good moment. Returns true when it reloaded. */
-  const settle = (): boolean => {
-    if (done || !stale) return false;
-    const now = h.now();
-    const m: Moment = { stale, busy: h.busy(), hidden: h.hidden(), justResumed: resumedAt >= lastInput, idleMs: now - lastInput };
-    if (!reloadNow(m) || !guardOk()) return false;
+  const fire = (): true => {
     try {
-      h.storage?.setItem(DEPLOY_KEY, String(now));
+      h.storage?.setItem(DEPLOY_KEY, String(h.now()));
     } catch {
       // no storage: reload anyway, the new page runs the new entry so it won't fire again
     }
     done = true;
     h.reload();
     return true;
+  };
+
+  /** Reload if a new build is known and now is a good moment. Returns true when it reloaded. */
+  const settle = (): boolean => {
+    if (done || !stale) return false;
+    const now = h.now();
+    const m: Moment = { stale, busy: h.busy(), hidden: h.hidden(), justResumed: resumedAt >= lastInput, idleMs: now - lastInput };
+    if (!reloadNow(m) || !guardOk()) return false;
+    return fire();
   };
 
   return {
@@ -150,6 +155,15 @@ export function createDeployWatcher(h: DeployHost) {
       settle();
     },
     settle,
+    /**
+     * The page just moved to another route (#539). The screen changes anyway, so a known new build
+     * loads now, idle or not, unless the new route is busy too (Play from a title page). This is what
+     * catches a page that came back on the player: Back out of it lands on the new build.
+     */
+    routed(): boolean {
+      if (done || !stale || h.busy() || !guardOk()) return false;
+      return fire();
+    },
     input(): void {
       lastInput = h.now();
     },
@@ -182,6 +196,13 @@ function audibleVideo(doc: Document): boolean {
   return Array.prototype.some.call(doc.querySelectorAll("video, audio"), (v: HTMLMediaElement) => !v.paused && !v.ended && !v.muted);
 }
 
+let active: ReturnType<typeof createDeployWatcher> | null = null;
+
+/** Call on every route change (the Shell does): a page running an old build reloads into the new route (#539). */
+export function deployRouteChanged(): void {
+  active?.routed();
+}
+
 /** Watch for a new build. `onResume` is the app's "back on screen" signal (`lib/connection`). */
 export function installDeployReload(opts: { onResume: (fn: () => void) => void; hashRouting: boolean }): void {
   if (typeof window === "undefined" || !/^https?:$/.test(location.protocol)) return;
@@ -205,6 +226,7 @@ export function installDeployReload(opts: { onResume: (fn: () => void) => void; 
     reload: () => location.reload(),
   });
   if (!w.enabled) return;
+  active = w;
   for (const t of ["keydown", "pointerdown", "touchstart", "wheel"]) window.addEventListener(t, () => w.input(), { capture: true, passive: true });
   opts.onResume(() => {
     w.resumed();
