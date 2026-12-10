@@ -288,7 +288,7 @@ export function CtlButton(props: {
       disabled={props.disabled}
       onClick={() => props.onClick()}
     >
-      <Show when={props.badge} fallback={<Icon name={props.icon} />}>
+      <Show when={props.badge} fallback={<Icon name={props.icon} solid />}>
         <span class="ctl__badge">{props.badge}</span>
       </Show>
       <Show when={props.text}>
@@ -308,7 +308,35 @@ export function CtlButton(props: {
   );
 }
 
-/** −10 · play/pause · +30: the centred transport. */
+/**
+ * Auto-play the next episode (#535): a small YouTube-style switch whose knob carries a play glyph
+ * when on and a pause glyph when off. A stop in the row like the buttons around it (OK flips it).
+ */
+export function AutoplaySwitch(props: { on: boolean; onToggle: () => void; class?: string }): JSX.Element {
+  return (
+    <button
+      type="button"
+      role="switch"
+      class={"ctl ctl--switch" + (props.class ? " " + props.class : "")}
+      classList={{ "is-on": props.on }}
+      aria-checked={props.on}
+      aria-label="Auto-play next episode"
+      onClick={() => props.onToggle()}
+    >
+      <span class="ctl__switch" aria-hidden="true">
+        <span class="ctl__knob">
+          <Icon name={props.on ? "play" : "pause"} solid />
+        </span>
+      </span>
+      <span class="ctl__tip" aria-hidden="true">
+        Auto-play next episode
+        <small>{props.on ? "On" : "Off"}</small>
+      </span>
+    </button>
+  );
+}
+
+/** −10 · play/pause · +30: the centred transport, in the solid set (#536). */
 export function Transport(props: {
   playing: boolean;
   onToggle: () => void;
@@ -318,16 +346,12 @@ export function Transport(props: {
   forward?: number;
   playRef?: (el: HTMLButtonElement) => void;
   autofocus?: boolean;
-  /** The glyph while paused: the TV player uses `playDisc` (#143). */
-  playIcon?: IconName;
-  /** The glyph while playing: the TV player uses `pauseDisc` (#532). */
-  pauseIcon?: IconName;
 }): JSX.Element {
   return (
     <div class="ptx" data-nav-group>
       <Show when={props.onBack}>
         <button type="button" class="ptx__skip" aria-label={`Back ${props.back ?? 10} seconds`} onClick={() => props.onBack!()}>
-          <Icon name="replay" />
+          <Icon name="replay" solid />
           <span class="ptx__secs">{props.back ?? 10}</span>
           <span class="ctl__tip" aria-hidden="true">Back {props.back ?? 10}s</span>
         </button>
@@ -342,11 +366,11 @@ export function Transport(props: {
         aria-label={props.playing ? "Pause" : "Play"}
         onClick={() => props.onToggle()}
       >
-        <Icon name={props.playing ? props.pauseIcon ?? "pause" : props.playIcon ?? "play"} />
+        <Icon name={props.playing ? "pause" : "play"} solid />
       </button>
       <Show when={props.onForward}>
         <button type="button" class="ptx__skip" aria-label={`Forward ${props.forward ?? 30} seconds`} onClick={() => props.onForward!()}>
-          <Icon name="skip" />
+          <Icon name="skip" solid />
           <span class="ptx__secs">{props.forward ?? 30}</span>
           <span class="ctl__tip" aria-hidden="true">Forward {props.forward ?? 30}s</span>
         </button>
@@ -373,7 +397,7 @@ export function Volume(props: {
   return (
     <div class="pvol" classList={{ "is-unknown": props.value == null }}>
       <button type="button" class="ctl" aria-label={level() === 0 ? "Unmute" : "Mute"} onClick={() => props.onMute()}>
-        <Icon name={volumeIcon(level())} />
+        <Icon name={volumeIcon(level())} solid />
         <span class="ctl__tip" aria-hidden="true">{level() === 0 ? "Unmute" : "Mute"} (M)</span>
       </button>
       <div
@@ -430,7 +454,7 @@ export function Osd(props: { osd?: { icon?: IconName; text?: string; key: number
     <Show when={props.osd} keyed>
       {(o) => (
         <div class="posd" classList={{ "has-text": !!o.text }} aria-hidden="true">
-          <Show when={o.icon}><Icon name={o.icon!} /></Show>
+          <Show when={o.icon}><Icon name={o.icon!} solid /></Show>
           <Show when={o.text}><span>{o.text}</span></Show>
         </div>
       )}
