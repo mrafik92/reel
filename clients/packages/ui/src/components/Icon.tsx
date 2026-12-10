@@ -10,9 +10,13 @@ const PATHS = {
   live: "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8",
   // YouTube's player play triangle (36px grid: 13×16, box 0.5 right of centre), scaled ×15/16 about
   // the centre: box centre x ≈ 12.47, an optical shift for the triangle's left-heavy mass. No CSS
-  // nudges on top (#143), except the TV player's Play disc, which centres the triangle's mass
-  // (player.css).
+  // nudges on top (#143).
   play: "M6.375 4.5v15L18.5625 12z",
+  // The TV player's Play (#143): YouTube's triangle in its round play button, measured from the
+  // owner's screenshot. At the player's 0.6 icon-to-disc ratio the disc is 40 units across: the
+  // outline is 40 % × 42 % of it with its box 3.2 % right of the disc centre, like YouTube's. The
+  // triangle (6.5,4.75)–(6.5,19.25)–(20.1,12) is grown by 1.1 with round corners, as YouTube's are.
+  playDisc: "M5.4 4.75V19.25A1.1 1.1 0 0 0 7.02 20.22L20.62 12.97A1.1 1.1 0 0 0 20.62 11.03L7.02 3.78A1.1 1.1 0 0 0 5.4 4.75Z",
   pause: "M7 4.5h3.5v15H7zM13.5 4.5H17v15h-3.5z",
   back: "M15 5l-7 7 7 7",
   forward: "M9 5l7 7-7 7",
@@ -82,7 +86,7 @@ const PATHS = {
 export type IconName = keyof typeof PATHS;
 
 export function Icon(props: { name: IconName; class?: string; size?: number | string; filled?: boolean; title?: string }): JSX.Element {
-  const filled = () => props.filled ?? (props.name === "play" || props.name === "pause" || props.name === "next" || props.name === "stop");
+  const filled = () => props.filled ?? (props.name === "play" || props.name === "playDisc" || props.name === "pause" || props.name === "next" || props.name === "stop");
   return (
     <svg
       class={"icon" + (props.class ? " " + props.class : "")}
