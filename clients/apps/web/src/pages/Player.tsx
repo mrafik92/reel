@@ -28,7 +28,9 @@ import { isPhoneTv, phoneTvs } from "../lib/casting/phoneDlna";
 import { TV, href } from "../lib/mode";
 import { toast } from "../lib/toast";
 import { ErrorState } from "../components/States";
-import { CtlButton, Osd, Scrubber, Transport, Volume, useOsd, type ScrubberApi } from "../components/player/Controls";
+import { AutoplaySwitch, CtlButton, Osd, Scrubber, Transport, Volume, useOsd, type ScrubberApi } from "../components/player/Controls";
+import { UpNext } from "../components/player/UpNext";
+import { autoplayNext, setAutoplayNext, UP_NEXT_SECONDS, upNextAt } from "../lib/autoplay";
 import { playerHeading, volumeIcon } from "../lib/playerChrome";
 import { frameAt } from "../lib/trickplay";
 import { overlayStep, type OverlayEvent } from "../lib/playerOverlay";
@@ -279,6 +281,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
   const [volume, setVolume] = createSignal(readVolume());
   const [muted, setMuted] = createSignal(false);
   const [pipOk, setPipOk] = createSignal(false);
+  /** The picture reached its end (cleared by Play or a seek): the Up next card counts on (#535). */
+  const [ended, setEnded] = createSignal(false);
   let hideTimer: ReturnType<typeof setTimeout> | undefined;
   let tickTimer: ReturnType<typeof setInterval> | undefined;
   let adapter: PlayerAdapter | undefined;
@@ -293,7 +297,8 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     if (hideTimer) clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
       // TV: the reactions tray keeps the controls up until it closes itself (#524).
-      if (playing() && !picker() && scrub() == null && !info() && !quick() && !castSheet() && !speedSheet() && !qualitySheet() && !episodesSheet() && !roomPanel() && !startSheet() && !(TV && reactTray())) setVisible(false);
+      // The Up next card keeps them up too: it lives in the bottom bar (#535).
+      if (playing() && !picker() && scrub() == null && !info() && !quick() && !castSheet() && !speedSheet() && !qualitySheet() && !episodesSheet() && !roomPanel() && !startSheet() && !(TV && reactTray()) && !upNextShown()) setVisible(false);
     }, HIDE_AFTER);
   };
 
@@ -595,6 +600,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       a.on("buffered", (b) => setBuffered(b.endSec)),
       a.on("play", () => {
         setPlaying(true);
+        setEnded(false);
         overlay({ type: "play" });
         held = false;
         // Back from a long pause: make sure the server still has the session (a 404 reopens it).
@@ -618,6 +624,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       a.on("throughput", (t) => recordThroughput(t.kbps)),
       a.on("ended", () => {
         setPlaying(false);
+        setEnded(true);
         setVisible(true);
         report(true);
       }),
@@ -1079,6 +1086,7 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       if (r) r.sync.seek(t);
       else adapter.seek(t);
       setPos(t);
+      setEnded(false);
     }
     poke();
   };
@@ -1271,6 +1279,73 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
       } else seekTo(marker.end_s);
       if (playBtn) focusElement(playBtn, { smooth: false });
     }
+  };
+
+  // ---- auto-play the next episode (#535) ----
+  let upNextBtn: HTMLButtonElement | undefined;
+  /** Cancel stops this countdown; seeking back before the card starts it over. */
+  const [upNextCancelled, setUpNextCancelled] = createSignal(false);
+  const [upNextLeft, setUpNextLeft] = createSignal(UP_NEXT_SECONDS * 1000);
+  // A shared file plays on into the next episode by itself (`following`); a room has its own Next.
+  const autoplayable = () => !!nextEp() && !following && !room() && !cast() && !props.source;
+  const upNextFrom = createMemo(() => upNextAt(session()?.skip_markers, dur()));
+  const inUpNext = createMemo(() => {
+    const at = upNextFrom();
+    return at != null && (ended() || pos() >= at);
+  });
+  createEffect(() => {
+    if (!inUpNext()) setUpNextCancelled(false);
+  });
+  const upNextOn = createMemo(() => autoplayable() && autoplayNext() && inUpNext() && scrub() == null);
+  const upNextCounting = createMemo(() => upNextOn() && !upNextCancelled());
+  /** The card: counting down, or after Cancel once the episode has ended ("Play next"). */
+  const upNextShown = createMemo(() => upNextCounting() || (upNextOn() && ended()));
+  const playUpNext = () => {
+    if (!nextEp()) return;
+    // The credits can start before the ordinary watched threshold.
+    void api.setPlayed(props.item.id, true).catch(() => undefined);
+    playNext();
+  };
+  createEffect(() => {
+    if (!upNextCounting()) return setUpNextLeft(UP_NEXT_SECONDS * 1000);
+    let last = Date.now();
+    // Real seconds, paused with the picture (the episode's end counts as playing on).
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const step = now - last;
+      last = now;
+      if (!playing() && !ended()) return;
+      const left = upNextLeft() - step;
+      setUpNextLeft(left);
+      if (left <= 0) {
+        clearInterval(timer);
+        playUpNext();
+      }
+    }, 200);
+    onCleanup(() => clearInterval(timer));
+  });
+  createEffect(() => {
+    if (!upNextShown()) return;
+    poke();
+    if (!TV) return;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      // Like the skip cue: only take focus from "nowhere", Play or the skip button.
+      if (upNextBtn?.isConnected && (!active || active === document.body || active === playBtn || active === skipBtn || !active.isConnected)) {
+        focusElement(upNextBtn, { smooth: false });
+      }
+    });
+  });
+  const cancelUpNext = () => {
+    setUpNextCancelled(true);
+    if (playBtn) focusElement(playBtn, { smooth: false });
+    poke();
+  };
+  const toggleAutoplay = () => {
+    const on = !autoplayNext();
+    setAutoplayNext(on);
+    flash({ text: on ? "Auto-play on" : "Auto-play off" });
+    poke();
   };
 
   /** "C": subtitles off ↔ back on (last choice, else the first text track). */
@@ -1644,9 +1719,13 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
     onCleanup(offRoomKey);
     const offBack = onBack(() => {
       if (picker() || castSheet() || speedSheet() || qualitySheet() || episodesSheet() || roomPanel() || startSheet() || reactTray()) return false;
-      // Back peels one layer at a time: seek preview → info → controls → leave.
+      // Back peels one layer at a time: seek preview → Up next → info → controls → leave.
       if (scrubApi?.cancel()) {
         poke();
+        return true;
+      }
+      if (upNextCounting()) {
+        cancelUpNext();
         return true;
       }
       if (cast()) {
@@ -1911,6 +1990,10 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
                 {modeLabel()}
               </button>
             </Show>
+            {/* Phones held upright have no room for it in the bottom row (#535). */}
+            <Show when={!TV && autoplayable()}>
+              <AutoplaySwitch class="pc__autoplay pc__autoplay--top" on={autoplayNext()} onToggle={toggleAutoplay} />
+            </Show>
             {/* Phones have no room for it in the bottom row: it sits up here, like cast (#456). */}
             <Show when={!TV && titlePage()}>{titleButton("pc__titlepage--top")}</Show>
             {/* Phones have no room for it in the bottom row. Casting in a room is #390. */}
@@ -1928,7 +2011,21 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
 
         <div class="pc__bottom">
           {/* Stays mounted through the range (it fades with the controls) so remote focus survives. */}
-          <Show when={scrub() == null && skipMarker()}>
+          <Show when={upNextShown() && nextEp()}>
+            {(n) => (
+              <div class="pc__upnext">
+                <UpNext
+                  next={n()}
+                  left={upNextCounting() ? upNextLeft() : undefined}
+                  onPlay={playUpNext}
+                  onCancel={cancelUpNext}
+                  playRef={(el) => (upNextBtn = el)}
+                />
+              </div>
+            )}
+          </Show>
+          {/* With auto-play on, the Up next card takes over the credits' button (#535). */}
+          <Show when={scrub() == null && !(upNextShown() && skipMarker()?.kind === "credits") && skipMarker()}>
             {(marker) => {
               const next = () => (marker().kind === "credits" ? nextEp() : undefined);
               const text = () => (marker().kind === "intro" ? "Skip intro" : "Skip credits");
@@ -1975,12 +2072,13 @@ export function PlayerView(props: { item: ItemDetail; source?: PlaySource; start
               onBack={() => seekBy(-10)}
               onForward={() => seekBy(30)}
               playRef={(el) => (playBtn = el)}
-              playIcon={TV ? "playDisc" : undefined}
-              pauseIcon={TV ? "pauseDisc" : undefined}
             />
 
             {/* Every item has a fixed width and Next sits in the same row, so nothing can slide under it (#264). */}
             <div class="pc__side pc__side--end">
+              <Show when={autoplayable()}>
+                <AutoplaySwitch class="pc__autoplay" on={autoplayNext()} onToggle={toggleAutoplay} />
+              </Show>
               <Show when={nextEp()}>
                 {(n) => <CtlButton class="pc__next" icon="next" label={`Next: ${episodeCode(n())}`} onClick={playNext} />}
               </Show>

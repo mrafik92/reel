@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import { For, Show, type JSX } from "solid-js";
 
 /** Stroke icons on a 24px grid. Kept inline so the TV bundle has no icon font. */
 const PATHS = {
@@ -90,24 +90,141 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-export function Icon(props: { name: IconName; class?: string; size?: number | string; filled?: boolean; title?: string }): JSX.Element {
+/**
+ * The player's solid set (#536), in the style of the TV Play/Pause (#143, #532): YouTube-like
+ * filled shapes with round corners instead of thin outlines. Each glyph is a few parts on the same
+ * 24px grid: `f` is filled and traced with a round-joined stroke (`w`, default 1.6) so its corners
+ * come out round, `s` is a bold round-capped line (`w`, default 2.5), `e` is filled even-odd so
+ * inner shapes are cut out. Only the player (and the cast remote, which shares its controls) asks
+ * for these, with `solid`; everywhere else keeps the outline set.
+ */
+type Part = readonly ["f" | "s" | "e", string, number?];
+const circle = (cx: number, cy: number, r: number) => `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
+const SPEAKER: Part = ["f", "M4 9.6v4.8a.9.9 0 0 0 .9.9h3.2l4.7 3.9V4.8L8.1 8.7H4.9a.9.9 0 0 0-.9.9z"];
+const BUBBLE: Part = [
+  "e",
+  "M5 3.8h14a2.2 2.2 0 0 1 2.2 2.2v9.6a2.2 2.2 0 0 1-2.2 2.2h-6.4l-4.6 3.6v-3.6H5a2.2 2.2 0 0 1-2.2-2.2V6A2.2 2.2 0 0 1 5 3.8zM6.6 8.1a.9.9 0 0 0 0 1.8h4.2a.9.9 0 0 0 0-1.8zM13.7 8.1a.9.9 0 0 0 0 1.8h3.7a.9.9 0 0 0 0-1.8zM6.6 11.7a.9.9 0 0 0 0 1.8h2.2a.9.9 0 0 0 0-1.8zM11.7 11.7a.9.9 0 0 0 0 1.8h5.7a.9.9 0 0 0 0-1.8z",
+];
+const SOLID: Partial<Record<IconName, readonly Part[]>> = {
+  // Play and Pause are the TV's measured glyphs, now on every screen.
+  play: [["e", PATHS.playDisc]],
+  pause: [["e", PATHS.pauseDisc]],
+  playDisc: [["e", PATHS.playDisc]],
+  pauseDisc: [["e", PATHS.pauseDisc]],
+  // −10 / +30: the arc opens at the top-left (top-right), the arrowhead points into the gap, the
+  // number sits in the middle (`.ptx__secs`).
+  replay: [["s", "M11.4 4.4A7.6 7.6 0 1 1 4.4 12", 2.3], ["f", "M8.4 4.4 12 2.1v4.6z"]],
+  skip: [["s", "M12.6 4.4A7.6 7.6 0 1 0 19.6 12", 2.3], ["f", "M15.6 4.4 12 2.1v4.6z"]],
+  next: [["f", "M5.2 5.6v12.8L14.6 12z", 2.2], ["f", "M17.2 5.2h1.4v13.6h-1.4z", 1.8]],
+  back: [["s", "M14.5 5.5 8 12l6.5 6.5", 2.6]],
+  forward: [["s", "M9.5 5.5 16 12l-6.5 6.5", 2.6]],
+  list: [["s", "M4 6.5h16M4 12h16M4 17.5h7", 2.6], ["f", "M15 14.6v5.8l4.6-2.9z"]],
+  info: [
+    [
+      "e",
+      circle(12, 12, 9.5) +
+        "M12 6.4a1.35 1.35 0 1 0 0 2.7 1.35 1.35 0 0 0 0-2.7zM10.85 11a.6.6 0 0 1 .6-.6h1.1a.6.6 0 0 1 .6.6v6a.6.6 0 0 1-.6.6h-1.1a.6.6 0 0 1-.6-.6z",
+    ],
+  ],
+  tracks: [BUBBLE],
+  cc: [BUBBLE],
+  users: [
+    ["e", circle(9, 7.6, 3.7)],
+    ["f", "M2.8 19.4a6.2 6.2 0 0 1 12.4 0v.6H2.8z"],
+    ["e", circle(16.8, 8.4, 2.9)],
+    ["f", "M17.2 13.6a5.2 5.2 0 0 1 4.2 5.4v1h-3.6v-.6a7.6 7.6 0 0 0-2.1-5.4 5 5 0 0 1 1.5-.4z", 1.2],
+  ],
+  smile: [
+    [
+      "e",
+      circle(12, 12, 9.5) +
+        circle(9, 9.5, 1.4) +
+        circle(15, 9.5, 1.4) +
+        "M7.8 13.3h8.4a.6.6 0 0 1 .58.75 4.95 4.95 0 0 1-9.56 0 .6.6 0 0 1 .58-.75z",
+    ],
+  ],
+  speed: [["s", "M4.6 17.6A8.5 8.5 0 1 1 19.4 17.6", 2.4], ["s", "M12 14l4.2-4.6", 2.6], ["e", circle(12, 14, 2.3)]],
+  cast: [
+    ["s", "M3 8.2V6.2a2.2 2.2 0 0 1 2.2-2.2h13.6A2.2 2.2 0 0 1 21 6.2v11.6a2.2 2.2 0 0 1-2.2 2.2H14.6", 2.3],
+    ["s", "M3 12.6a7.4 7.4 0 0 1 7.4 7.4M3 16.4a3.6 3.6 0 0 1 3.6 3.6", 2.3],
+    ["f", "M3 19v1h1a1 1 0 0 0-1-1z", 2],
+  ],
+  airplay: [
+    ["s", "M7 17H5.2A2.2 2.2 0 0 1 3 14.8V6.2A2.2 2.2 0 0 1 5.2 4h13.6A2.2 2.2 0 0 1 21 6.2v8.6a2.2 2.2 0 0 1-2.2 2.2H17", 2.3],
+    ["f", "M12 14.6l4.2 5.2H7.8z", 1.8],
+  ],
+  flag: [["s", "M5.5 21V4.2"], ["f", "M5.5 4.2h12.4l-3 4.3 3 4.3H5.5z", 1.8]],
+  pip: [
+    ["s", "M3 6.7a2.2 2.2 0 0 1 2.2-2.2h13.6A2.2 2.2 0 0 1 21 6.7v10.6a2.2 2.2 0 0 1-2.2 2.2H5.2A2.2 2.2 0 0 1 3 17.3z", 2.3],
+    ["f", "M12.6 12.2h5v3.8h-5z"],
+  ],
+  fullscreen: [["s", "M4 9V5.6A1.6 1.6 0 0 1 5.6 4H9M15 4h3.4A1.6 1.6 0 0 1 20 5.6V9M20 15v3.4a1.6 1.6 0 0 1-1.6 1.6H15M9 20H5.6A1.6 1.6 0 0 1 4 18.4V15", 2.6]],
+  quality: [
+    ["s", "M3 7.2A2.2 2.2 0 0 1 5.2 5h13.6A2.2 2.2 0 0 1 21 7.2v9.6a2.2 2.2 0 0 1-2.2 2.2H5.2A2.2 2.2 0 0 1 3 16.8z", 2.3],
+    ["s", "M7.5 9.5v5M7.5 12h3M10.5 9.5v5M13.6 9.5h1.3a2.5 2.5 0 0 1 0 5h-1.3z", 2.1],
+  ],
+  volume: [SPEAKER, ["s", "M16.4 9.4a3.7 3.7 0 0 1 0 5.2", 2.3]],
+  volumeHigh: [SPEAKER, ["s", "M16.4 9.4a3.7 3.7 0 0 1 0 5.2M19.1 6.7a7.5 7.5 0 0 1 0 10.6", 2.3]],
+  audio: [SPEAKER, ["s", "M16.4 9.4a3.7 3.7 0 0 1 0 5.2M19.1 6.7a7.5 7.5 0 0 1 0 10.6", 2.3]],
+  mute: [SPEAKER, ["s", "M16.4 9.6l4.8 4.8M21.2 9.6l-4.8 4.8", 2.4]],
+};
+
+export function Icon(props: {
+  name: IconName;
+  class?: string;
+  size?: number | string;
+  filled?: boolean;
+  title?: string;
+  /** The player's solid set (#536); names without a solid glyph fall back to the outline one. */
+  solid?: boolean;
+}): JSX.Element {
+  const parts = () => (props.solid ? SOLID[props.name] : undefined);
   const filled = () => props.filled ?? (props.name === "play" || props.name === "playDisc" || props.name === "pause" || props.name === "pauseDisc" || props.name === "next" || props.name === "stop");
+  const a11y = () => ({ "aria-hidden": props.title ? undefined : ("true" as const), role: props.title ? ("img" as const) : undefined });
   return (
-    <svg
-      class={"icon" + (props.class ? " " + props.class : "")}
-      viewBox="0 0 24 24"
-      width={props.size ?? "1em"}
-      height={props.size ?? "1em"}
-      fill={filled() ? "currentColor" : "none"}
-      stroke="currentColor"
-      stroke-width={filled() ? 0 : 2}
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden={props.title ? undefined : "true"}
-      role={props.title ? "img" : undefined}
+    <Show
+      when={parts()}
+      fallback={
+        <svg
+          class={"icon" + (props.class ? " " + props.class : "")}
+          viewBox="0 0 24 24"
+          width={props.size ?? "1em"}
+          height={props.size ?? "1em"}
+          fill={filled() ? "currentColor" : "none"}
+          stroke="currentColor"
+          stroke-width={filled() ? 0 : 2}
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          {...a11y()}
+        >
+          {props.title && <title>{props.title}</title>}
+          <path d={PATHS[props.name]} />
+        </svg>
+      }
     >
-      {props.title && <title>{props.title}</title>}
-      <path d={PATHS[props.name]} />
-    </svg>
+      {(list) => (
+        <svg
+          class={"icon icon--solid" + (props.class ? " " + props.class : "")}
+          viewBox="0 0 24 24"
+          width={props.size ?? "1em"}
+          height={props.size ?? "1em"}
+          fill="currentColor"
+          {...a11y()}
+        >
+          {props.title && <title>{props.title}</title>}
+          <For each={list()}>
+            {([kind, d, w]) =>
+              kind === "s" ? (
+                <path d={d} fill="none" stroke="currentColor" stroke-width={w ?? 2.5} stroke-linecap="round" stroke-linejoin="round" />
+              ) : kind === "f" ? (
+                <path d={d} stroke="currentColor" stroke-width={w ?? 1.6} stroke-linejoin="round" />
+              ) : (
+                <path d={d} fill-rule="evenodd" />
+              )
+            }
+          </For>
+        </svg>
+      )}
+    </Show>
   );
 }

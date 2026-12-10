@@ -164,9 +164,11 @@ html[data-input="key"] .pc__mode:focus {
   color: var(--on-light);
   text-shadow: none;
 }
-/* Cast, and Episodes / Details (#456), move up here on phones (see Sizes). */
+/* Cast, and Episodes / Details (#456), move up here on phones (see Sizes); the auto-play
+   switch (#535) too, on phones held upright. */
 .pc__meta .pc__cast--top,
-.pc__meta .pc__titlepage--top {
+.pc__meta .pc__titlepage--top,
+.pc__meta .pc__autoplay--top {
   display: none;
 }
 
@@ -365,7 +367,8 @@ html[data-input="key"] .pscrub__bar:focus .pscrub__thumb,
   -webkit-tap-highlight-color: transparent;
   transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform 220ms var(--ease-out), box-shadow var(--t-fast) var(--ease);
 }
-/* Outline glyphs a touch lighter than the app's 2px, so they sit quietly on a picture. */
+/* The player draws the solid set (#536); a glyph without a solid version keeps its outline, a
+   touch lighter than the app's 2px. */
 .ptx__skip .icon[fill="none"],
 .ctl .icon[fill="none"] {
   stroke-width: 1.75;
@@ -384,7 +387,7 @@ html[data-input="key"] .pscrub__bar:focus .pscrub__thumb,
   left: 0;
   right: 0;
   margin-top: -0.28rem;
-  font: 700 0.6rem/0.6rem var(--font-body);
+  font: 800 0.6rem/0.6rem var(--font-body);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -436,15 +439,21 @@ html[data-input="key"] .pscrub__bar:focus .pscrub__thumb,
 .ctl.has-badge {
   width: 4rem;
 }
+/* A solid badge, like the solid glyphs around it (#536): the glyph colour behind dark words. */
 .ctl__badge {
   display: block;
   height: 1.3rem;
-  padding: 0 0.36rem;
-  border: 0.094rem solid currentColor;
+  padding: 0 0.4rem;
   border-radius: var(--radius-s);
-  font: 700 0.6875rem/1.1rem var(--font-body);
-  letter-spacing: 0.03em;
+  background: var(--ink);
+  color: var(--on-light);
+  font: 800 0.6875rem/1.3rem var(--font-body);
+  letter-spacing: 0.02em;
   white-space: nowrap;
+}
+html[data-input="key"] .ctl:focus .ctl__badge {
+  background: var(--on-light);
+  color: var(--ink);
 }
 /* Words next to the icon: only where a rule below turns them on */
 .ctl__text {
@@ -860,9 +869,20 @@ html.tv .pc__bottom {
     justify-content: flex-start;
     margin-left: -0.675rem;
   }
+  html:not(.tv) .pc .ctl.ctl--switch {
+    width: 3.5rem;
+  }
+  /* The auto-play switch (#535) stays just left of Next */
+  html:not(.tv) .pc__side--end > .pc__autoplay {
+    order: 7;
+    margin-left: auto;
+  }
   html:not(.tv) .pc__next {
     order: 8;
     margin-left: auto;
+  }
+  html:not(.tv) .pc__autoplay ~ .pc__next {
+    margin-left: 0;
   }
   html:not(.tv) .pc__fs {
     order: 9;
@@ -874,6 +894,34 @@ html.tv .pc__bottom {
   /* No room in the row: Episodes / Details sits in the top bar, like cast (#456) */
   html:not(.tv) .pc__side--end > .pc__titlepage {
     display: none;
+  }
+}
+/* Phones: a compact Up next card (no still; the eyebrow counts) that clears the centred transport. */
+@media (max-width: 760px), (max-height: 500px) {
+  html:not(.tv) .upnext {
+    width: 17.5rem;
+    padding: 0.75rem 0.875rem;
+  }
+  html:not(.tv) .upnext__still {
+    display: none;
+  }
+  html:not(.tv) .upnext__btn {
+    white-space: nowrap;
+  }
+}
+/* Phones on their side: narrow enough to stay clear of +30 in the middle of the picture */
+@media (max-height: 500px) {
+  html:not(.tv) .upnext {
+    width: 14.5rem;
+  }
+}
+/* Phones held upright: no room left in the row, the auto-play switch joins them up top (#535). */
+@media (max-width: 520px) {
+  html:not(.tv) .pc__side--end > .pc__autoplay {
+    display: none;
+  }
+  html:not(.tv) .pc__meta .pc__autoplay--top {
+    display: inline-flex;
   }
 }
 /* Skip intro / credits (#23): a labelled pill above the timeline, at the right. It fades with the
@@ -899,6 +947,195 @@ html.tv .pc__bottom {
 }
 .pc .pc__skip-action .ctl__tip {
   display: none;
+}
+
+/* ---------- Auto-play next episode (#535) ------------------------------------------------ */
+/* The switch: a track with a knob that carries play (on) or pause (off), like YouTube's. */
+.ctl.ctl--switch {
+  width: 3.5rem;
+}
+.ctl__switch {
+  position: relative;
+  display: block;
+  width: 2.25rem;
+  height: 0.875rem;
+  border-radius: 999px;
+  background: rgba(var(--ink-rgb), 0.35);
+  transition: background-color var(--t-fast) var(--ease);
+}
+.ctl__knob {
+  position: absolute;
+  top: 50%;
+  left: -0.125rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: -0.625rem;
+  border-radius: 50%;
+  background: rgba(var(--ink-rgb), 0.78);
+  color: var(--on-light);
+  font-size: 0.75rem;
+  box-shadow: 0 0.06rem 0.2rem rgba(0, 0, 0, 0.5);
+  transition: left 200ms var(--ease-out), background-color var(--t-fast) var(--ease);
+}
+.ctl--switch.is-on .ctl__switch {
+  background: rgba(var(--ink-rgb), 0.55);
+}
+.ctl--switch.is-on .ctl__knob {
+  left: 1.125rem;
+  background: var(--ink);
+}
+html[data-input="key"] .ctl--switch:focus .ctl__switch {
+  background: rgba(0, 0, 0, 0.25);
+}
+html[data-input="key"] .ctl--switch:focus .ctl__knob {
+  background: var(--on-light);
+  color: var(--ink);
+}
+
+/* The Up next card sits over the timeline's right end, where the skip button goes. */
+.pc__upnext {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 0.75rem;
+}
+.upnext {
+  display: flex;
+  width: 26rem;
+  max-width: 100%;
+  padding: 0.875rem;
+  border-radius: 1rem;
+  background: rgba(18, 18, 20, 0.86);
+  box-shadow: 0 0.6rem 2.4rem rgba(0, 0, 0, 0.5);
+  color: var(--ink);
+  pointer-events: auto;
+  animation: upnext-in 320ms var(--ease-out);
+}
+@keyframes upnext-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem);
+  }
+}
+.upnext__still {
+  position: relative;
+  flex: none;
+  width: 9.375rem;
+  height: 5.27rem;
+  margin-right: 0.875rem;
+  overflow: hidden;
+  border-radius: 0.625rem;
+  background: linear-gradient(135deg, #2b3440, #14181e);
+}
+.upnext__still img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.upnext__ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2.875rem;
+  height: 2.875rem;
+  margin: -1.4375rem 0 0 -1.4375rem;
+}
+.upnext__track {
+  fill: rgba(0, 0, 0, 0.45);
+  stroke: rgba(var(--ink-rgb), 0.3);
+  stroke-width: 3;
+}
+.upnext__left {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 200ms linear;
+}
+.upnext__glyph {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: -0.625rem 0 0 -0.625rem;
+}
+.upnext__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.upnext__eyebrow {
+  margin: 0;
+  color: rgba(var(--ink-rgb), 0.62);
+  font: 600 0.75rem/1.2 var(--font-body);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.upnext__count {
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.upnext__title {
+  margin: 0.2rem 0 0;
+  overflow: hidden;
+  font: 700 1rem/1.3 var(--font-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.upnext__actions {
+  display: flex;
+  margin-top: auto;
+  padding-top: 0.6rem;
+}
+.upnext__btn {
+  display: inline-flex;
+  align-items: center;
+  height: 2.125rem;
+  padding: 0 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(var(--ink-rgb), 0.14);
+  color: var(--ink);
+  font: 700 0.875rem/1 var(--font-body);
+  cursor: pointer;
+  outline: none;
+  transition: background-color var(--t-fast) var(--ease), transform 220ms var(--ease-out), box-shadow var(--t-fast) var(--ease);
+}
+.upnext__btn + .upnext__btn {
+  margin-left: 0.5rem;
+}
+.upnext__btn .icon {
+  width: 1rem;
+  height: 1rem;
+  margin-right: 0.45rem;
+}
+.upnext__btn--play {
+  background: var(--ink);
+  color: var(--on-light);
+}
+.upnext__btn:hover {
+  background: rgba(var(--ink-rgb), 0.24);
+}
+.upnext__btn--play:hover {
+  background: rgba(var(--ink-rgb), 0.86);
+}
+html[data-input="key"] .upnext__btn:focus {
+  background: var(--ink);
+  color: var(--on-light);
+  box-shadow: 0 0 0 0.19rem rgba(18, 18, 20, 0.86), 0 0 0 0.375rem var(--ink);
+}
+html.tv .upnext__btn:focus {
+  transform: scale(1.06);
+}
+@media (prefers-reduced-motion: reduce) {
+  .upnext {
+    animation: none;
+  }
 }
 
 /* ---------- Episode list (#528): the Quality pop panel, a little wider for titles ---------- */
