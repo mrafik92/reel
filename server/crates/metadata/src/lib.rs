@@ -6,6 +6,7 @@ pub mod enricher;
 pub mod fetch;
 pub mod images;
 pub mod matcher;
+pub mod missing_details;
 pub mod nfo;
 pub mod tmdb;
 pub mod tmdb_episodes;
