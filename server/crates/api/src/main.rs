@@ -84,7 +84,11 @@ async fn main() -> anyhow::Result<()> {
             Enricher::local()
         }
     };
+    let has_tmdb = enricher.has_tmdb();
     let queue = EnrichQueue::spawn(pool, Arc::new(enricher), Some(state.requests.clone()));
+    if has_tmdb {
+        queue.spawn_retry();
+    }
     state = state.with_metadata(queue);
     if state.auth.needs_setup().await? {
         tracing::warn!(

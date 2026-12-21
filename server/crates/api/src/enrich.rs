@@ -8,6 +8,7 @@
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
 use async_trait::async_trait;
@@ -16,6 +17,9 @@ use reel_requests::RequestsService;
 use reel_scanner::MetadataProvider;
 use sqlx::SqlitePool;
 use tokio::sync::mpsc;
+
+/// How often shows with missing episode details are looked for.
+const RETRY_EVERY: Duration = Duration::from_secs(30 * 60);
 
 pub struct EnrichQueue {
     pool: SqlitePool,
@@ -63,6 +67,38 @@ impl EnrichQueue {
         Arc::new(Self { pool, tx, pending })
     }
 
+    /// Queue every show whose episodes missed their details (#548). Returns how many were due.
+    pub async fn retry_missing(&self) -> reel_metadata::Result<usize> {
+        let due = reel_metadata::missing_details::due_shows(&self.pool).await?;
+        for &id in &due {
+            self.push(id);
+        }
+        Ok(due.len())
+    }
+
+    /// Run [`Self::retry_missing`] shortly after start-up, then every [`RETRY_EVERY`].
+    pub fn spawn_retry(self: &Arc<Self>) {
+        let queue = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            loop {
+                match queue.retry_missing().await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!(shows = n, "episodes without details: asking again"),
+                    Err(e) => tracing::warn!("cannot look for missing episode details: {e}"),
+                }
+                tokio::time::sleep(RETRY_EVERY).await;
+            }
+        });
+    }
+
+    /// Queue a movie/show unless it is already waiting.
+    fn push(&self, root: i64) {
+        if self.pending.lock().unwrap().insert(root) {
+            let _ = self.tx.send(root);
+        }
+    }
+
     /// Walk up to the movie/show that owns `item_id`.
     async fn root_of(&self, mut id: i64) -> Result<Option<i64>, sqlx::Error> {
         for _ in 0..4 {
@@ -86,10 +122,7 @@ impl EnrichQueue {
 impl MetadataProvider for EnrichQueue {
     async fn enrich(&self, item_id: i64) -> reel_core::Result<()> {
         if let Some(root) = self.root_of(item_id).await? {
-            let fresh = self.pending.lock().unwrap().insert(root);
-            if fresh {
-                let _ = self.tx.send(root);
-            }
+            self.push(root);
         }
         Ok(())
     }

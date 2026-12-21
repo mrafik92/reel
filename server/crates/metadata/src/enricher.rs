@@ -206,6 +206,9 @@ impl Enricher {
     }
 
     async fn enrich_show(&self, pool: &SqlitePool, item: Item) -> Result<()> {
+        let started = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
         let eps: Vec<(String,)> = sqlx::query_as(
             "SELECT f.path FROM media_files f JOIN media_items e ON e.id = f.item_id
              WHERE e.kind = 'episode' AND (e.parent_id = ?1
@@ -244,15 +247,26 @@ impl Enricher {
             (None, None) => None,
         };
         let details = match (tmdb_id, &self.client) {
-            (Some(id), Some(client)) => Some(client.tv(id).await?),
+            (Some(id), Some(client)) => match client.tv(id).await {
+                Ok(d) => Some(d),
+                Err(e) => {
+                    // Gone from TMDB: that is an answer, so it isn't asked again every half hour.
+                    if matches!(e, Error::Status(404)) {
+                        crate::missing_details::record(pool, item.id, started).await?;
+                    }
+                    return Err(e);
+                }
+            },
             _ => None,
         };
         let mut seasons = vec![];
+        let mut complete = self.client.is_some();
         if let (Some(id), Some(d), Some(client)) = (tmdb_id, &details, &self.client) {
             for s in &d.seasons {
                 match client.season(id, s.season_number).await {
                     Ok(sd) => seasons.push(sd),
                     Err(e) => {
+                        complete &= matches!(e, Error::Status(404));
                         tracing::warn!(tmdb_id = id, season = s.season_number, error = %e, "season fetch failed")
                     }
                 }
@@ -269,7 +283,11 @@ impl Enricher {
             seasons,
         )
         .await?;
-        apply_local_episodes(pool, item.id).await
+        apply_local_episodes(pool, item.id).await?;
+        if complete {
+            crate::missing_details::record(pool, item.id, started).await?;
+        }
+        Ok(())
     }
 }
 
