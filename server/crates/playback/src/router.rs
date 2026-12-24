@@ -21,6 +21,7 @@ impl IntoResponse for PlaybackError {
             PlaybackError::SessionNotFound => StatusCode::NOT_FOUND,
             PlaybackError::Invalid(_) => StatusCode::BAD_REQUEST,
             PlaybackError::GlobalLimit(_)
+            | PlaybackError::CpuLimit(_)
             | PlaybackError::UserLimit(_)
             | PlaybackError::UserStreamLimit(_)
             | PlaybackError::VariantRefused(_) => StatusCode::TOO_MANY_REQUESTS,

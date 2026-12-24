@@ -4224,6 +4224,16 @@ export interface components {
             /** @enum {string} */
             type: "qsv";
         } | {
+            /**
+             * @description Source codecs (`h264`, `hevc`, `vp9`, `av1`) whose decode on the card, with `scale_cuda`,
+             *     passed a startup test; every other codec is decoded on the CPU (#551).
+             */
+            cuda_decode?: string[];
+            /**
+             * @description `tonemap_opencl` passed a startup test on the card: HDR is tone-mapped there after a GPU
+             *     decode (#551).
+             */
+            opencl?: boolean;
             /** @enum {string} */
             type: "nvenc";
         } | {

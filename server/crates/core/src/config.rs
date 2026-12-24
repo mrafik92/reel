@@ -25,6 +25,9 @@ pub struct Config {
     pub web_dir: Option<PathBuf>,
     /// Max concurrent transcode sessions overall (default 3; 0 = unlimited).
     pub max_transcodes: usize,
+    /// Max concurrent video transcodes that decode or tone-map on the CPU, e.g. formats the GPU can't decode or
+    /// burned-in subtitles (`REEL_MAX_CPU_TRANSCODES`, default 0 = only `max_transcodes` applies).
+    pub max_cpu_transcodes: usize,
     /// Max concurrent transcode sessions per user (default 2; 0 = unlimited).
     pub max_user_transcodes: usize,
     /// Max concurrent playback sessions (library and VOD) overall, transcoded or not
@@ -153,6 +156,7 @@ impl Default for Config {
             tmdb_api_key: None,
             web_dir: None,
             max_transcodes: 3,
+            max_cpu_transcodes: 0,
             max_sessions: 32,
             max_user_transcodes: 2,
             ffmpeg_path: None,

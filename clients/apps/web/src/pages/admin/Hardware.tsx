@@ -23,6 +23,11 @@ const toneMapping = (h: HwAccel) =>
     ? "GPU (VA-API; OpenCL for HDR without mastering metadata)"
     : "GPU (VA-API); HDR without mastering metadata on the CPU";
 
+const CODECS: Record<string, string> = { h264: "H.264", hevc: "HEVC", vp9: "VP9", av1: "AV1" };
+/** Codecs an NVIDIA card decodes, as tested at startup; the CPU decodes the rest (#551). */
+const cudaDecode = (h: HwAccel) =>
+  ("cuda_decode" in h && h.cuda_decode ? h.cuda_decode : []).map((c) => CODECS[c] ?? c).join(", ");
+
 export default function Hardware(): JSX.Element {
   return (
     <>
@@ -61,6 +66,12 @@ function Transcoding(): JSX.Element {
                   <dd>{lowPower(h().selected) || "Not used"}</dd>
                   <dt>HDR tone-mapping</dt>
                   <dd>{toneMapping(h().selected)}</dd>
+                </Show>
+                <Show when={h().selected.type === "nvenc"}>
+                  <dt>GPU decoding</dt>
+                  <dd>{cudaDecode(h().selected) || "Not used"}</dd>
+                  <dt>HDR tone-mapping</dt>
+                  <dd>{"opencl" in h().selected && (h().selected as { opencl?: boolean }).opencl ? "GPU (OpenCL)" : "CPU"}</dd>
                 </Show>
                 <dt>ffmpeg hwaccels</dt>
                 <dd><For each={h().ffmpeg_hwaccels}>{(x) => <code>{x}</code>}</For></dd>

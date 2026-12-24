@@ -157,7 +157,17 @@ No GPU / macOS / Windows Docker Desktop: add the override so compose does not lo
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
 ```
-Debian's ffmpeg loads the NVENC libraries at runtime, so no image change is needed.
+Debian's ffmpeg loads the NVENC libraries at runtime, so no image change is needed. Remove the `/dev/dri` device and
+its `group_add` entries if the host has none.
+
+Films and shows are decoded, scaled and tone-mapped on the card too. `selected.cuda_decode` lists the codecs that
+passed a startup test (cards before the RTX 30 series have no AV1), and `selected.opencl: true` means HDR is
+tone-mapped there. Everything else is decoded on the CPU and still encoded on the card. Live TV only encodes on it.
+
+Each 4K HDR transcode takes about 0.93 GB of GPU memory, so memory can run out before speed does: an RTX 2070 SUPER
+(8 GB) held 6 streams of a 4K HDR film at 2.2× real time each and 7 at 1.9×; at 11 its memory was full. Set `REEL_MAX_TRANSCODES` accordingly, and
+`REEL_MAX_CPU_TRANSCODES` (part of that number) to what the CPU can take, because videos the card can't handle fall
+back to it.
 
 Limit concurrent transcodes with `REEL_MAX_TRANSCODES` / `REEL_MAX_USER_TRANSCODES` (or per user in
 the admin UI). Browsers that switch quality themselves get a multi-variant stream: the original plus

@@ -404,6 +404,10 @@ fn session_config(config: &reel_core::Config) -> SessionConfig {
     }
     c.max_global_transcodes = config.max_transcodes;
     c.max_user_transcodes = config.max_user_transcodes;
+    c.max_cpu_transcodes = config.max_cpu_transcodes;
+    // room for remuxes and subtitle extraction next to a full set of transcodes (#551)
+    c.max_ffmpeg_processes =
+        reel_playback::media::DEFAULT_MAX_FFMPEG_PROCESSES.max(config.max_transcodes + 3);
     c.variant_idle_timeout = std::time::Duration::from_secs(config.abr_variant_idle_secs.max(5));
     c
 }

@@ -22,7 +22,7 @@ async fn main() -> anyhow::Result<()> {
     log_proxy_trust(&config);
     let pool = db::connect(&config.database_path()).await?;
 
-    let hw = reel_playback::detect().await;
+    let hw = reel_playback::hwaccel::detect_for(&config.data_dir).await;
     tracing::info!(selected = hw.selected.name(), "hardware acceleration");
     let mut state = AppState::new(pool.clone(), config.clone()).with_hwaccel(hw);
     state.playback.spawn_reaper();

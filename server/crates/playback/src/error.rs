@@ -35,6 +35,9 @@ pub enum PlaybackError {
     SessionNotFound,
     #[error("global transcode limit reached ({0})")]
     GlobalLimit(usize),
+    /// Too many transcodes that need the CPU (#551).
+    #[error("the server's limit of CPU transcodes ({0}) is reached")]
+    CpuLimit(usize),
     #[error("per-user transcode limit reached ({0})")]
     UserLimit(usize),
     #[error("per-user stream limit reached ({0})")]
