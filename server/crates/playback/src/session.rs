@@ -105,6 +105,10 @@ pub struct SessionConfig {
     pub max_global_transcodes: usize,
     /// Max concurrent (audio-)transcode sessions per user; 0 = unlimited.
     pub max_user_transcodes: usize,
+    /// Max concurrent video transcodes that decode or tone-map on the CPU (software encodes, codecs
+    /// the GPU can't decode, burned-in subtitles, fallbacks), within `max_global_transcodes`; 0 = unlimited
+    /// (#551).
+    pub max_cpu_transcodes: usize,
     /// How long a segment request waits for ffmpeg to produce the file.
     pub segment_wait_timeout: Duration,
     /// A request at most this many segments beyond ffmpeg's head waits instead of restarting.
@@ -160,6 +164,7 @@ impl SessionConfig {
             reaper_interval: Duration::from_secs(5),
             max_global_transcodes: 0,
             max_user_transcodes: 0,
+            max_cpu_transcodes: 0,
             segment_wait_timeout: Duration::from_secs(20),
             lookahead_segments: 3,
             ffprobe_path: "ffprobe".into(),
@@ -271,6 +276,9 @@ struct Variant {
     hw: Mutex<HwAccel>,
     /// The current (or next) run decodes in software and uploads the frames (#316).
     sw_decode: AtomicBool,
+    /// Holds one of [`SessionConfig::max_cpu_transcodes`]: its run re-encodes video that the CPU
+    /// decodes or tone-maps.
+    on_cpu: AtomicBool,
     /// Where the current run tone-maps, if it does (#449).
     tonemap: Mutex<Option<ffmpeg::Tonemap>>,
     last_req: AtomicU32,
@@ -324,6 +332,7 @@ impl Variant {
             dir,
             hw: Mutex::new(hw),
             sw_decode: AtomicBool::new(sw_decode),
+            on_cpu: AtomicBool::new(false),
             tonemap: Mutex::new(None),
             last_req: AtomicU32::new(0),
             epoch: std::sync::atomic::AtomicU64::new(0),
@@ -499,7 +508,19 @@ fn failed_step(
     tonemap: Option<ffmpeg::Tonemap>,
     log: &str,
 ) -> &'static str {
-    let log = log.to_ascii_lowercase();
+    let mut log = log.to_ascii_lowercase();
+    if matches!(cur, HwAccel::Nvenc { .. }) {
+        // the frames never reached the filters: whatever else the log says, the decode failed
+        if hw_decoded && log.contains("failed setup for format cuda") {
+            return crate::hwaccel::CUDA_HW_DECODE;
+        }
+        // opening an OpenCL device always warns about missing Intel extensions (#551)
+        log = log
+            .split(" | ")
+            .filter(|l| !l.contains("cl_intel") && !l.contains("qsv to opencl"))
+            .collect::<Vec<_>>()
+            .join(" | ");
+    }
     match tonemap {
         Some(ffmpeg::Tonemap::Vaapi) if log.contains("tonemap_vaapi") => {
             return crate::hwaccel::VAAPI_TONEMAP;
@@ -518,6 +539,16 @@ fn failed_step(
         Some(step) if hw_decoded => step,
         _ => cur.name(),
     }
+}
+
+/// NVIDIA ran out of GPU memory or encoder sessions: too many streams at once, not a broken step, so
+/// it never counts towards skipping the step for every file (#551).
+fn gpu_exhausted(hw: &HwAccel, log: &str) -> bool {
+    let log = log.to_ascii_lowercase();
+    matches!(hw, HwAccel::Nvenc { .. })
+        && ["out of memory", "out_of_memory", "cannot allocate memory"]
+            .iter()
+            .any(|m| log.contains(m))
 }
 
 /// Most files remembered with failed hardware steps; the oldest are forgotten first.
@@ -558,8 +589,12 @@ impl Degradation {
                 self.files.push((file, vec![step.to_string()]));
             }
         }
-        // a missing-metadata failure belongs to the file, never to the GPU
-        if step == crate::hwaccel::VAAPI_TONEMAP || self.global.iter().any(|x| x == step) {
+        // a missing-metadata failure belongs to the file, never to the GPU; so does an NVIDIA decode
+        // (the startup test already told which codecs the card decodes)
+        if step == crate::hwaccel::VAAPI_TONEMAP
+            || step == crate::hwaccel::CUDA_HW_DECODE
+            || self.global.iter().any(|x| x == step)
+        {
             return false;
         }
         let failed_on = self
@@ -718,7 +753,28 @@ impl SessionManager {
         }
         p.paused = false;
         v.admitted.store(false, Ordering::SeqCst);
+        v.on_cpu.store(false, Ordering::SeqCst);
         v.permit.lock().unwrap().take();
+    }
+
+    /// Take (or give back) a CPU transcode slot for the run about to start (#551). The sessions lock
+    /// makes the check and the claim one step.
+    fn claim_cpu(&self, v: &Variant, on_cpu: bool) -> Result<(), PlaybackError> {
+        let max = self.cfg.max_cpu_transcodes;
+        let map = self.sessions.lock().unwrap();
+        if on_cpu && max > 0 {
+            let others = map
+                .values()
+                .flat_map(|s| s.variants.iter())
+                .filter(|o| !std::ptr::eq(o.as_ref(), v) && o.on_cpu.load(Ordering::SeqCst))
+                .count();
+            if others >= max {
+                v.on_cpu.store(false, Ordering::SeqCst);
+                return Err(PlaybackError::CpuLimit(max));
+            }
+        }
+        v.on_cpu.store(on_cpu, Ordering::SeqCst);
+        Ok(())
     }
 
     /// `(per-user, global)` transcode caps for a user whose own limit is `user_max`
@@ -1937,24 +1993,26 @@ impl SessionManager {
                             && !v.have_started(&s.plan, p.start_segment)
                     }) {
                         let tonemap = *v.tonemap.lock().unwrap();
-                        let step = failed_step(&cur, codec, p.hw_decoded, tonemap, &v.log.tail(10));
-                        let global = self.degraded.lock().unwrap().record(
-                            s.file.id,
-                            step,
-                            self.cfg.hw_degrade_files,
-                        );
+                        let log = v.log.tail(10);
+                        let step = failed_step(&cur, codec, p.hw_decoded, tonemap, &log);
+                        let threshold = if gpu_exhausted(&cur, &log) {
+                            usize::MAX
+                        } else {
+                            self.cfg.hw_degrade_files
+                        };
+                        let global = self
+                            .degraded
+                            .lock()
+                            .unwrap()
+                            .record(s.file.id, step, threshold);
                         let (next, next_sw, next_skip_vaapi) = self.hw_plan_for_file(s.file.id);
                         // where the next run tone-maps (as ffmpeg::tonemapper picks it)
                         let next_tm = tonemap.map(|_| {
-                            if next_sw || !matches!(next, HwAccel::Vaapi { .. }) {
-                                ffmpeg::Tonemap::Cpu
-                            } else if !next_skip_vaapi {
-                                ffmpeg::Tonemap::Vaapi
-                            } else if next.opencl() {
-                                ffmpeg::Tonemap::OpenCl
-                            } else {
-                                ffmpeg::Tonemap::Cpu
-                            }
+                            ffmpeg::pick_tonemapper(
+                                &next,
+                                p.hw_decoded && !next_sw,
+                                next_skip_vaapi,
+                            )
                         });
                         tracing::warn!(
                             session = %id,
@@ -2119,6 +2177,23 @@ impl SessionManager {
             out_dir: dir,
         };
         p.hw_decoded = ffmpeg::decodes_in_hardware(&params);
+        // tone-mapping on the CPU is as heavy as decoding there
+        let on_cpu = v.encodes_video()
+            && (!p.hw_decoded || ffmpeg::tonemapper(&params) == Some(ffmpeg::Tonemap::Cpu));
+        if let Err(e) = self.claim_cpu(v, on_cpu) {
+            s.events.push(
+                EventLevel::Warn,
+                "variant_refused",
+                Some(&v.id),
+                format!("Couldn't start: {e}"),
+            );
+            if !s.adaptive {
+                return Err(e);
+            }
+            // the player keeps another variant
+            self.release_variant(v, p).await;
+            return Err(PlaybackError::VariantRefused(e.to_string()));
+        }
         *v.tonemap.lock().unwrap() = ffmpeg::tonemapper(&params);
         let mut steps = ffmpeg::describe_pipeline(&params, s.src_size);
         mark_fallbacks(&mut steps, &self.hw, &hw, sw, skip_vaapi_tonemap);
@@ -2155,7 +2230,14 @@ impl SessionManager {
             ffmpeg::build_args(&params)
         };
         // `-progress` (global option, first): speed and fps for the debug snapshot (#450)
-        let mut child = Command::new(&self.cfg.ffmpeg_path)
+        let mut cmd = Command::new(&self.cfg.ffmpeg_path);
+        if matches!(hw, HwAccel::Nvenc { .. }) {
+            cmd.env(
+                crate::hwaccel::NVIDIA_CACHE_ENV,
+                crate::hwaccel::nvidia_cache_dir(&self.cfg.data_dir),
+            );
+        }
+        let mut child = cmd
             .args(["-progress", "pipe:1"])
             .args(&args)
             .stdin(Stdio::null())
@@ -3226,7 +3308,71 @@ mod tests {
             device: "/d".into(),
         };
         assert_eq!(step(&qsv, "h264", true), QSV_HW_DECODE);
-        assert_eq!(step(&HwAccel::Nvenc, "h264", true), "nvenc");
+        assert_eq!(step(&HwAccel::nvenc(), "h264", true), "nvenc");
+        let nv = nvidia();
+        assert_eq!(step(&nv, "h264", true), crate::hwaccel::CUDA_HW_DECODE);
+        assert_eq!(step(&nv, "h264", false), "nvenc");
+        assert_eq!(
+            failed_step(
+                &nv,
+                "h264",
+                true,
+                Some(ffmpeg::Tonemap::OpenCl),
+                "[Parsed_tonemap_opencl_5 @ 0x1] Failed to enqueue kernel: -5."
+            ),
+            crate::hwaccel::OPENCL_TONEMAP
+        );
+    }
+
+    #[test]
+    fn an_nvidia_failure_is_not_blamed_on_opencl_by_its_device_warning() {
+        // seen on an RTX 2070 SUPER with its memory full: every OpenCL run starts with this warning
+        const WARN: &str = "[AVHWDeviceContext @ 0x1] The cl_intel_va_api_media_sharing extension is required for QSV to OpenCL mapping. | [AVHWDeviceContext @ 0x1] QSV to OpenCL mapping not usable.";
+        let nv = nvidia();
+        let cl = Some(ffmpeg::Tonemap::OpenCl);
+        let decode = format!(
+            "{WARN} | [hevc @ 0x2] Failed setup for format cuda: hwaccel initialisation returned error. | Error reinitializing filters!"
+        );
+        assert_eq!(
+            failed_step(&nv, "h264", true, cl, &decode),
+            crate::hwaccel::CUDA_HW_DECODE
+        );
+        let encoder =
+            format!("{WARN} | [h264_nvenc @ 0x3] OpenEncodeSessionEx failed: out of memory (10)");
+        assert_eq!(failed_step(&nv, "h264", false, cl, &encoder), "nvenc");
+        let kernel =
+            format!("{WARN} | [Parsed_tonemap_opencl_5 @ 0x1] Failed to enqueue kernel: -5.");
+        assert_eq!(
+            failed_step(&nv, "h264", true, cl, &kernel),
+            crate::hwaccel::OPENCL_TONEMAP
+        );
+    }
+
+    fn nvidia() -> HwAccel {
+        HwAccel::Nvenc {
+            cuda_decode: vec!["h264".into(), "hevc".into()],
+            opencl: true,
+        }
+    }
+
+    #[test]
+    fn a_failed_nvidia_decode_stays_with_the_file() {
+        let step = crate::hwaccel::CUDA_HW_DECODE;
+        let mut d = Degradation::default();
+        for f in 0..5 {
+            assert!(!d.record(f, step, 2));
+        }
+        assert!(sw_decode(&nvidia(), &d.steps(1)));
+        assert!(!sw_decode(&nvidia(), &d.steps(99)));
+    }
+
+    #[test]
+    fn full_gpu_memory_is_not_a_broken_step() {
+        let oom = "decoder->cvdl->cuvidCreateDecoder(&decoder->decoder, params) failed -> CUDA_ERROR_OUT_OF_MEMORY: out of memory";
+        assert!(gpu_exhausted(&nvidia(), oom));
+        assert!(!gpu_exhausted(&nvidia(), "Function not implemented"));
+        // other backends keep their rule (#316)
+        assert!(!gpu_exhausted(&HwAccel::vaapi("/d"), oom));
     }
 
     #[test]

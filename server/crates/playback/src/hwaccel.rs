@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
@@ -18,6 +19,21 @@ pub const VAAPI_HW_DECODE: &str = "vaapi-decode";
 
 /// [`VAAPI_HW_DECODE`] for QSV.
 pub const QSV_HW_DECODE: &str = "qsv-decode";
+
+/// Where the NVIDIA driver keeps the GPU code it compiles for `scale_cuda` and `tonemap_opencl`.
+/// Its default is in the home directory, which the container can't write to, and compiling again
+/// costs every ffmpeg start about 3.5 s (#551). Used by both.
+pub const NVIDIA_CACHE_ENV: &str = "CUDA_CACHE_PATH";
+
+/// The NVIDIA code cache inside Reel's data directory (a few MB).
+pub fn nvidia_cache_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("gpu-cache")
+}
+
+/// [`VAAPI_HW_DECODE`] for NVIDIA (#551). Never recorded for every file: which codecs the card decodes
+/// is tested at startup, so a later failure belongs to the file or to a moment without free GPU
+/// memory.
+pub const CUDA_HW_DECODE: &str = "cuda-decode";
 
 /// Name under which a failed `tonemap_vaapi` is recorded for a file: its frames carry no mastering
 /// display metadata, which the filter requires (#449). Never recorded for every file: it is a
@@ -67,12 +83,41 @@ pub enum HwAccel {
     Qsv {
         device: String,
     },
-    Nvenc,
+    Nvenc {
+        /// Source codecs (`h264`, `hevc`, `vp9`, `av1`) whose decode on the card, with `scale_cuda`,
+        /// passed a startup test; every other codec is decoded on the CPU (#551).
+        #[serde(default)]
+        cuda_decode: Vec<String>,
+        /// `tonemap_opencl` passed a startup test on the card: HDR is tone-mapped there after a GPU
+        /// decode (#551).
+        #[serde(default)]
+        opencl: bool,
+    },
     VideoToolbox,
     Software,
 }
 
 impl HwAccel {
+    /// NVENC that only encodes: decoding, scaling and tone-mapping stay on the CPU.
+    pub fn nvenc() -> Self {
+        HwAccel::Nvenc {
+            cuda_decode: Vec::new(),
+            opencl: false,
+        }
+    }
+
+    /// Whether an NVIDIA card decodes this source (#551). H.264 only up to 8 bits: no card before
+    /// the RTX 50 series decodes 10-bit H.264.
+    pub fn cuda_decodes(&self, codec: Option<&str>, bit_depth: Option<i64>) -> bool {
+        match (self, codec) {
+            (HwAccel::Nvenc { cuda_decode, .. }, Some(codec)) => {
+                cuda_decode.iter().any(|c| c == codec)
+                    && !(codec == "h264" && bit_depth.is_some_and(|b| b > 8))
+            }
+            _ => false,
+        }
+    }
+
     /// VAAPI on `device` with the regular (non-low-power) encoders.
     pub fn vaapi(device: impl Into<String>) -> Self {
         HwAccel::Vaapi {
@@ -82,9 +127,12 @@ impl HwAccel {
         }
     }
 
-    /// Whether OpenCL tone-mapping passed the startup test (VAAPI only).
+    /// Whether OpenCL tone-mapping passed the startup test (VAAPI and NVENC only).
     pub fn opencl(&self) -> bool {
-        matches!(self, HwAccel::Vaapi { opencl: true, .. })
+        matches!(
+            self,
+            HwAccel::Vaapi { opencl: true, .. } | HwAccel::Nvenc { opencl: true, .. }
+        )
     }
 
     /// The same backend without OpenCL tone-mapping (`None`: it has none to switch off).
@@ -97,6 +145,13 @@ impl HwAccel {
             } => Some(HwAccel::Vaapi {
                 device: device.clone(),
                 low_power: *low_power,
+                opencl: false,
+            }),
+            HwAccel::Nvenc {
+                cuda_decode,
+                opencl: true,
+            } => Some(HwAccel::Nvenc {
+                cuda_decode: cuda_decode.clone(),
                 opencl: false,
             }),
             _ => None,
@@ -133,6 +188,7 @@ impl HwAccel {
         match self {
             HwAccel::Vaapi { .. } => Some(VAAPI_HW_DECODE),
             HwAccel::Qsv { .. } => Some(QSV_HW_DECODE),
+            HwAccel::Nvenc { cuda_decode, .. } if !cuda_decode.is_empty() => Some(CUDA_HW_DECODE),
             _ => None,
         }
     }
@@ -143,7 +199,7 @@ impl HwAccel {
         match (codec, self) {
             ("hevc", HwAccel::Vaapi { .. }) => "hevc_vaapi",
             ("hevc", HwAccel::Qsv { .. }) => "hevc_qsv",
-            ("hevc", HwAccel::Nvenc) => "hevc_nvenc",
+            ("hevc", HwAccel::Nvenc { .. }) => "hevc_nvenc",
             ("hevc", HwAccel::VideoToolbox) => "hevc_videotoolbox",
             (_, hw) => hw.h264_encoder(),
         }
@@ -163,7 +219,7 @@ impl HwAccel {
         match self {
             HwAccel::Vaapi { .. } => "vaapi",
             HwAccel::Qsv { .. } => "qsv",
-            HwAccel::Nvenc => "nvenc",
+            HwAccel::Nvenc { .. } => "nvenc",
             HwAccel::VideoToolbox => "videotoolbox",
             HwAccel::Software => "software",
         }
@@ -173,7 +229,7 @@ impl HwAccel {
         match self {
             HwAccel::Vaapi { .. } => "h264_vaapi",
             HwAccel::Qsv { .. } => "h264_qsv",
-            HwAccel::Nvenc => "h264_nvenc",
+            HwAccel::Nvenc { .. } => "h264_nvenc",
             HwAccel::VideoToolbox => "h264_videotoolbox",
             HwAccel::Software => "libx264",
         }
@@ -266,6 +322,101 @@ pub const OPENCL_FILTERS: [&str; 2] = ["hwmap", "tonemap_opencl"];
 /// mastering peak. Without it the filter reads the peak from the frame's metadata, and frames with
 /// none (#449) are taken to peak at 10 000 nits, which comes out too dark.
 pub const OPENCL_TONEMAP_PEAK: u32 = 10;
+
+/// OpenCL on the NVIDIA card. The platform is picked by vendor: the image also ships Intel's OpenCL
+/// runtime, so platform 0 isn't always NVIDIA's.
+pub const CUDA_OPENCL_DEVICE: &str = "opencl=ocl:.0,platform_vendor=NVIDIA Corporation";
+
+/// `tonemap_opencl` for the NVIDIA card, from P010 to NV12 frames in system memory (#551): ffmpeg
+/// can't share frames between CUDA and OpenCL. The input colours are pinned instead of trusting the
+/// frame tags (as in #410); `transfer` is `smpte2084` or `arib-std-b67`.
+pub fn cuda_opencl_tonemap_chain(transfer: &str) -> [String; 5] {
+    [
+        format!("setparams=color_primaries=bt2020:color_trc={transfer}:colorspace=bt2020nc"),
+        "hwupload".into(),
+        format!(
+            "tonemap_opencl=tonemap=hable:desat=0:peak={OPENCL_TONEMAP_PEAK}:format=nv12:p=bt709:t=bt709:m=bt709:r=tv"
+        ),
+        "hwdownload".into(),
+        "format=nv12".into(),
+    ]
+}
+
+/// One-frame 256×256 samples (codec, ffmpeg demuxer, base64) for the NVIDIA decode test; the HEVC one
+/// is Main 10.
+const CUDA_SAMPLES: [(&str, &str, &str); 4] = [
+    ("h264", "h264", include_str!("probe/h264.b64")),
+    ("hevc", "hevc", include_str!("probe/hevc.b64")),
+    ("vp9", "ivf", include_str!("probe/vp9.b64")),
+    ("av1", "ivf", include_str!("probe/av1.b64")),
+];
+
+/// Arguments for the startup test of one codec on an NVIDIA card: decode, scale and encode a frame
+/// without leaving the GPU, as real sessions do.
+pub fn cuda_test_args(format: &str, sample_b64: &str) -> Vec<String> {
+    [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-hwaccel",
+        "cuda",
+        "-hwaccel_output_format",
+        "cuda",
+        "-threads",
+        "1",
+        "-f",
+        format,
+        "-i",
+        &format!("data:application/octet-stream;base64,{}", sample_b64.trim()),
+        "-vf",
+        "scale_cuda=w=256:h=256:format=nv12",
+        "-frames:v",
+        "1",
+        "-c:v",
+        "h264_nvenc",
+        "-f",
+        "null",
+        "-",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// Arguments for the startup test of the OpenCL tone-map on an NVIDIA card.
+pub fn cuda_opencl_test_args() -> Vec<String> {
+    let vf = format!(
+        "format=p010le,{}",
+        cuda_opencl_tonemap_chain("smpte2084").join(",")
+    );
+    [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-init_hw_device",
+        CUDA_OPENCL_DEVICE,
+        "-filter_hw_device",
+        "ocl",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=gray:s=256x256:d=0.2:r=10",
+        "-vf",
+        &vf,
+        "-frames:v",
+        "1",
+        "-c:v",
+        "h264_nvenc",
+        "-f",
+        "null",
+        "-",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
 
 /// `tonemap_opencl` and the VAAPI ↔ OpenCL mappings around it, from VAAPI P010 frames to VAAPI
 /// NV12 frames: the frames stay on the GPU (#449).
@@ -378,10 +529,22 @@ async fn run(ffmpeg: &str, args: &[&str]) -> Option<String> {
 }
 
 async fn test_encode(ffmpeg: &str, args: Vec<String>) -> Result<(), String> {
+    test_encode_cached(ffmpeg, args, None).await
+}
+
+/// [`test_encode`] with the NVIDIA code cache in `cache` ([`NVIDIA_CACHE_ENV`]).
+async fn test_encode_cached(
+    ffmpeg: &str,
+    args: Vec<String>,
+    cache: Option<&Path>,
+) -> Result<(), String> {
+    let mut cmd = Command::new(ffmpeg);
+    if let Some(dir) = cache {
+        cmd.env(NVIDIA_CACHE_ENV, dir);
+    }
     let out = tokio::time::timeout(
         Duration::from_secs(20),
-        Command::new(ffmpeg)
-            .args(args)
+        cmd.args(args)
             .stdin(Stdio::null())
             .kill_on_drop(true)
             .output(),
@@ -404,7 +567,12 @@ async fn test_encode(ffmpeg: &str, args: Vec<String>) -> Result<(), String> {
 /// Probe ffmpeg for usable hardware encoders; falls back to software.
 ///
 /// Preference order: VideoToolbox, NVENC, VAAPI, QSV, software.
-pub async fn detect_with(ffmpeg: &str, vaapi_device: &str) -> HwAccelStatus {
+/// `data_dir` holds the NVIDIA code cache, shared with playback ([`nvidia_cache_dir`]).
+pub async fn detect_with(
+    ffmpeg: &str,
+    vaapi_device: &str,
+    data_dir: Option<&Path>,
+) -> HwAccelStatus {
     let mut status = HwAccelStatus::software();
     let Some(hw_out) = run(ffmpeg, &["-hide_banner", "-hwaccels"]).await else {
         status.notes.push("ffmpeg not runnable".into());
@@ -422,7 +590,7 @@ pub async fn detect_with(ffmpeg: &str, vaapi_device: &str) -> HwAccelStatus {
 
     let candidates = [
         HwAccel::VideoToolbox,
-        HwAccel::Nvenc,
+        HwAccel::nvenc(),
         HwAccel::vaapi(vaapi_device),
         HwAccel::Qsv {
             device: vaapi_device.to_string(),
@@ -433,7 +601,7 @@ pub async fn detect_with(ffmpeg: &str, vaapi_device: &str) -> HwAccelStatus {
             continue;
         }
         if matches!(c, HwAccel::Vaapi { .. } | HwAccel::Qsv { .. })
-            && !std::path::Path::new(vaapi_device).exists()
+            && !Path::new(vaapi_device).exists()
         {
             status
                 .notes
@@ -453,6 +621,9 @@ pub async fn detect_with(ffmpeg: &str, vaapi_device: &str) -> HwAccelStatus {
                             low_power,
                             opencl,
                         }
+                    }
+                    HwAccel::Nvenc { .. } => {
+                        probe_nvidia(ffmpeg, &filters, data_dir, &mut status.notes).await
                     }
                     c => c,
                 };
@@ -526,6 +697,47 @@ async fn probe_opencl(
     }
 }
 
+/// Test what an NVIDIA card does besides encoding (#551): decoding per codec, and the OpenCL
+/// tone-map (`REEL_OPENCL_TONEMAP=0` skips that one). Each result is noted.
+async fn probe_nvidia(
+    ffmpeg: &str,
+    filters: &HashSet<String>,
+    data_dir: Option<&Path>,
+    notes: &mut Vec<String>,
+) -> HwAccel {
+    let cache = data_dir.map(nvidia_cache_dir);
+    let cache = cache.as_deref();
+    let mut cuda_decode = Vec::new();
+    if filters.contains("scale_cuda") {
+        for (codec, format, sample) in CUDA_SAMPLES {
+            match test_encode_cached(ffmpeg, cuda_test_args(format, sample), cache).await {
+                Ok(()) => cuda_decode.push(codec.to_string()),
+                Err(e) => notes.push(format!("nvenc: no GPU decoding of {codec}: {e}")),
+            }
+        }
+    } else {
+        notes.push("nvenc: GPU decoding unavailable: ffmpeg has no scale_cuda filter".into());
+    }
+    let mut opencl = false;
+    if cuda_decode.is_empty() {
+        // tone-mapping on the card only follows a GPU decode
+    } else if std::env::var("REEL_OPENCL_TONEMAP").is_ok_and(|v| low_power_disabled(&v)) {
+        notes.push("nvenc: OpenCL tone-mapping disabled (REEL_OPENCL_TONEMAP)".into());
+    } else {
+        match test_encode_cached(ffmpeg, cuda_opencl_test_args(), cache).await {
+            Ok(()) => {
+                opencl = true;
+                notes.push("nvenc: OpenCL tone-mapping available".into());
+            }
+            Err(e) => notes.push(format!("nvenc: OpenCL tone-mapping unavailable: {e}")),
+        }
+    }
+    HwAccel::Nvenc {
+        cuda_decode,
+        opencl,
+    }
+}
+
 /// `REEL_VAAPI_LOW_POWER` / `REEL_OPENCL_TONEMAP` values that switch the feature off.
 pub fn low_power_disabled(v: &str) -> bool {
     matches!(
@@ -536,7 +748,12 @@ pub fn low_power_disabled(v: &str) -> bool {
 
 /// Detect using `ffmpeg` from `PATH` and the default VAAPI render node.
 pub async fn detect() -> HwAccelStatus {
-    detect_with("ffmpeg", DEFAULT_VAAPI_DEVICE).await
+    detect_with("ffmpeg", DEFAULT_VAAPI_DEVICE, None).await
+}
+
+/// [`detect`] for a server whose data directory is `data_dir`.
+pub async fn detect_for(data_dir: &Path) -> HwAccelStatus {
+    detect_with("ffmpeg", DEFAULT_VAAPI_DEVICE, Some(data_dir)).await
 }
 
 #[cfg(test)]
@@ -630,7 +847,7 @@ mod tests {
             Some(HwAccel::vaapi(DEFAULT_VAAPI_DEVICE))
         );
         assert_eq!(lp(false, false).without_low_power(), None);
-        assert_eq!(HwAccel::Nvenc.without_low_power(), None);
+        assert_eq!(HwAccel::nvenc().without_low_power(), None);
     }
 
     #[test]
@@ -644,6 +861,49 @@ mod tests {
             "{json}"
         );
         assert!(json.contains(r#""opencl":false"#), "{json}");
+    }
+
+    #[test]
+    fn nvenc_decodes_only_the_codecs_that_passed() {
+        let hw = HwAccel::Nvenc {
+            cuda_decode: vec!["h264".into(), "hevc".into()],
+            opencl: true,
+        };
+        assert!(hw.cuda_decodes(Some("h264"), Some(8)));
+        assert!(hw.cuda_decodes(Some("h264"), None));
+        assert!(!hw.cuda_decodes(Some("h264"), Some(10)));
+        assert!(hw.cuda_decodes(Some("hevc"), Some(10)));
+        assert!(!hw.cuda_decodes(Some("av1"), Some(10)));
+        assert!(!hw.cuda_decodes(None, None));
+        assert!(!HwAccel::nvenc().cuda_decodes(Some("h264"), Some(8)));
+        assert_eq!(hw.decode_step(), Some(CUDA_HW_DECODE));
+        assert_eq!(HwAccel::nvenc().decode_step(), None);
+        assert!(hw.opencl() && !hw.without_opencl().unwrap().opencl());
+        // JSON written before #551
+        let old: HwAccel = serde_json::from_str(r#"{"type":"nvenc"}"#).unwrap();
+        assert_eq!(old, HwAccel::nvenc());
+    }
+
+    #[test]
+    fn nvidia_probes_run_the_real_pipeline() {
+        for (_, format, sample) in CUDA_SAMPLES {
+            let a = cuda_test_args(format, sample).join(" ");
+            assert!(
+                a.contains(&format!("-threads 1 -f {format} -i data:")),
+                "{a}"
+            );
+            assert!(
+                a.ends_with(
+                    "-vf scale_cuda=w=256:h=256:format=nv12 -frames:v 1 -c:v h264_nvenc -f null -"
+                ),
+                "{a}"
+            );
+        }
+        let a = cuda_opencl_test_args().join(" ");
+        assert!(
+            a.contains("platform_vendor=NVIDIA Corporation -filter_hw_device ocl"),
+            "{a}"
+        );
     }
 
     #[test]

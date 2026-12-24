@@ -204,7 +204,7 @@ pub fn video_encode_args(hw: &HwAccel) -> (Vec<String>, Vec<String>) {
             .map(|x| s(x))
             .collect(),
         ),
-        HwAccel::Nvenc => (
+        HwAccel::Nvenc { .. } => (
             vec![],
             [
                 "-vf",
@@ -1130,14 +1130,14 @@ mod tests {
                 && qsv.contains("-c:v h264_qsv")
                 && qsv.contains("hwupload=extra_hw_frames=64")
         );
-        assert!(line(HwAccel::Nvenc).contains("-c:v h264_nvenc"));
+        assert!(line(HwAccel::nvenc()).contains("-c:v h264_nvenc"));
         assert!(line(HwAccel::VideoToolbox).contains("-c:v h264_videotoolbox"));
         // copy mode never touches the hardware
         let copy = ffmpeg_args(
             Path::new("/tmp/x"),
             VideoMode::Copy,
             AudioMode::Copy,
-            &HwAccel::Nvenc,
+            &HwAccel::nvenc(),
             false,
             1,
             6,

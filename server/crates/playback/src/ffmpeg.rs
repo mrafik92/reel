@@ -155,23 +155,29 @@ pub fn fallback_tonemap_size(w: u32, h: u32) -> (u32, u32) {
     (even(w as f64 * scale), even(h as f64 * scale))
 }
 
-/// Where this run tone-maps (`None`: it doesn't). With a hardware VAAPI decode: `tonemap_vaapi`,
-/// unless it failed on the file; then OpenCL when it passed the startup test; else the CPU after a
-/// GPU downscale. Every other backend, and a software decode, tone-map on the CPU.
+/// Where a run tone-maps. With a hardware VAAPI decode: `tonemap_vaapi`, unless it failed on the
+/// file; then OpenCL when it passed the startup test; else the CPU after a GPU downscale. With an
+/// NVIDIA decode (#551): OpenCL, else the CPU after a GPU downscale. Every other backend, and a
+/// software decode, tone-map on the CPU.
+pub fn pick_tonemapper(hw: &HwAccel, hw_decoded: bool, skip_vaapi_tonemap: bool) -> Tonemap {
+    match hw {
+        _ if !hw_decoded => Tonemap::Cpu,
+        HwAccel::Vaapi { .. } if !skip_vaapi_tonemap => Tonemap::Vaapi,
+        HwAccel::Vaapi { .. } | HwAccel::Nvenc { .. } if hw.opencl() => Tonemap::OpenCl,
+        _ => Tonemap::Cpu,
+    }
+}
+
+/// Where this run tone-maps (`None`: it doesn't); see [`pick_tonemapper`].
 pub fn tonemapper(p: &BuildParams<'_>) -> Option<Tonemap> {
     let VideoAction::Encode { tonemap: true, .. } = p.decision.video else {
         return None;
     };
-    if !matches!(p.hwaccel, HwAccel::Vaapi { .. }) || !decodes_in_hardware(p) {
-        return Some(Tonemap::Cpu);
-    }
-    Some(if !p.skip_vaapi_tonemap {
-        Tonemap::Vaapi
-    } else if p.hwaccel.opencl() {
-        Tonemap::OpenCl
-    } else {
-        Tonemap::Cpu
-    })
+    Some(pick_tonemapper(
+        p.hwaccel,
+        decodes_in_hardware(p),
+        p.skip_vaapi_tonemap,
+    ))
 }
 
 /// Software HDR → SDR chain. The input transfer, primaries and matrix are pinned from the probed
@@ -198,6 +204,12 @@ fn hw_decode(p: &BuildParams<'_>, tonemap: bool) -> bool {
     match p.hwaccel {
         HwAccel::Vaapi { .. } => !burn && !(tonemap && baked_dv5(p)),
         HwAccel::Qsv { .. } => !burn && !tonemap,
+        HwAccel::Nvenc { .. } => {
+            !burn
+                && !(tonemap && baked_dv5(p))
+                && p.hwaccel
+                    .cuda_decodes(p.source_video_codec, p.source_bit_depth)
+        }
         _ => false,
     }
 }
@@ -335,6 +347,29 @@ fn build_inner(p: &BuildParams<'_>, plan: Option<&crate::plan::SegmentPlan>) -> 
                     ]);
                 }
             }
+            HwAccel::Nvenc { .. } if hwdec => {
+                push(&["-init_hw_device", "cuda=cu"]);
+                if tonemapper(p) == Some(Tonemap::OpenCl) {
+                    push(&[
+                        "-init_hw_device",
+                        crate::hwaccel::CUDA_OPENCL_DEVICE,
+                        "-filter_hw_device",
+                        "ocl",
+                    ]);
+                }
+                // one decoder thread: ffmpeg reserves GPU surfaces per thread, which costs a 4K
+                // stream 1.45 GB instead of 0.93 GB and decodes no faster (#551)
+                push(&[
+                    "-hwaccel",
+                    "cuda",
+                    "-hwaccel_device",
+                    "cu",
+                    "-hwaccel_output_format",
+                    "cuda",
+                    "-threads",
+                    "1",
+                ]);
+            }
             _ => {}
         }
     }
@@ -470,8 +505,10 @@ fn build_inner(p: &BuildParams<'_>, plan: Option<&crate::plan::SegmentPlan>) -> 
                     "-sc_threshold",
                     "0",
                 ]),
-                HwAccel::Nvenc => {
-                    push(&["-preset", "p4"]);
+                HwAccel::Nvenc { .. } => {
+                    // without it NVENC codes a forced keyframe as a plain I-frame, the HLS muxer
+                    // never cuts there and only the first segment appears (#551)
+                    push(&["-preset", "p4", "-forced-idr", "1"]);
                     push(profile);
                 }
                 HwAccel::VideoToolbox => {
@@ -639,7 +676,10 @@ pub fn describe_pipeline(
                 out.push(step(
                     StepKind::Decode,
                     StepDevice::Gpu,
-                    p.hwaccel.name().to_string(),
+                    match p.hwaccel {
+                        HwAccel::Nvenc { .. } => "nvdec".to_string(),
+                        hw => hw.name().to_string(),
+                    },
                     Some(format!("{src_codec}{depth}")),
                 ));
             } else {
@@ -758,6 +798,33 @@ fn filter_chains(
         },
         HwAccel::Qsv { .. } if hwdec => {
             pre.push(format!("scale_qsv=w={w}:h={h}:format=nv12"));
+        }
+        // NVIDIA (#551): decoded and scaled on the card. ffmpeg can't share CUDA frames with OpenCL, so
+        // the output-size picture passes through system memory around the tone-map; NVENC takes it
+        // from there.
+        HwAccel::Nvenc { .. } if hwdec => match tonemapper(p).filter(|_| tonemap) {
+            None => pre.push(format!("scale_cuda=w={w}:h={h}:format=nv12")),
+            Some(t) => {
+                pre.push(format!("scale_cuda=w={w}:h={h}:format=p010le"));
+                pre.push("hwdownload".into());
+                pre.push("format=p010le".into());
+                if t == Tonemap::OpenCl {
+                    let transfer = match p.source_hdr {
+                        Hdr::Hlg => "arib-std-b67",
+                        _ => "smpte2084",
+                    };
+                    pre.extend(crate::hwaccel::cuda_opencl_tonemap_chain(transfer));
+                } else {
+                    pre.push(sw_tonemap(p));
+                }
+            }
+        },
+        // CPU decode with a CPU tone-map: scaled first, because tone-mapping a 4K picture on the CPU
+        // is slower than real time (0.7× against 1.9×, #551). Burned-in subtitles are drawn at the
+        // source size, so they keep the order below.
+        HwAccel::Nvenc { .. } if tonemap && p.burn_in.is_none() => {
+            pre.push(format!("scale={w}:{h}"));
+            pre.push(sw_tonemap(p));
         }
         HwAccel::Vaapi { .. } => {
             if tonemap {
@@ -1290,10 +1357,105 @@ mod tests {
     #[test]
     fn nvenc_and_videotoolbox() {
         let d = dec(enc(false), aac());
-        let got = s(build_args(&params(&d, &HwAccel::Nvenc, 0)));
-        assert!(got.contains("-c:v h264_nvenc -preset p4 -profile:v high -b:v 4000k"));
+        let got = s(build_args(&params(&d, &HwAccel::nvenc(), 0)));
+        assert!(
+            got.contains("-c:v h264_nvenc -preset p4 -forced-idr 1 -profile:v high -b:v 4000k")
+        );
         let got = s(build_args(&params(&d, &HwAccel::VideoToolbox, 0)));
         assert!(got.contains("-c:v h264_videotoolbox -profile:v high -realtime 0 -b:v 4000k"));
+    }
+
+    fn nvidia() -> HwAccel {
+        HwAccel::Nvenc {
+            cuda_decode: vec!["h264".into(), "hevc".into()],
+            opencl: true,
+        }
+    }
+
+    const NV_IN: &str = "-hwaccel cuda -hwaccel_device cu -hwaccel_output_format cuda -threads 1";
+
+    #[test]
+    fn nvidia_decodes_and_scales_on_the_card() {
+        let hw = nvidia();
+        let d = dec(enc(false), aac());
+        let got = s(build_args(&params(&d, &hw, 2)));
+        assert!(
+            got.starts_with(&format!(
+                "{HEAD} -init_hw_device cuda=cu {NV_IN} -ss 8 -copyts"
+            )),
+            "{got}"
+        );
+        assert!(
+            got.contains("-vf scale_cuda=w=1280:h=720:format=nv12 -c:v h264_nvenc -preset p4"),
+            "{got}"
+        );
+        assert!(!got.contains("opencl"), "{got}");
+        // a copied video never touches the card
+        let d = dec(VideoAction::Copy, aac());
+        assert!(!s(build_args(&params(&d, &hw, 0))).contains("cuda"));
+    }
+
+    #[test]
+    fn nvidia_tonemaps_with_opencl_through_system_memory() {
+        let hw = nvidia();
+        let d = dec(enc(true), aac());
+        let mut p = params(&d, &hw, 0);
+        p.source_video_codec = Some("hevc");
+        p.source_hdr = Hdr::Hdr10;
+        p.source_bit_depth = Some(10);
+        assert_eq!(tonemapper(&p), Some(Tonemap::OpenCl));
+        let got = s(build_args(&p));
+        assert!(got.contains(&format!("-init_hw_device cuda=cu -init_hw_device opencl=ocl:.0,platform_vendor=NVIDIA Corporation -filter_hw_device ocl {NV_IN}")), "{got}");
+        assert!(got.contains("-vf scale_cuda=w=1280:h=720:format=p010le,hwdownload,format=p010le,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc,hwupload,tonemap_opencl=tonemap=hable:desat=0:peak=10:format=nv12:p=bt709:t=bt709:m=bt709:r=tv,hwdownload,format=nv12 -c:v h264_nvenc"), "{got}");
+        p.source_hdr = Hdr::Hlg;
+        assert!(s(build_args(&p)).contains("color_trc=arib-std-b67"));
+        // without OpenCL the CPU tone-maps the downscaled picture
+        let no_cl = hw.without_opencl().unwrap();
+        p.hwaccel = &no_cl;
+        p.source_hdr = Hdr::Hdr10;
+        assert_eq!(tonemapper(&p), Some(Tonemap::Cpu));
+        let got = s(build_args(&p));
+        assert!(got.contains(&format!("-vf scale_cuda=w=1280:h=720:format=p010le,hwdownload,format=p010le,zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:{TONEMAP_TAIL} -c:v h264_nvenc")), "{got}");
+        assert!(!got.contains("opencl"), "{got}");
+    }
+
+    #[test]
+    fn nvidia_leaves_what_the_card_cannot_decode_to_the_cpu() {
+        let hw = nvidia();
+        let sdr = dec(enc(false), aac());
+        let mut p = params(&sdr, &hw, 0);
+        for (codec, depth) in [("av1", 10), ("h264", 10), ("mpeg2video", 8)] {
+            p.source_video_codec = Some(codec);
+            p.source_bit_depth = Some(depth);
+            assert!(!decodes_in_hardware(&p), "{codec}");
+            let got = s(build_args(&p));
+            assert!(!got.contains("cuda"), "{got}");
+            assert!(
+                got.contains("-vf scale=1280:720,format=yuv420p -c:v h264_nvenc"),
+                "{got}"
+            );
+        }
+        // HDR: scaled before the CPU tone-map, on one that failed on the card too
+        let hdr = dec(enc(true), aac());
+        let mut p = params(&hdr, &hw, 0);
+        p.source_video_codec = Some("hevc");
+        p.source_hdr = Hdr::Hdr10;
+        p.source_bit_depth = Some(10);
+        p.sw_decode = true;
+        let got = s(build_args(&p));
+        assert!(got.contains(&format!("-vf scale=1280:720,zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:{TONEMAP_TAIL} -c:v h264_nvenc")), "{got}");
+        // baked Dolby Vision profile 5 and burned-in subtitles stay on the CPU
+        p.sw_decode = false;
+        assert!(decodes_in_hardware(&p));
+        p.source_bit_depth = Some(8);
+        assert!(!decodes_in_hardware(&p));
+        p.source_bit_depth = Some(10);
+        p.burn_in = Some(BurnIn {
+            ordinal: 0,
+            image: false,
+            external_path: None,
+        });
+        assert!(!decodes_in_hardware(&p));
     }
 
     #[test]

@@ -16,6 +16,7 @@ data_dir = "./data"
 # Transcoding limits (0 = unlimited) and ffmpeg binary
 # max_transcodes = 2
 # max_user_transcodes = 1
+# max_cpu_transcodes = 1   # of those, how many may decode on the CPU
 # ffmpeg_path = "ffmpeg"
 
 # Shared secret for Radarr/Sonarr webhooks. In Radarr/Sonarr add a Webhook connection

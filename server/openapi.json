@@ -13479,6 +13479,17 @@
               "type"
             ],
             "properties": {
+              "cuda_decode": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Source codecs (`h264`, `hevc`, `vp9`, `av1`) whose decode on the card, with `scale_cuda`,\npassed a startup test; every other codec is decoded on the CPU (#551)."
+              },
+              "opencl": {
+                "type": "boolean",
+                "description": "`tonemap_opencl` passed a startup test on the card: HDR is tone-mapped there after a GPU\ndecode (#551)."
+              },
               "type": {
                 "type": "string",
                 "enum": [

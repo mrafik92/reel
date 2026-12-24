@@ -331,6 +331,39 @@ async fn concurrency_limits_enforced() {
     mgr.shutdown().await;
 }
 
+/// #551: transcodes the CPU decodes have their own limit; other sessions aren't held by it.
+#[tokio::test]
+async fn cpu_transcodes_have_their_own_limit() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let src = make_source(tmp.path());
+    let mut cfg = SessionConfig::new(tmp.path());
+    cfg.max_cpu_transcodes = 1;
+    let mgr = SessionManager::new(cfg, HwAccel::Software);
+    let first = mgr
+        .create_session(request(&src, full_transcode(), 1, 0.0))
+        .await
+        .unwrap();
+    assert!(matches!(
+        mgr.create_session(request(&src, full_transcode(), 2, 0.0))
+            .await,
+        Err(PlaybackError::CpuLimit(1))
+    ));
+    // the refused session leaves nothing behind
+    assert_eq!(mgr.list().await.len(), 1);
+    let mut d = full_transcode();
+    d.mode = PlaybackMode::DirectPlay;
+    mgr.create_session(request(&src, d, 2, 0.0)).await.unwrap();
+    // a stopped session gives its slot back
+    assert!(mgr.remove(&first.id).await);
+    mgr.create_session(request(&src, full_transcode(), 2, 0.0))
+        .await
+        .unwrap();
+    mgr.shutdown().await;
+}
+
 /// #13: transcodes running outside the manager (live TV packagers) count against the same
 /// per-user and global limits, and only while they run.
 #[tokio::test]

@@ -88,6 +88,9 @@ impl From<reel_playback::PlaybackError> for ApiError {
             P::GlobalLimit(n) => Self::TooManyRequests(format!(
                 "The server's transcode limit ({n} concurrent streams) is reached; try again later"
             )),
+            P::CpuLimit(n) => Self::TooManyRequests(format!(
+                "This video needs the server's CPU, which already converts {n} stream(s); try again later"
+            )),
             P::UserLimit(n) => Self::TooManyRequests(format!(
                 "You reached your limit of {n} concurrent transcoded streams; stop another stream first"
             )),

@@ -44,6 +44,7 @@ services:
       REEL_ALLOW_PRIVATE_LOGO_FETCH: ${REEL_ALLOW_PRIVATE_LOGO_FETCH:-false}
       # transcode limits (0 = unlimited)
       REEL_MAX_TRANSCODES: ${REEL_MAX_TRANSCODES:-0}
+      REEL_MAX_CPU_TRANSCODES: ${REEL_MAX_CPU_TRANSCODES:-0}
       REEL_MAX_USER_TRANSCODES: ${REEL_MAX_USER_TRANSCODES:-0}
     volumes:
       - reel-data:/data                       # database, image cache, transcode scratch, signing key
