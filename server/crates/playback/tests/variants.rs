@@ -276,6 +276,46 @@ async fn rungs_on_a_remux_plan_cut_exactly_at_source_keyframes() {
     mgr.shutdown().await;
 }
 
+/// #556: hls.js anchors its timeline on the earlier track of the first fragment it gets, so sound
+/// from before the picture shifts the whole session against the subtitles.
+#[tokio::test]
+async fn copied_audio_starts_with_the_picture_on_every_variant() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let src = make_mkv(tmp.path());
+    let mgr = manager(tmp.path());
+    let mut req = request(&src, false);
+    req.decision.audio = AudioAction::Copy;
+    let rungs = vec![rung(&req, "r240", 284, 120)];
+    let info = mgr.create_session_with_rungs(req, rungs).await.unwrap();
+    for variant in ["main", "r240"] {
+        for n in [9usize, 10, 4, 0] {
+            let name = format!("seg_{n:05}.m4s");
+            let seg = mgr
+                .variant_segment_path(&info.id, variant, &name)
+                .await
+                .unwrap();
+            let init = mgr
+                .variant_segment_path(&info.id, variant, "init.mp4")
+                .await
+                .unwrap();
+            let data = std::fs::read(seg).unwrap();
+            let video = fmp4::init_tracks(&std::fs::read(init).unwrap());
+            let mut audio = video.clone();
+            audio.values_mut().for_each(|t| t.video = !t.video);
+            let v = fmp4::first_video_tfdt(&data, &video).unwrap();
+            let a = fmp4::first_video_tfdt(&data, &audio).unwrap();
+            assert!(
+                (a - v).abs() < 0.2,
+                "{variant} segment {n}: sound at {a:.3}, picture at {v:.3}"
+            );
+        }
+    }
+    mgr.shutdown().await;
+}
+
 #[tokio::test]
 async fn transcode_only_rungs_share_the_absolute_grid() {
     if !have_ffmpeg() {

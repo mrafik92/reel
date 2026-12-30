@@ -520,7 +520,16 @@ fn build_inner(p: &BuildParams<'_>, plan: Option<&crate::plan::SegmentPlan>) -> 
 
     // ---- audio codec ----
     match &p.decision.audio {
-        AudioAction::Copy => push(&["-c:a", "copy"]),
+        AudioAction::Copy => {
+            push(&["-c:a", "copy"]);
+            // An accurate seek drops the decoded frames before the start, but not copied
+            // packets: the first segment would hold up to a GOP of sound before its picture, and
+            // hls.js anchors its timeline (and so the sidecar subtitles) on the earlier of the
+            // two (#556).
+            if p.start_segment > 0 && !matches!(p.decision.video, VideoAction::Copy) {
+                push(&["-copypriorss:a", "0"]);
+            }
+        }
         AudioAction::Encode {
             codec,
             channels,
@@ -1415,6 +1424,22 @@ mod tests {
         // a past time (or the restart boundary itself) would force an extra 1-frame segment
         assert!(got.contains("-force_key_frames 20.999,25.332 "), "{got}");
         assert!(got.contains("-start_number 2 /tmp/o/ffmpeg.m3u8"), "{got}");
+    }
+
+    #[test]
+    fn copied_audio_of_an_encode_starts_at_the_seek_point() {
+        let plan = irregular_plan();
+        let args = |video, start| {
+            let d = dec(video, AudioAction::Copy);
+            s(build_args_with_plan(
+                &params(&d, &HwAccel::Software, start),
+                &plan,
+            ))
+        };
+        assert!(args(enc(false), 2).contains("-c:a copy -copypriorss:a 0 "));
+        // nothing to drop at the start of the file; a copied video starts at the same keyframe
+        assert!(!args(enc(false), 0).contains("copypriorss"));
+        assert!(!args(VideoAction::Copy, 2).contains("copypriorss"));
     }
 
     #[test]

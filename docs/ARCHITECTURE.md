@@ -98,7 +98,9 @@ sequenceDiagram
 - **Encoded keyframes.** A transcode forces IDR frames from an explicit list of the plan's segment starts
   (absolute source times, only the boundaries after the restart segment: the encoder's first frame is the IDR) with no other keyframes (`-g 100000`), and
   ffmpeg cuts a file at each one. Restarts at any segment land on the same frames; the old expression relative
-  to the previous keyframe drifted 4 ms per segment at 23.976 fps. A session can hold extra encoded variants
+  to the previous keyframe drifted 4 ms per segment at 23.976 fps. Copied audio is cut at
+  the restart point too (`-copypriorss:a 0`, #556): hls.js anchors its timeline on the earlier track of the first
+  fragment, so sound from before the picture would shift the session against the subtitles. A session can hold extra encoded variants
   on the same plan (`create_session_with_rungs`, #111 ①); each has its own ffmpeg, started on its first
   request, and on a source-keyframe plan its segments are checked against the plan's start and length. Decide
   creates such sessions for players that send `adaptive: true` (②); the web player sends it when hls.js plays
