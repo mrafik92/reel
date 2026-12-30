@@ -195,6 +195,29 @@ pub fn video_duration(data: &[u8], tracks: &HashMap<u32, Track>) -> Option<f64> 
     Some(total as f64 / scale?)
 }
 
+/// Every `moof` box of a segment file, back to back, without reading its media data.
+pub fn read_moofs(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
+    use std::io::{Error, ErrorKind, Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path)?;
+    let len = f.metadata()?.len();
+    let (mut pos, mut out) = (0u64, Vec::new());
+    while pos < len {
+        let mut h = [0u8; 8];
+        f.seek(SeekFrom::Start(pos))?;
+        f.read_exact(&mut h)?;
+        let size = u32::from_be_bytes([h[0], h[1], h[2], h[3]]) as u64;
+        if size < 8 || pos + size > len {
+            return Err(Error::new(ErrorKind::InvalidData, "incomplete box"));
+        }
+        if &h[4..] == b"moof" {
+            out.extend(h);
+            (&mut f).take(size - 8).read_to_end(&mut out)?;
+        }
+        pos += size;
+    }
+    Ok(out)
+}
+
 /// `tfdt` (seconds) of the first video fragment.
 pub fn first_video_tfdt(data: &[u8], tracks: &HashMap<u32, Track>) -> Option<f64> {
     let ts = trafs(data);
