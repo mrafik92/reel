@@ -19,7 +19,7 @@ use crate::plan::{self, SegmentPlan};
 use crate::redact::redact_text;
 use crate::variants::VariantMeta;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -281,6 +281,8 @@ struct Variant {
     /// fragment processed after a (re)start and then applied to the whole run so continuity inside
     /// the run is preserved bit-exactly.
     run_delta: Mutex<Option<(u64, f64)>>,
+    /// Copy output on a keyframe plan: the GOP files of the current run and when they start.
+    gops: Mutex<Option<GopRun>>,
     /// Redacted tail of ffmpeg's stderr (server-side diagnostics only).
     log: LogTail,
     proc: tokio::sync::Mutex<Proc>,
@@ -328,6 +330,7 @@ impl Variant {
             last_req: AtomicU32::new(0),
             epoch: std::sync::atomic::AtomicU64::new(0),
             run_delta: Mutex::new(None),
+            gops: Mutex::new(None),
             log: LogTail::default(),
             proc: tokio::sync::Mutex::new(Proc {
                 child: None,
@@ -366,21 +369,115 @@ impl Variant {
 
     /// A segment's output exists or is in progress.
     fn have_started(&self, plan: &SegmentPlan, n: u32) -> bool {
-        if self.dir.join(ffmpeg::segment_name(n)).exists() {
-            return true;
-        }
-        self.gop_mode(plan) && self.dir.join(ffmpeg::gop_name(plan.first_gop(n))).exists()
+        self.dir.join(ffmpeg::segment_name(n)).exists()
+            || (self.gop_mode(plan) && n < self.head(plan, n))
     }
 
     /// First segment index >= `start` that has not been started yet.
     fn head(&self, plan: &SegmentPlan, start: u32) -> u32 {
+        if self.gop_mode(plan) {
+            // an unreadable GOP file is reported when its segment is assembled
+            let _ = self.measure_gops(plan);
+            let g = self.gops.lock().unwrap();
+            return g
+                .as_ref()
+                .and_then(|r| r.spans.last_key_value())
+                .map_or(start, |(_, l)| {
+                    start.max(plan.segment_at(l.start + GOP_TOLERANCE_S) + 1)
+                });
+        }
         let mut h = start;
-        while h < plan.len() && self.have_started(plan, h) {
+        while h < plan.len() && self.dir.join(ffmpeg::segment_name(h)).exists() {
             h += 1;
         }
         h
     }
+
+    /// Record the start of every GOP file the current run finished since the last look (only the
+    /// `moof` boxes are read).
+    fn measure_gops(&self, plan: &SegmentPlan) -> Result<(), String> {
+        let mut g = self.gops.lock().unwrap();
+        let Some(run) = g.as_mut() else {
+            return Ok(());
+        };
+        let next = run.spans.last_key_value().map_or(run.first, |(k, _)| k + 1);
+        let Ok(rd) = std::fs::read_dir(&self.dir) else {
+            return Ok(());
+        };
+        let mut new: Vec<u32> = rd
+            .flatten()
+            .filter_map(|e| ffmpeg::parse_gop_name(&e.file_name().to_string_lossy()))
+            .filter(|n| *n >= next)
+            .collect();
+        if new.is_empty() {
+            return Ok(());
+        }
+        new.sort_unstable();
+        // the validated init tells the tracks' timescales
+        let Ok(init) = std::fs::read(self.dir.join(READY_INIT_NAME)) else {
+            return Ok(());
+        };
+        let tracks = fmp4::init_tracks(&init);
+        for n in new {
+            let path = self.dir.join(ffmpeg::gop_name(n));
+            let moofs = match fmp4::read_moofs(&path) {
+                Ok(m) => m,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue, // trimmed
+                Err(e) => {
+                    let _ = std::fs::remove_file(&path);
+                    return Err(format!("gop {n}: {e}"));
+                }
+            };
+            let (Some(pts), Some(tfdt)) = (
+                fmp4::first_video_pts(&moofs, &tracks),
+                fmp4::first_video_tfdt(&moofs, &tracks),
+            ) else {
+                let _ = std::fs::remove_file(&path);
+                return Err(format!("gop {n}: no video"));
+            };
+            let shift = *run.shift.get_or_insert_with(|| {
+                if n == run.first {
+                    timeline_shift(plan.start(run.start_segment), pts, tfdt)
+                } else {
+                    0.0 // the run's first file is gone; `-copyts` keeps the source timeline
+                }
+            });
+            let start = pts + shift;
+            let end = fmp4::video_duration(&moofs, &tracks).map(|d| start + d);
+            run.spans.insert(n, GopSpan { start, end });
+        }
+        Ok(())
+    }
 }
+
+/// The GOP files one ffmpeg run writes (copy output on a keyframe plan). ffmpeg cuts at every
+/// keyframe of the source, while the container's index may leave some out (#553: Matroska Cues
+/// without the scene-cut keyframes), so a file's number says nothing about its segment: its
+/// timestamp does.
+struct GopRun {
+    /// Segment the run was started at.
+    start_segment: u32,
+    /// Number of the run's first file.
+    first: u32,
+    /// Timeline shift (plan time − actual time) of the run, from its first file.
+    shift: Option<f64>,
+    /// Every file seen so far, also those already assembled or trimmed.
+    spans: BTreeMap<u32, GopSpan>,
+    /// The index was found incomplete in this run (logged once).
+    noted: bool,
+}
+
+/// Where a GOP sits on the plan's timeline (seconds).
+#[derive(Clone, Copy)]
+struct GopSpan {
+    start: f64,
+    /// `None` when the file doesn't carry its sample durations.
+    end: Option<f64>,
+}
+
+/// How far before a segment's planned start a GOP may begin and still belong to it: covers
+/// timestamp rounding and the shift kept at the start of a file (B-frame delay).
+const GOP_TOLERANCE_S: f64 = 0.1;
 
 struct Session {
     id: String,
@@ -2095,7 +2192,19 @@ impl SessionManager {
         // runs from `start_segment` on (init and earlier segments stay valid)
         v.epoch.fetch_add(1, Ordering::SeqCst);
         *v.run_delta.lock().unwrap() = None;
+        *v.gops.lock().unwrap() = None;
         remove_stale(dir, start_segment, v.gop_mode(&s.plan)).await;
+        if v.gop_mode(&s.plan) {
+            // an older run's playlist may say that it reached the end of the file
+            let _ = tokio::fs::remove_file(dir.join(ffmpeg::FFMPEG_PLAYLIST)).await;
+            *v.gops.lock().unwrap() = Some(GopRun {
+                start_segment,
+                first: s.plan.first_gop(start_segment),
+                shift: None,
+                spans: BTreeMap::new(),
+                noted: false,
+            });
+        }
         // the file's (or every file's) failed hardware steps may have grown since the last run
         let (hw, sw, skip_vaapi_tonemap) = self.hw_plan_for_file(s.file.id);
         *v.hw.lock().unwrap() = hw.clone();
@@ -2454,11 +2563,16 @@ impl SessionManager {
                 s.plan.start(head)
             });
             if segments_done > 0 {
-                let newest = if v.gop_mode(&s.plan) {
-                    ffmpeg::gop_name(s.plan.first_gop(head).saturating_sub(1))
-                } else {
-                    ffmpeg::segment_name(head - 1)
-                };
+                let newest = v
+                    .gops
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .and_then(|r| r.spans.last_key_value())
+                    .map_or_else(
+                        || ffmpeg::segment_name(head - 1),
+                        |(g, _)| ffmpeg::gop_name(*g),
+                    );
                 last_age = tokio::fs::metadata(v.dir.join(newest))
                     .await
                     .ok()
@@ -2715,10 +2829,13 @@ pub fn init_is_complete(data: &[u8]) -> bool {
     pos == data.len() && first == Some(*b"ftyp") && moov
 }
 
+/// Validated copy of ffmpeg's init segment.
+const READY_INIT_NAME: &str = "init_ready.mp4";
+
 /// ffmpeg creates `init.mp4` before it is fully written and truncates it again on restarts, so
 /// serve a validated copy (`init_ready.mp4`) that is created atomically.
 async fn ready_init(dir: &Path) -> Option<PathBuf> {
-    let ready = dir.join("init_ready.mp4");
+    let ready = dir.join(READY_INIT_NAME);
     if ready.exists() {
         return Some(ready);
     }
@@ -2751,6 +2868,13 @@ async fn remove_stale(dir: &Path, start_segment: u32, copy_plan: bool) {
     }
 }
 
+/// Shift that puts a run's first fragment on `plan_time`. Never pushes the video decode time
+/// below zero (the very first fragment of a file starts `B-frame delay` late; that offset is then
+/// kept for the whole run, consistently).
+fn timeline_shift(plan_time: f64, pts: f64, tfdt: f64) -> f64 {
+    (plan_time - pts).max(-tfdt)
+}
+
 /// Timeline shift (plan time − actual time) of the current ffmpeg run, measured once on the first
 /// fragment processed and then reused for the whole run. `None` if ffmpeg was restarted meanwhile.
 fn run_shift(
@@ -2770,10 +2894,11 @@ fn run_shift(
     if epoch.load(Ordering::SeqCst) != epoch_seen {
         return None;
     }
-    let mut d = plan_time - fmp4::first_video_pts(data, tracks)?;
-    // never push the video decode time below zero (the very first fragment of a file starts
-    // `B-frame delay` late; that offset is then kept for the whole run, consistently)
-    d = d.max(-fmp4::first_video_tfdt(data, tracks)?);
+    let d = timeline_shift(
+        plan_time,
+        fmp4::first_video_pts(data, tracks)?,
+        fmp4::first_video_tfdt(data, tracks)?,
+    );
     *g = Some((epoch_seen, d));
     Some(d)
 }
@@ -2868,6 +2993,79 @@ impl From<std::io::Error> for AssembleError {
     }
 }
 
+/// The GOP files that make up segment `n`, with the shift that puts them on the plan's timeline.
+/// `None` while ffmpeg hasn't written them all.
+fn segment_gops(
+    v: &Variant,
+    plan: &SegmentPlan,
+    n: u32,
+    ended: bool,
+) -> Result<Option<(Vec<u32>, f64)>, AssembleError> {
+    v.measure_gops(plan).map_err(AssembleError::Invalid)?;
+    let mut g = v.gops.lock().unwrap();
+    let Some(run) = g.as_mut().filter(|r| n >= r.start_segment) else {
+        return Ok(None); // another run has to produce it
+    };
+    let Some(shift) = run.shift else {
+        return Ok(None);
+    };
+    let from = plan.start(n);
+    let to = if n + 1 < plan.len() {
+        plan.start(n + 1)
+    } else {
+        f64::INFINITY
+    };
+    let gops: Vec<(u32, GopSpan)> = run
+        .spans
+        .iter()
+        .filter(|(_, s)| s.start >= from - GOP_TOLERANCE_S && s.start < to - GOP_TOLERANCE_S)
+        .map(|(g, s)| (*g, *s))
+        .collect();
+    let later = run
+        .spans
+        .last_key_value()
+        .is_some_and(|(_, s)| s.start >= to - GOP_TOLERANCE_S);
+    // usually the last GOP ends right where the next segment starts: no need to wait for more
+    let filled = gops
+        .last()
+        .and_then(|(_, s)| s.end)
+        .is_some_and(|e| (e - to).abs() <= GOP_TOLERANCE_S);
+    if !(later || filled || ended) {
+        return Ok(None);
+    }
+    let off = gops.first().map(|(_, s)| s.start - from);
+    if off.is_none_or(|o| o > 1.0) {
+        // a file trimmed before it was measured leaves a hole: only a new run can fill it
+        let last = run.spans.last_key_value().map_or(run.first, |(g, _)| g + 1);
+        if (last - run.first) as usize != run.spans.len() {
+            return Err(AssembleError::Invalid(format!("segment {n}: GOPs missing")));
+        }
+        return Err(AssembleError::Fatal(PlaybackError::segment_unavailable(
+            format!(
+                "keyframe index does not match the media (no keyframe at {from:.2}s, segment {n})"
+            ),
+        )));
+    }
+    let (a, b) = plan.gop_range(n);
+    if gops.len() > (b - a) as usize && !run.noted {
+        run.noted = true;
+        tracing::info!(
+            segment = n,
+            indexed = b - a,
+            found = gops.len(),
+            "the file's index leaves out keyframes; placing them by their timestamps"
+        );
+    }
+    Ok(Some((gops.into_iter().map(|(g, _)| g).collect(), shift)))
+}
+
+/// Whether the run that writes to `dir` reached the end of the file.
+async fn run_ended(dir: &Path) -> bool {
+    tokio::fs::read_to_string(dir.join(ffmpeg::FFMPEG_PLAYLIST))
+        .await
+        .is_ok_and(|t| t.contains("#EXT-X-ENDLIST"))
+}
+
 /// Concatenate the GOP files of plan segment `n` into `seg_n.m4s` once all exist: each GOP is
 /// validated (`[styp] [sidx] moof mdat` only, tracks known to the init) and retimed onto the
 /// index timeline; the segment is `styp` + all `moof/mdat` pairs.
@@ -2879,25 +3077,40 @@ async fn assemble_segment(
 ) -> Result<bool, AssembleError> {
     let (plan, epoch) = (&s.plan, &sess.epoch);
     let epoch_seen = epoch.load(Ordering::SeqCst);
-    let (a, b) = plan.gop_range(n);
-    for g in a..b {
-        if !dir.join(ffmpeg::gop_name(g)).exists() {
-            return Ok(false);
-        }
-    }
-    // the validated init tells us each track's timescale for timeline normalisation
     let Some(init) = ready_init(dir).await else {
+        return Ok(false);
+    };
+    let mut found = segment_gops(sess, plan, n, false)?;
+    // looked up in this order: once the run ended, all its files are there
+    if found.is_none() && run_ended(dir).await {
+        found = segment_gops(sess, plan, n, true)?;
+    }
+    let Some((gops, shift)) = found else {
         return Ok(false);
     };
     let tracks = fmp4::init_tracks(&tokio::fs::read(init).await?);
     let mut styp = None;
     let mut out = Vec::new();
-    for g in a..b {
-        let raw = tokio::fs::read(dir.join(ffmpeg::gop_name(g))).await?;
+    for (i, &g) in gops.iter().enumerate() {
+        let path = dir.join(ffmpeg::gop_name(g));
+        let raw = match tokio::fs::read(&path).await {
+            Ok(r) => r,
+            // assembled by a parallel request, or trimmed: then a new run has to write it again
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return if dir.join(ffmpeg::segment_name(n)).exists() {
+                    Ok(true)
+                } else if epoch.load(Ordering::SeqCst) != epoch_seen {
+                    Ok(false)
+                } else {
+                    Err(AssembleError::Invalid(format!("gop {g} is gone")))
+                };
+            }
+            Err(e) => return Err(e.into()),
+        };
         let cleaned = match fmp4::clean_segment(&raw, &tracks) {
             Ok(c) => c,
             Err(e) => {
-                let _ = tokio::fs::remove_file(dir.join(ffmpeg::gop_name(g))).await;
+                let _ = tokio::fs::remove_file(&path).await;
                 return Err(AssembleError::Invalid(format!("gop {g}: {e}")));
             }
         };
@@ -2905,30 +3118,16 @@ async fn assemble_segment(
             styp = cleaned.styp;
         }
         let mut body = cleaned.body;
-        fmp4::renumber(&mut body, g * 16 + 1);
-        if let Some(t) = plan.gop_time(g) {
-            // a run-dependent timeline shift (B-frame delay, audio priming) would make restarted
-            // segments land off the playlist timeline; shift the whole run onto the index time
-            let Some(d) = run_shift(&sess.run_delta, epoch, epoch_seen, &body, &tracks, t) else {
-                return Ok(false);
-            };
-            let actual = fmp4::first_video_pts(&body, &tracks).unwrap_or(t) + d;
-            if (actual - t).abs() > 1.0 {
-                let _ = tokio::fs::remove_file(dir.join(ffmpeg::gop_name(g))).await;
-                return Err(AssembleError::Fatal(PlaybackError::segment_unavailable(
-                    format!(
-                        "keyframe index does not match the media (gop {g} is {:+.2}s off)",
-                        actual - t
-                    ),
-                )));
-            }
-            if d.abs() >= 0.0005 && !fmp4::shift(&mut body, &tracks, d) {
-                tracing::warn!(
-                    segment = n,
-                    gop = g,
-                    "could not normalise fragment timestamps"
-                );
-            }
+        // by segment, not by file: a later run may number its files differently
+        fmp4::renumber(&mut body, n * 4096 + i as u32 * 16 + 1);
+        // a run-dependent timeline shift (B-frame delay, audio priming) would make restarted
+        // segments land off the playlist timeline; shift the whole run onto the index time
+        if shift.abs() >= 0.0005 && !fmp4::shift(&mut body, &tracks, shift) {
+            tracing::warn!(
+                segment = n,
+                gop = g,
+                "could not normalise fragment timestamps"
+            );
         }
         out.extend(body);
     }
@@ -2944,7 +3143,7 @@ async fn assemble_segment(
         return Ok(false);
     }
     tokio::fs::rename(&tmp, dir.join(ffmpeg::segment_name(n))).await?;
-    for g in a..b {
+    for g in gops {
         let _ = tokio::fs::remove_file(dir.join(ffmpeg::gop_name(g))).await;
     }
     Ok(true)
@@ -3140,6 +3339,46 @@ fn counts_as_transcode(s: &Session) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_ahead_of_a_copy_follows_time_not_the_number_of_gop_files() {
+        // indexed every 2 s, really cut every second: 21 files reach 20 s, not 40 s
+        let index: Vec<f64> = (0..30).map(|i| i as f64 * 2.0).collect();
+        let plan = SegmentPlan::from_keyframes(&index, 60.0, 4);
+        let decision = PlaybackDecision {
+            mode: PlaybackMode::Remux,
+            video: VideoAction::Copy,
+            audio: AudioAction::Copy,
+            subtitle: SubtitleAction::None,
+            reasons: vec![],
+            video_index: Some(0),
+            audio_index: Some(1),
+            subtitle_index: None,
+        };
+        let dir = PathBuf::from("/nonexistent/reel-553");
+        let v = Variant::new(VARIANT, decision, dir, (HwAccel::Software, false));
+        assert_eq!(v.head(&plan, 3), 3);
+        let span = |i: u32| GopSpan {
+            start: i as f64,
+            end: Some(i as f64 + 1.0),
+        };
+        *v.gops.lock().unwrap() = Some(GopRun {
+            start_segment: 0,
+            first: 0,
+            shift: Some(0.0),
+            spans: (0..=20).map(|i| (i, span(i))).collect(),
+            noted: false,
+        });
+        assert_eq!(v.head(&plan, 0), 6);
+        assert!(v.have_started(&plan, 5) && !v.have_started(&plan, 6));
+        let gops = |n| match segment_gops(&v, &plan, n, false) {
+            Ok(x) => x.map(|(g, _)| g),
+            Err(_) => panic!("segment {n}"),
+        };
+        assert_eq!(gops(1), Some(vec![4, 5, 6, 7]));
+        assert_eq!(gops(4), Some(vec![16, 17, 18, 19]));
+        assert_eq!(gops(5), None); // still being written
+    }
 
     #[test]
     fn tonemap_fallback_marks_opencl_and_cpu_without_blaming_decode() {

@@ -668,6 +668,148 @@ async fn copy_mode_playlist_follows_real_keyframes() {
     mgr.shutdown().await;
 }
 
+/// 30 s with a keyframe every 2 s and scene-cut keyframes in between, as Netflix encodes them.
+fn make_scene_cut_source(dir: &Path) -> PathBuf {
+    let cuts = [
+        0.6, 1.4, 3.2, 4.4, 4.8, 7.0, 9.4, 11.0, 13.4, 15.0, 17.6, 18.4, 21.0, 25.0, 27.0, 29.4,
+    ];
+    let mut kfs: Vec<f64> = (0..15).map(|i| i as f64 * 2.0).chain(cuts).collect();
+    kfs.sort_by(f64::total_cmp);
+    let kfs: Vec<String> = kfs.iter().map(|t| t.to_string()).collect();
+    let mut c = Command::new("ffmpeg");
+    c.args(["-hide_banner", "-loglevel", "error", "-y"])
+        .args(["-f", "lavfi", "-i"])
+        .arg("testsrc=size=320x240:rate=25:duration=30")
+        .args(["-f", "lavfi", "-i", "sine=frequency=330:duration=30"])
+        .args(["-c:v", "libx264", "-g", "1000", "-sc_threshold", "0"])
+        .args(["-force_key_frames", &kfs.join(",")])
+        .args(["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "64k"]);
+    common::ffmpeg_fixture(c, &dir.join("scene-cuts.mkv"))
+}
+
+/// A copy session on `src` whose cached keyframe index is `index`.
+async fn copy_session(
+    tmp: &Path,
+    src: &Path,
+    index: &[f64],
+    cfg: SessionConfig,
+) -> (std::sync::Arc<SessionManager>, String) {
+    reel_playback::plan::store_keyframes(tmp, 1, &src.to_string_lossy(), index).await;
+    let mut req = request(src, full_transcode(), 1, 0.0);
+    req.file.duration_s = Some(30.0);
+    req.decision.mode = PlaybackMode::Remux;
+    req.decision.video = VideoAction::Copy;
+    req.decision.audio = AudioAction::Copy;
+    let mgr = SessionManager::new(cfg, HwAccel::Software);
+    let id = mgr.create_session(req).await.unwrap().id;
+    (mgr, id)
+}
+
+/// Video packet times in init + segments, in decode order.
+fn video_times(init: &Path, segs: &[PathBuf], tmp: &Path) -> Vec<f64> {
+    let joined = tmp.join("joined.mp4");
+    let mut bytes = std::fs::read(init).unwrap();
+    for s in segs {
+        bytes.extend(std::fs::read(s).unwrap());
+    }
+    std::fs::write(&joined, bytes).unwrap();
+    let out = Command::new("ffprobe")
+        .args(["-v", "error", "-select_streams", "v:0"])
+        .args(["-show_entries", "packet=pts_time", "-of", "csv=p=0"])
+        .arg(&joined)
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.trim().trim_end_matches(',').parse().ok())
+        .collect()
+}
+
+/// #553: Matroska Cues may leave out keyframes, while ffmpeg cuts at every one of them.
+#[tokio::test]
+async fn copy_mode_plays_a_file_whose_index_leaves_out_keyframes() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let src = make_scene_cut_source(tmp.path());
+    let index: Vec<f64> = (0..15).map(|i| i as f64 * 2.0).collect();
+    let real = reel_playback::plan::probe_keyframes_cmd(
+        "ffprobe",
+        &src.to_string_lossy(),
+        Duration::from_secs(30),
+        false,
+    )
+    .await
+    .unwrap();
+    assert!(
+        real.len() > index.len() + 10,
+        "scene cuts missing: {real:?}"
+    );
+    let mut cfg = SessionConfig::new(tmp.path());
+    cfg.lookahead_segments = 0;
+    let (mgr, id) = copy_session(tmp.path(), &src, &index, cfg).await;
+    let durs = extinfs(&mgr.media_playlist(&id).unwrap());
+    assert_eq!(durs.len(), 8);
+    let init = mgr.segment_path(&id, "init.mp4").await.unwrap();
+    // in order, then again after a seek to the end and back
+    for order in [
+        vec![0usize, 1, 2, 3, 4, 5, 6, 7],
+        vec![5, 6, 7, 0, 1, 2, 3, 4],
+    ] {
+        let mut segs = vec![PathBuf::new(); durs.len()];
+        if order[0] != 0 {
+            let dir = mgr.session_dir(&id).unwrap().unwrap();
+            for n in 0..durs.len() {
+                let _ = std::fs::remove_file(dir.join(format!("seg_{n:05}.m4s")));
+            }
+        }
+        for &n in &order {
+            let seg = mgr
+                .segment_path(&id, &format!("seg_{n:05}.m4s"))
+                .await
+                .unwrap();
+            let kept = tmp.path().join(format!("kept-{n}.m4s"));
+            std::fs::copy(&seg, &kept).unwrap();
+            let t = video_times(&init, std::slice::from_ref(&kept), tmp.path());
+            let start = n as f64 * 4.0;
+            assert!((t[0] - start).abs() < 0.1, "segment {n} starts at {}", t[0]);
+            segs[n] = kept;
+        }
+        // every frame of the file once
+        let mut all = video_times(&init, &segs, tmp.path());
+        all.sort_by(f64::total_cmp);
+        assert_eq!(all.len(), 750);
+        assert!(
+            all.windows(2).all(|w| w[1] - w[0] > 0.02),
+            "repeated frames"
+        );
+    }
+    mgr.shutdown().await;
+}
+
+#[tokio::test]
+async fn copy_mode_refuses_an_index_with_keyframes_the_file_does_not_have() {
+    if !have_ffmpeg() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let src = make_scene_cut_source(tmp.path());
+    // none at 22.3 s: the next one is at 24 s
+    let index = [0.0, 4.0, 8.0, 12.0, 16.0, 22.3, 27.0];
+    let mut cfg = SessionConfig::new(tmp.path());
+    cfg.lookahead_segments = 20; // one run from the start, no restart at the bad boundary
+    let (mgr, id) = copy_session(tmp.path(), &src, &index, cfg).await;
+    assert!(mgr.segment_path(&id, "seg_00003.m4s").await.is_ok());
+    let t = std::time::Instant::now();
+    assert!(mgr.segment_path(&id, "seg_00005.m4s").await.is_err());
+    assert!(
+        t.elapsed() < Duration::from_secs(10),
+        "waited for the timeout"
+    );
+    mgr.shutdown().await;
+}
+
 fn request_for_file(path: &Path, file_id: i64, user: i64) -> StartRequest {
     let mut r = request(path, full_transcode(), user, 0.0);
     r.file.id = file_id;
